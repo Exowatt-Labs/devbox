@@ -2,7 +2,13 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
 import { createDevboxError } from '../shared/devbox-errors'
-import { DevboxPreflight, type DevboxPreflightResult } from '../core/devbox-preflight'
+import { commandExecFileAsync } from '../shared/exec'
+import {
+  DevboxPreflight,
+  type DevboxExecRequest,
+  type DevboxExecResult,
+  type DevboxPreflightResult
+} from '../core/devbox-preflight'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 
 export async function runPreflight(
@@ -44,9 +50,24 @@ export async function runPreflight(
   }
   return new DevboxPreflight(loaded.profile, {
     remoteExec,
-    localExec: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    localExec,
     clock: Date.now
   }).run()
+}
+
+export async function localExec(request: DevboxExecRequest): Promise<DevboxExecResult> {
+  try {
+    const result = await commandExecFileAsync(request.command, request.args, {
+      signal: request.signal
+    })
+    return { exitCode: 0, stdout: result.stdout, stderr: result.stderr }
+  } catch (error) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: error instanceof Error ? error.message : String(error)
+    }
+  }
 }
 
 function shellQuote(value: string): string {

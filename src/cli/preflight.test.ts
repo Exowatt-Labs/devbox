@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
 import type { DevboxServiceLike } from './operations'
+import { localExec } from './preflight'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -8,6 +9,24 @@ afterEach(() => {
 })
 
 describe('preflight CLI', () => {
+  it('executes local preflight commands with argv and returns their output', async () => {
+    const result = await localExec({
+      command: process.execPath,
+      args: ['-e', "process.stdout.write(process.argv[1])", 'local-inventory']
+    })
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'local-inventory', stderr: '' })
+  })
+
+  it('normalizes local command failures to the preflight result shape', async () => {
+    const result = await localExec({
+      command: process.execPath,
+      args: ['-e', "process.stderr.write('local failure'); process.exit(7)"]
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('local failure')
+  })
+
   it('prints blockers and exits one when the service reports blocked', async () => {
     const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const service = {

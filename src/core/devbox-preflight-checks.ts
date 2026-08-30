@@ -280,7 +280,8 @@ export async function runPrerequisiteChecks(
   })
   const rsyncOk =
     version?.exitCode === 0 &&
-    /rsync version 3\./i.test(version.stdout) &&
+    // Ubuntu prints "rsync  version 3.2.7" (two spaces); accept any spacing.
+    /rsync\s+version\s+3\./i.test(version.stdout) &&
     /zstd/i.test(version.stdout) &&
     probe?.exitCode === 0
 

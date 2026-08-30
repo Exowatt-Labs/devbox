@@ -22,13 +22,16 @@ export async function runCapacityChecks(
   exec: DevboxPreflightExec,
   checks: DevboxPreflightCheck[]
 ): Promise<DevboxMeasuredCapacity | undefined> {
+  // GNU coreutils df rejects -P/-i combined with --output ("mutually
+  // exclusive"), and the inode field is named `iavail`, not `ifree`
+  // (verified against coreutils 9.4 on Ubuntu 24.04).
   const bytes = await exec('remote', {
     command: 'df',
-    args: ['-PB1', '--output=avail', profile.roots.remoteRoot]
+    args: ['-B1', '--output=avail', profile.roots.remoteRoot]
   })
   const inodes = await exec('remote', {
     command: 'df',
-    args: ['-Pi', '--output=ifree', profile.roots.remoteRoot]
+    args: ['--output=iavail', profile.roots.remoteRoot]
   })
   const freeBytes = bytes?.exitCode === 0 ? parseNumber(bytes.stdout) : undefined
   const freeInodes = inodes?.exitCode === 0 ? parseNumber(inodes.stdout) : undefined

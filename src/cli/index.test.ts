@@ -23,6 +23,6 @@ describe('standalone CLI entry', () => {
     await main(['--help'])
     await main(['--version'])
     expect(output.mock.calls.map(([line]) => String(line)).join('\n')).toContain('Devbox standalone CLI')
-    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.0')
+    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.1')
   })
 })
