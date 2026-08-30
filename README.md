@@ -17,21 +17,14 @@ Or download a target archive (`devbox-darwin-arm64.tar.gz`,
 
 ## Quick start
 
-```sh
-export DEVBOX_PROFILES=1   # hard gate, off by default
-devbox profile create --profile my-box --host <ssh-host> --user <user> \
-  --local-root ~/src/project --remote-root /home/<user>/project
-devbox preflight --profile my-box
-devbox pair --profile my-box
-devbox status --profile my-box
-devbox run --profile my-box --id build-1 --cwd /home/<user>/project --consistent -- pnpm build
-devbox ports open --profile my-box --remote-port 8080
-devbox disable --profile my-box
-```
+See [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the turnkey install, shell setup,
+fingerprint-pinned profile lifecycle, safe two-way sync, jobs, ports, disable guarantees,
+state locations, gate behavior, and cleanup recipe.
 
-Docs: `docs/devbox.md` (operator guide), `docs/devbox-recovery.md`
-(recovery), `docs/embedding.md` (embedding contract), and `docs/RELEASE.md`
-(release/runbook).
+Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
+[`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
+[`docs/embedding.md`](docs/embedding.md) (embedding contract), and
+[`docs/RELEASE.md`](docs/RELEASE.md) (release/runbook).
 
 ## Development
 

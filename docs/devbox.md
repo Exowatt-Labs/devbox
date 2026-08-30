@@ -38,7 +38,14 @@ After the app has been started with that environment, run the CLI from the same
 exported environment. Unset the variable and restart both processes to turn the
 feature off. The CLI refuses `devbox` commands while the caller's variable is disabled;
 the runtime also refuses to construct Devbox IPC handlers while its own variable is
-disabled. No SSH, profile, sync, or job work should occur while the gate is off.
+disabled. No SSH, profile, sync, or job work should occur while the gate is off. An
+operational CLI command exits with status `2` while the gate is disabled:
+
+```bash
+env -u DEVBOX_PROFILES devbox status --profile <profile-id>
+# exit status: 2
+```
+
 
 ## Local state, remote state, and installation
 
@@ -50,7 +57,10 @@ The standalone CLI keeps its local state under `${DEVBOX_STATE_ROOT:-$HOME/.loca
 
 The remote job/witness root is `$HOME/.local/state/devbox/<profile>`. Do not
 replace it with a global or unrelated Mutagen namespace. Mutagen v0.18.1 is an external,
-managed binary and is not bundled in Devbox.
+managed binary and is not bundled in Devbox; supply its approved absolute path through
+`DEVBOX_MUTAGEN_BINARY` and keep its data directory under the app-private
+`$HOME/.local/state/devbox/mutagen` path.
+
 
 Install a published binary with the private-release installer:
 
@@ -86,31 +96,46 @@ newer schema disables Devbox without changing ordinary Devbox behavior. Secret-b
 fields such as `secret`, `token`, `password`, and `private` are rejected from the
 profile. Keep credentials in the credential plane described below.
 
-## Pairing and adoption
+## Profile creation, preflight, pairing, and adoption
+
+Create a profile only for roots whose contents you have reviewed. The CLI requires
+absolute roots, scans the SSH endpoint, writes a private `known_hosts` file, and stores
+the selected SHA-256 host-key fingerprint in the profile. Pin a reviewed fingerprint
+rather than accepting the first scan result by default:
+
+```bash
+ssh-keyscan -T 10 -p 22 <ssh-host> > /tmp/devbox-known-hosts
+ssh-keygen -lf /tmp/devbox-known-hosts -E sha256
+
+devbox profile create --profile <profile-id> \
+  --host <ssh-host> --port 22 --user <user> \
+  --local-root "$HOME/src/project" \
+  --remote-root /home/<user>/project \
+  --fingerprint SHA256:<reviewed-host-key> --yes
+rm -f /tmp/devbox-known-hosts
+```
+
+`--fingerprint` must match one of the keys returned by `ssh-keyscan`. `--yes` accepts the
+scan without an interactive prompt; omitting `--fingerprint` with `--yes` selects the
+first scanned fingerprint. Profile creation does not transfer workspace data. The
+current CLI has no bilateral adoption or conflict-resolution command, so do not point a
+new profile at a non-empty local or remote root. For a new roaming workspace, create and
+verify both roots are empty before `profile create`.
+
+`devbox preflight` is a read-only check of the exact endpoint and pinned host key,
+platform, prerequisites, capacity, and path safety. It must report `status: ready` and
+no blockers before pairing:
+
+```bash
+devbox preflight --profile <profile-id> [--json]
+```
 
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned
 sync supervisor, and returns status. It is not a second SSH client: the CLI calls
 Devbox's runtime bridge, and the runtime owns the SSH and sync work.
 
-The safe adoption model for a non-empty host is bilateral:
-
-1. preflight the exact SSH endpoint, host key, platform, capacity, paths, and tools;
-2. inventory and hash both roots before any transfer;
-3. classify local-only, remote-only, identical, type-conflicting, and
-   content-conflicting paths;
-4. preserve local-only and remote-only data;
-5. stop on divergent same-path data until an explicit choice and recoverable backup
-   exist; and
-6. commit a common baseline before allowing deletion propagation.
-
-That model is the safety contract for adoption. The currently exposed T-006 IPC/CLI
-has no profile-creation, preflight, dry-run, bilateral-adoption, or conflict-resolution
-command. The checked-in `devbox pair` handler starts an existing profile; it does not
-silently perform an unreviewed adoption. Do not treat a successful command dispatch as
-proof that a new non-empty host has been adopted.
-
-A normal pair requires a running Devbox runtime and an existing profile ID:
+A normal pair requires a saved profile ID:
 
 ```bash
 devbox pair --profile <profile-id>
@@ -163,13 +188,12 @@ backend must not silently choose a last writer. The app-private Mutagen namespac
 separate from unrelated user Mutagen sessions, and the SSH transport is bound to the
 profile's approved endpoint and host key.
 
-Mutagen is an **external, non-bundled dependency**. The current approved pin is
-v0.18.1, but the pinned download is pending operator approval and Mutagen is not
-installed on this machine. Devbox does not ship or redistribute it. An operator must
-supply an approved absolute binary and the associated app-private data setup before
-claiming the two-way-safe hot-sync capability. There is no current `devbox` CLI command
-to download, approve, install, or upgrade Mutagen. Do not install or invoke an
-unapproved `mutagen` binary as a recovery shortcut.
+Mutagen is an **external, non-bundled dependency**. The approved pin is v0.18.1.
+Devbox does not ship or redistribute it: an operator must supply the approved absolute
+binary through `DEVBOX_MUTAGEN_BINARY`. Devbox validates that path and uses the
+app-private `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace. There
+is no current `devbox` CLI command to download, approve, install, or upgrade Mutagen;
+do not substitute an unapproved binary or the user's global Mutagen namespace.
 
 ### rsync fallback: degraded-directional only
 
@@ -265,10 +289,11 @@ repair expiry by bypassing the credential broker.
 ## CLI reference
 
 All Devbox commands require `--profile <id>` unless noted otherwise. The common Devbox
-flags are `--profile <id>`, `--operation-key <value>`, and the global flags
-`--help`, `--json`, `--pairing-code <value>`, and `--environment <value>`. `--json`
-returns a stable envelope with secret-shaped fields redacted. The CLI retries transient
-runtime failures up to two times; it does not retry a semantic safety refusal.
+flags are `--profile <id>` and `--operation-key <value>`. The global flags exposed by the
+standalone CLI are `--help`, `--json`, and `--version`; `run` additionally accepts
+repeated `--env KEY=VALUE` entries for the remote job. `--json` returns a stable envelope
+with secret-shaped fields redacted. The CLI retries transient runtime failures up to two
+times; it does not retry a semantic safety refusal.
 
 ### Lifecycle and status
 
