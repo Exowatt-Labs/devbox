@@ -68,6 +68,21 @@ export async function selectBackend(
   }
 }
 
+export async function createObservationBackend(
+  options: DevboxSyncSupervisorOptions,
+  profileId: string,
+  request: DevboxSyncCreateRequest
+): Promise<{
+  backend: DevboxSyncBackend
+  fallbackDegradation?: BackendSelection['fallbackDegradation']
+}> {
+  const selected = await selectBackend(options, profileId, request)
+  return {
+    backend: await selected.factory(selected.request),
+    fallbackDegradation: selected.fallbackDegradation
+  }
+}
+
 export async function createBackend(
   options: DevboxSyncSupervisorOptions,
   profileId: string,

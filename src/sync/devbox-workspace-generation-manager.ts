@@ -61,6 +61,8 @@ export type DevboxWorkspaceGeneration = {
   manifest: DevboxWorkspaceManifest
   manifestHash: string
   verified: true
+  /** Standalone adapters set this when the remote execution root is materialized. */
+  materialized?: boolean
   lease: DevboxWorkspaceGenerationLease | null
 }
 

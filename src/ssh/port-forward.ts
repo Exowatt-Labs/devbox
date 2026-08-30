@@ -50,8 +50,6 @@ export function buildSshPortForwardArgv(
     '-o',
     'ForwardX11=no',
     '-o',
-    'ClearAllForwardings=yes',
-    '-o',
     `ConnectTimeout=${Math.max(1, Math.ceil(timeoutMs / 1000))}`,
     '-o',
     'ExitOnForwardFailure=yes',
@@ -186,7 +184,7 @@ function waitForForwardReady(child: ChildProcess, localPort: number): Promise<vo
           if (Date.now() - startedAt >= SSH_FORWARD_STARTUP_TIMEOUT_MS) {
             finish(
               new Error(
-                `SSH port forward did not become ready on 127.0.0.1:${localPort} within ${SSH_FORWARD_STARTUP_TIMEOUT_MS}ms${stderr.trim() ? `: ${stderr.trim()}` : ''}`
+                `SSH port forward did not become ready on 127.0.0.1:${localPort} within ${SSH_FORWARD_STARTUP_TIMEOUT_MS}ms (exit ${child.exitCode ?? 'still running'})${stderr.trim() ? `: ${stderr.trim()}` : ''}`
               )
             )
             return

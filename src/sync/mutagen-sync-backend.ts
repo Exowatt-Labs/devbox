@@ -12,8 +12,10 @@ import {
   create as createSession,
   flush,
   listSessions,
+  observe,
   pause,
   resume,
+  shutdownForDisable,
   terminate
 } from './mutagen-sync-backend-session'
 import {
@@ -37,6 +39,15 @@ export class MutagenSyncBackend implements DevboxSyncBackend {
 
   async create(request: DevboxSyncCreateRequest): Promise<DevboxSyncSessionIdentity> {
     return createSession(this.state, request)
+  }
+
+  async observe(request: DevboxSyncCreateRequest): Promise<DevboxSyncStatus> {
+    await observe(this.state, request)
+    return status(this.state)
+  }
+
+  async shutdownForDisable(): Promise<void> {
+    return shutdownForDisable(this.state)
   }
 
   async pause(): Promise<void> {

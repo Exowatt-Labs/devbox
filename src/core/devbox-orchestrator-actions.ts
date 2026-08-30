@@ -110,9 +110,16 @@ export async function runDevboxConsistent(
   if (!generated.verified) {
     throw createDevboxError('operation_conflict', { context: { field: 'generation-verification' } })
   }
+  if (generated.materialized === false) {
+    throw createDevboxError('operation_conflict', {
+      context: { field: 'remote-generation-materialization' }
+    })
+  }
   try {
     const result = await jobs.launch({ ...spec, cwd: generated.root, detached: true })
-    await jobs.waitForCompletion(result.job.id)
+    if (result.job.status === 'registered') {
+      throw createDevboxError('operation_conflict', { context: { field: 'job-not-running' } })
+    }
     return { result, generationId: generated.id }
   } finally {
     await generated.lease?.release()

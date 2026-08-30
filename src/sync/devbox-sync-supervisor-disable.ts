@@ -1,22 +1,16 @@
 import { createDevboxError } from '../shared/devbox-errors'
 import {
   isDevboxSyncSessionOwnedByProfile,
-  type DevboxSyncPhase,
   type DevboxSyncSessionIdentity
 } from './devbox-sync-backend'
 import type { SupervisorRuntime } from './devbox-sync-supervisor-runtime'
 
-const ACTIVE_PHASES: readonly DevboxSyncPhase[] = [
-  'connecting',
-  'watching-native',
-  'watching-polling',
-  'staging',
-  'transferring',
-  'conflicted'
-]
-
 export async function terminateOwnedSessionsForDisable(runtime: SupervisorRuntime): Promise<void> {
   for (const backend of runtime.backends.values()) {
+    if (backend.shutdownForDisable) {
+      await backend.shutdownForDisable()
+      continue
+    }
     await backend.flush()
     await backend.pause()
     const sessions = ownedSessions(runtime, await backend.listSessions())
@@ -24,8 +18,7 @@ export async function terminateOwnedSessionsForDisable(runtime: SupervisorRuntim
       await backend.terminate(session.sessionId)
     }
     const remaining = ownedSessions(runtime, await backend.listSessions())
-    const status = await backend.status()
-    if (remaining.length > 0 && ACTIVE_PHASES.includes(status.phase)) {
+    if (remaining.length > 0) {
       throw createDevboxError('operation_conflict', {
         context: {
           profileId: runtime.profileId,

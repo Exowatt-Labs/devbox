@@ -1,6 +1,6 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import type { DevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
@@ -17,6 +17,8 @@ import { makeSyncFactories } from './sync-factories'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
+import { cleanupRemoteAgents } from './remote-cleanup'
+import { findOnPath, normalizeLaunchResult } from './path-command'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 
 export const DEVBOX_RETRY_LIMIT = 2
@@ -67,18 +69,21 @@ export type DevboxServiceLike = {
     relayEpoch: string
   ): Promise<unknown>
   runConsistent(profileId: string, spec: DevboxRunArgs['job']): Promise<unknown>
+  waitForJob?(profileId: string, jobId: string): Promise<unknown>
   openPort(profileId: string, remotePort: number, allowPublic: boolean, label?: string): Promise<unknown>
   jobStatus(profileId: string, jobId: string): Promise<unknown>
   cancelJob(profileId: string, jobId: string): Promise<unknown>
   tailJobLog(profileId: string, jobId: string, offset?: number, limit?: number): Promise<unknown>
   createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult>
   preflight(profileId: string): Promise<DevboxPreflightResult>
+  dispose?: () => Promise<void>
 }
 
 type ProfileRuntime = {
   profileStore: DevboxProfileStore
   ssh: DevboxSshRunner
   orchestrator: DevboxOrchestrator
+  dispose: () => Promise<void>
 }
 
 export class DevboxService implements DevboxServiceLike {
@@ -98,8 +103,8 @@ export class DevboxService implements DevboxServiceLike {
     return this.withRetry(() => this.runtime(profileId).orchestrator.start())
   }
 
-  status(profileId: string): unknown {
-    return this.runtime(profileId).orchestrator.status()
+  status(profileId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.statusLive())
   }
 
   async disable(profileId: string): Promise<unknown> {
@@ -137,6 +142,10 @@ export class DevboxService implements DevboxServiceLike {
     return this.withRetry(() => this.runtime(profileId).orchestrator.runConsistent(spec))
   }
 
+  async waitForJob(profileId: string, jobId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.waitForJob(jobId))
+  }
+
   async openPort(
     profileId: string,
     remotePort: number,
@@ -167,6 +176,12 @@ export class DevboxService implements DevboxServiceLike {
     return runPreflight(profileId, { profileRoot: this.profileRoot, env: this.env })
   }
 
+  async dispose(): Promise<void> {
+    const runtimes = [...this.profiles.values()]
+    this.profiles.clear()
+    await Promise.allSettled(runtimes.map((runtime) => runtime.dispose()))
+  }
+
   private runtime(profileId: string): ProfileRuntime {
     const existing = this.profiles.get(profileId)
     if (existing) {
@@ -186,9 +201,10 @@ export class DevboxService implements DevboxServiceLike {
       ...(existsSync(knownHostsFile) ? { knownHostsFile } : {})
     }
     const ssh = createSystemSshRunner(endpoint)
+    const mutagen = this.createMutagen(profileId)
     let factories: ReturnType<typeof makeSyncFactories> | undefined
     const getFactories = (): ReturnType<typeof makeSyncFactories> => {
-      factories ??= makeSyncFactories(identity, this.createMutagen(profileId), undefined, this.env)
+      factories ??= makeSyncFactories(identity, mutagen, undefined, this.env)
       return factories
     }
     let supervisor: DevboxSyncSupervisor | null = null
@@ -218,7 +234,7 @@ export class DevboxService implements DevboxServiceLike {
       ports: adapters.ports,
       bridge,
       supervisorFactory: ({ profile, journal, onStatus }) => {
-        supervisor = DevboxSyncSupervisor.forProfile({
+        supervisor = new DevboxSyncSupervisor({
           profileId: profile.id,
           requests: devboxSyncRequests(profile),
           enabled: true,
@@ -226,12 +242,18 @@ export class DevboxService implements DevboxServiceLike {
           journal,
           mutagenBackendFactory: getFactories().mutagenBackendFactory,
           rsyncBackendFactory: getFactories().rsyncBackendFactory,
-          onStatus
+          onStatus,
+          onDisableCleanup: () => cleanupRemoteAgents(ssh, profile)
         })
         return supervisor
       }
     })
-    const result = { profileStore, ssh, orchestrator }
+    const result = {
+      profileStore,
+      ssh,
+      orchestrator,
+      dispose: async () => orchestrator.dispose()
+    }
     this.profiles.set(profileId, result)
     return result
   }
@@ -267,37 +289,11 @@ export class DevboxService implements DevboxServiceLike {
   }
 }
 
-function normalizeLaunchResult(value: unknown): unknown {
-  if (value && typeof value === 'object' && 'pid' in value) {
-    const pid = (value as { pid?: unknown }).pid
-    return { launched: true, ...(typeof pid === 'number' ? { pid } : {}) }
-  }
-  return value
-}
-
 function isRetryable(error: unknown): boolean {
   return isDevboxError(error) ? error.retryable : false
 }
 
 function isDevboxError(error: unknown): error is DevboxError {
   return typeof error === 'object' && error !== null && 'code' in error && 'retryable' in error
-}
-
-function findOnPath(command: string, pathValue = process.env.PATH): string | undefined {
-  for (const directory of (pathValue ?? '').split(delimiter)) {
-    if (!directory) {
-      continue
-    }
-    const candidate = join(directory, command)
-    try {
-      const resolved = realpathSync(candidate)
-      if (resolved) {
-        return resolved
-      }
-    } catch {
-      // Try the next PATH entry.
-    }
-  }
-  return undefined
 }
 

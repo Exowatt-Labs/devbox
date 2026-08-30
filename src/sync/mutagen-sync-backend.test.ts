@@ -110,6 +110,7 @@ function rawSession(overrides: Partial<MutagenSessionRecord> = {}): MutagenSessi
 class FakeMutagenClient implements MutagenSessionClient {
   readonly paused: string[] = []
   readonly terminated: string[] = []
+  daemonStopped = 0
   readonly created: MutagenCreateSessionOptions[] = []
   readonly sessions: MutagenSessionRecord[] = []
   private nextIdentifier = 1
@@ -160,6 +161,16 @@ class FakeMutagenClient implements MutagenSessionClient {
       this.sessions.splice(index, 1)
     }
   }
+
+  async daemonStop(): Promise<void> {
+    this.daemonStopped += 1
+  }
+}
+
+class StubbornMutagenClient extends FakeMutagenClient {
+  override async terminate(identifier: string): Promise<void> {
+    this.terminated.push(identifier)
+  }
 }
 
 function makeBackend(
@@ -185,6 +196,45 @@ function makeBackend(
 }
 
 describe('MutagenSyncBackend', () => {
+  it('observes live labeled sessions without creating them in a fresh process', async () => {
+    const cli = new FakeMutagenClient([rawSession()])
+    const backend = makeBackend(cli)
+    await expect(backend.observe(request)).resolves.toMatchObject({
+      session: expect.objectContaining({ sessionId: 'session-1' }),
+      phase: 'watching-native'
+    })
+    expect(cli.created).toHaveLength(0)
+  })
+
+  it('shuts down every owned live session from the label query and stops the daemon', async () => {
+    const second = rawSession({
+      identifier: 'mutagen-id-2',
+      labels: {
+        'forca-devbox-profile': 'profile-1',
+        'forca-devbox-session': 'session-2',
+        'forca-devbox-root-class': 'cache',
+        'forca-devbox-backend': 'mutagen'
+      }
+    })
+    const foreign = rawSession({ identifier: 'foreign-id', labels: { owner: 'other' } })
+    const cli = new FakeMutagenClient([rawSession(), second, foreign])
+    const backend = makeBackend(cli)
+    await backend.shutdownForDisable()
+    expect(cli.terminated).toEqual(['mutagen-id-1', 'mutagen-id-2'])
+    expect(cli.sessions).toEqual([foreign])
+    expect(cli.daemonStopped).toBe(1)
+  })
+
+  it('fails disable when a live owned session survives termination', async () => {
+    const cli = new StubbornMutagenClient([rawSession()])
+    const backend = makeBackend(cli)
+    await expect(backend.shutdownForDisable()).rejects.toMatchObject({
+      code: 'operation_conflict',
+      context: { field: 'active-session-on-disable' }
+    })
+    expect(cli.daemonStopped).toBe(0)
+  })
+
   it('creates one labeled session per root class and rediscoveries do not duplicate it', async () => {
     const cli = new FakeMutagenClient()
     const backend = makeBackend(cli)

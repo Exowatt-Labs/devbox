@@ -279,8 +279,12 @@ devbox disable --profile <id> [--json]
 devbox sync --profile <id> [--json]
 ```
 
-`pair` and `sync` both call the runtime start operation. `status` is read-only.
-`disable` stops app-owned synchronization only after its flush/pause verification.
+`pair` and `sync` both call the runtime start operation. A standalone-process `status` is
+still read-only: it queries the app-private Mutagen namespace by the complete profile
+label set, so it reports live sessions even when this CLI process did not create them.
+`disable` stops app-owned synchronization only after its flush/pause verification,
+terminates every live owned session, verifies that none remain, and stops the
+app-private Mutagen daemon.
 
 ### Remote execution
 
@@ -297,8 +301,11 @@ devbox git --profile <id> --path <local-path> -- [git argv...]
 `devbox shell` defaults to `--kind terminal`; `--kind agent` selects the agent launch
 path. `--command` is an alternate single-command input when argv is not supplied.
 `devbox phi` requires a caller-provided session ID and relay epoch for the existing
-bridge. `devbox run` requires `--consistent`, always creates a detached job, and
-requires argv after `--`. Repeat `--env KEY=VALUE` for multiple environment entries;
+bridge. `devbox run` requires `--consistent`, always creates a detached job, verifies that the
+remote generation workspace exists before launching systemd, and requires argv after
+`--`. Without `--attach` it returns once the job is registered and observed running;
+`--attach` keeps the command in the foreground until the job reaches a terminal state
+and Ctrl-C requests cancellation. Repeat `--env KEY=VALUE` for multiple environment entries;
 each value must be `KEY=VALUE`. Job output is sensitive workload data and is not
 included in JSON output; JSON reports whether log text is available.
 
@@ -320,9 +327,11 @@ devbox ports open --profile <id> --remote-port <port> \
 Jobs are keyed by job ID and full command specification hash. If the remote registry
 already has that ID, `devbox run` attaches to it; it does not launch a second command.
 Use a new ID for a deliberate retry after a failed job. `jobs log` reads a bounded tail;
-`--offset` and `--limit` are non-negative integers. `ports open` uses the existing
-Forca SSH authority. The public-listener acknowledgement flag in this implementation
-is `--public`; `--allow-public-listener` is not a valid Devbox CLI flag.
+`--offset` and `--limit` are non-negative integers. `ports open` uses the exact profile
+SSH endpoint (including user, port, and pinned known_hosts file), prints the bound
+loopback address, and remains in the foreground until SIGINT/SIGTERM; either signal
+closes the forward cleanly. The public-listener acknowledgement flag in this
+implementation is `--public`; `--allow-public-listener` is not a valid Devbox CLI flag.
 
 ### Registered but blocked commands
 

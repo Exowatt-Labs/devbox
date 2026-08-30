@@ -12,7 +12,9 @@ import type { MutagenCli, MutagenSessionRecord } from './mutagen-cli'
 export type MutagenSessionClient = Pick<
   MutagenCli,
   'createSession' | 'listSessions' | 'pause' | 'resume' | 'flush' | 'terminate'
->
+> & {
+  daemonStop?: () => Promise<void>
+}
 
 export type MutagenTransportIdentity = {
   isCurrent(): boolean

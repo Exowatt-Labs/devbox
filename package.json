@@ -1,6 +1,6 @@
 {
   "name": "devbox",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Exowatt Devbox — resilient roaming dev workspaces: pair, sync, consistent jobs, and ports over SSH + Mutagen. Standalone CLI; interops with forca.",
   "type": "module",

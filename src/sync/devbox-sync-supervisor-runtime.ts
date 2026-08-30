@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { createDevboxError } from '../shared/devbox-errors'
 import { isDevboxProfilesEnabled } from '../shared/devbox-types'
-import type { DevboxAuthorityEpoch, DevboxOperationEnvelope } from '../shared/devbox-types'
 import type { DevboxOperationJournal } from '../core/devbox-operation-journal'
 import type {
   DevboxSyncBackend,
@@ -14,12 +12,16 @@ import type {
   DevboxSyncSupervisorState,
   DevboxSyncSupervisorStatus
 } from './devbox-sync-supervisor-contract'
-import { createBackend } from './devbox-sync-supervisor-backend'
+import {
+  createBackend,
+  createObservationBackend
+} from './devbox-sync-supervisor-backend'
 import { terminateOwnedSessionsForDisable } from './devbox-sync-supervisor-disable'
+import { record } from './devbox-sync-supervisor-journal'
+import { emitStatus } from './devbox-sync-supervisor-events'
 import {
   emptyStatus,
   haltedStatus,
-  operationStatus,
   sloFor,
   watchModeFor
 } from './devbox-sync-supervisor-status'
@@ -94,10 +96,13 @@ export function start(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorS
   })
 }
 export function status(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorStatus> {
-  if (!runtime.enabled || !runtime.started) {
+  if (!runtime.enabled) {
     return Promise.resolve(runtime.statusValue)
   }
-  return enqueue(runtime, () => refreshStatus(runtime, false))
+  if (runtime.started) {
+    return enqueue(runtime, () => refreshStatus(runtime, false))
+  }
+  return observe(runtime)
 }
 export function pause(runtime: SupervisorRuntime): Promise<void> {
   return bulk(runtime, async (backend) => backend.pause(), 'quiescing')
@@ -127,7 +132,7 @@ export function listConflicts(runtime: SupervisorRuntime): Promise<readonly Devb
   })
 }
 export async function shutdownForDisable(runtime: SupervisorRuntime): Promise<void> {
-  if (!runtime.enabled || !runtime.started) {
+  if (!runtime.enabled) {
     return
   }
   await enqueue(runtime, async () => {
@@ -136,7 +141,20 @@ export async function shutdownForDisable(runtime: SupervisorRuntime): Promise<vo
       state: 'stopping',
       observedAt: runtime.now()
     }
+    if (!runtime.started) {
+      const observed = new Map<string, DevboxSyncBackend>()
+      for (const request of runtime.requests) {
+        const result = await createObservationBackend(runtime.options, runtime.profileId, request)
+        runtime.fallbackDegradation = result.fallbackDegradation ?? runtime.fallbackDegradation
+        observed.set(request.rootClassId, result.backend)
+      }
+      runtime.backends.clear()
+      for (const [rootClassId, backend] of observed) {
+        runtime.backends.set(rootClassId, backend)
+      }
+    }
     await terminateOwnedSessionsForDisable(runtime)
+    await runtime.options.onDisableCleanup?.()
     stopTimer(runtime)
     runtime.started = false
     runtime.backends.clear()
@@ -149,13 +167,44 @@ export async function shutdownForDisable(runtime: SupervisorRuntime): Promise<vo
     record(runtime, 'completed')
   })
 }
+
+export function dispose(runtime: SupervisorRuntime): Promise<void> {
+  stopTimer(runtime)
+  return enqueue(runtime, async () => {
+    for (const backend of runtime.backends.values()) {
+      const candidate = backend as DevboxSyncBackend & { dispose?: () => Promise<void> }
+      if (candidate.dispose) {
+        await candidate.dispose().catch(() => undefined)
+      }
+    }
+    runtime.backends.clear()
+    runtime.started = false
+  })
+}
+async function observe(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorStatus> {
+  return enqueue(runtime, async () => {
+    const observed = new Map<string, DevboxSyncBackend>()
+    for (const request of runtime.requests) {
+      const result = await createObservationBackend(runtime.options, runtime.profileId, request)
+      runtime.fallbackDegradation = result.fallbackDegradation ?? runtime.fallbackDegradation
+      if (result.backend.observe) {
+        await result.backend.observe(request)
+      }
+      observed.set(request.rootClassId, result.backend)
+    }
+    return refreshStatus(runtime, false, observed, true)
+  })
+}
+
 async function refreshStatus(
   runtime: SupervisorRuntime,
-  emit: boolean
+  emit: boolean,
+  backends: ReadonlyMap<string, DevboxSyncBackend> = runtime.backends,
+  liveObservation = false
 ): Promise<DevboxSyncSupervisorStatus> {
   const sessions: DevboxSyncStatus[] = []
   let degradation: DevboxSyncSupervisorStatus['degradation'] = runtime.fallbackDegradation
-  for (const backend of runtime.backends.values()) {
+  for (const backend of backends.values()) {
     try {
       sessions.push(await backend.status())
     } catch {
@@ -167,7 +216,9 @@ async function refreshStatus(
   const watchMode = watchModeFor(sessions)
   const target = sloFor(degraded, watchMode)
   const conflictCount = sessions.reduce((total, session) => total + session.conflictCount, 0)
-  const state: DevboxSyncSupervisorState = !runtime.started
+  const state: DevboxSyncSupervisorState =
+    (!runtime.started && !liveObservation) ||
+    (liveObservation && sessions.every((session) => session.session === null))
     ? 'stopped'
     : degraded
       ? 'degraded'
@@ -228,6 +279,7 @@ function startTimer(runtime: SupervisorRuntime): void {
   runtime.timer = setInterval(() => {
     void enqueue(runtime, () => refreshStatus(runtime, true)).catch(() => undefined)
   }, runtime.options.statusIntervalMs ?? 1_000)
+  runtime.timer.unref?.()
 }
 
 function stopTimer(runtime: SupervisorRuntime): void {
@@ -235,43 +287,4 @@ function stopTimer(runtime: SupervisorRuntime): void {
     clearInterval(runtime.timer)
     runtime.timer = undefined
   }
-}
-
-function emitStatus(runtime: SupervisorRuntime, status: DevboxSyncSupervisorStatus): void {
-  if (!runtime.options.onStatus) {
-    return
-  }
-  const signature = JSON.stringify(status)
-  const now = runtime.now()
-  const throttle = runtime.options.statusEventThrottleMs ?? 250
-  if (signature === runtime.lastSignature || now - runtime.lastEmittedAt < throttle) {
-    return
-  }
-  runtime.lastSignature = signature
-  runtime.lastEmittedAt = now
-  void runtime.options.onStatus(status)
-}
-
-function record(runtime: SupervisorRuntime, phase: string): void {
-  if (!runtime.journal || !runtime.enabled) {
-    return
-  }
-  const now = runtime.now()
-  const operation: DevboxOperationEnvelope = {
-    operationId: `sync-supervisor:${runtime.profileId}`,
-    kind: 'sync',
-    phase: phase as DevboxOperationEnvelope['phase'],
-    idempotencyKey: `sync-supervisor:${runtime.profileId}`,
-    cancellation: { requested: false },
-    timestamps: { startedAt: now, updatedAt: now },
-    authorityEpoch: {
-      epoch: `sync:${runtime.profileId}` as DevboxAuthorityEpoch,
-      sequence: 1,
-      owner: 'remote',
-      observedAt: now,
-      committedAt: now
-    },
-    status: operationStatus()
-  }
-  runtime.journal.append(operation, { recordId: randomUUID() })
 }

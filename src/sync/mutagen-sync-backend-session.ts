@@ -93,6 +93,29 @@ export async function create(
   return state.session as DevboxSyncSessionIdentity
 }
 
+export async function observe(
+  state: MutagenSyncBackendState,
+  request: DevboxSyncCreateRequest
+): Promise<void> {
+  validateRequest(state, request)
+  await ensureTransport(state, false)
+  const owned = await listOwnedRaw(state)
+  const matching = owned.find(
+    (candidate) =>
+      candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === request.sessionId &&
+      candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === request.rootClassId
+  )
+  if (matching) {
+    adopt(state, request, matching)
+    return
+  }
+  state.request = request
+  state.session = null
+  state.rawSession = null
+  state.paused = false
+  state.phase = 'unavailable'
+}
+
 export async function pause(state: MutagenSyncBackendState): Promise<void> {
   const current = await requireCurrent(state)
   await state.cli.pause(current.identifier)
@@ -173,6 +196,33 @@ export async function listSessions(
     state.sessionStore.upsert(identity)
   }
   return identities.sort((left, right) => left.sessionId.localeCompare(right.sessionId))
+}
+
+export async function shutdownForDisable(state: MutagenSyncBackendState): Promise<void> {
+  // This is deliberately a fresh label-selector query. The in-memory session
+  // store is only a cache and cannot be the source of truth across CLI runs.
+  const owned = await listOwnedRaw(state)
+  for (const session of owned) {
+    await state.cli.flush(session.identifier).catch(() => undefined)
+  }
+  for (const session of owned) {
+    const identity = toIdentity(session, state.profileId)
+    if (!isDevboxSyncSessionOwnedByProfile(identity, state.profileId, 'mutagen')) {
+      throw operationRejected(state.profileId, 'session-label-mismatch')
+    }
+    await state.cli.terminate(session.identifier)
+    state.sessionStore.remove(identity)
+  }
+  const remaining = await listOwnedRaw(state)
+  if (remaining.length > 0) {
+    throw operationRejected(state.profileId, 'active-session-on-disable')
+  }
+  await state.cli.daemonStop?.()
+  state.request = null
+  state.session = null
+  state.rawSession = null
+  state.paused = false
+  state.phase = 'unavailable'
 }
 
 function validateRequest(state: MutagenSyncBackendState, request: DevboxSyncCreateRequest): void {

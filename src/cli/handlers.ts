@@ -11,6 +11,7 @@ export type HandlerContext = {
   cwd: string
   json: boolean
   rawArgs?: string[]
+  holdForeground?: () => Promise<void>
 }
 export type CommandHandler = (ctx: HandlerContext) => Promise<void>
 
@@ -79,9 +80,10 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     } catch {
       // A missing job record means this invocation owns the launch.
     }
+    const attach = flags.get('attach') === true
     const value = existing
-      ? { job: existing, attached: true }
-      : await runWithCancellation(service, profileId, validation.value.job)
+      ? { job: attach ? await waitForJob(service, profileId, job.id) : existing, attached: true }
+      : await runWithCancellation(service, profileId, validation.value.job, attach)
     let status: unknown = null
     try {
       status = await service.status(profileId)
@@ -126,7 +128,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     )
     printResult('jobs log', 'jobs.log', value, flags, json)
   },
-  'ports open': async ({ flags, service, json }) => {
+  'ports open': async ({ flags, service, json, holdForeground }) => {
     const remotePort = getRequiredPortFlag(flags, 'remote-port')
     const value = await service.openPort(
       profile(flags),
@@ -135,6 +137,9 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
       getOptionalStringFlag(flags, 'label')
     )
     printResult('ports open', 'ports.open', value, flags, json)
+    if (holdForeground) {
+      await holdForeground()
+    }
   },
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
@@ -214,6 +219,13 @@ function parseEnvironment(flags: Map<string, string | boolean>): Record<string, 
   return environment
 }
 
+async function waitForJob(service: DevboxServiceLike, profileId: string, jobId: string): Promise<unknown> {
+  if (!service.waitForJob) {
+    throw new CliArgumentError('Attached run is unavailable in this service.')
+  }
+  return service.waitForJob(profileId, jobId)
+}
+
 function assertNoTakeover(flags: Map<string, string | boolean>, profileId: string): void {
   const force = flags.get('force') === true
   const yes = flags.get('yes') === true
@@ -225,7 +237,12 @@ function assertNoTakeover(flags: Map<string, string | boolean>, profileId: strin
   throw new CliArgumentError('Force takeover is unavailable in the frozen T-006 IPC; no takeover authority was invoked.')
 }
 
-async function runWithCancellation(service: DevboxServiceLike, profileId: string, job: DevboxRunArgs['job']): Promise<unknown> {
+async function runWithCancellation(
+  service: DevboxServiceLike,
+  profileId: string,
+  job: DevboxRunArgs['job'],
+  attach: boolean
+): Promise<unknown> {
   let interrupted = false
   let cancellation: Promise<unknown> | undefined
   let resolveSignal: (() => void) | undefined
@@ -243,6 +260,10 @@ async function runWithCancellation(service: DevboxServiceLike, profileId: string
     const value = await Promise.race([operation, signal.then(() => ({ interrupted: true }))])
     if (cancellation) {await cancellation}
     if (interrupted) {process.exitCode = 130}
+    if (attach && !interrupted) {
+      const completed = await waitForJob(service, profileId, job.id)
+      return { ...asRecord(value), job: completed }
+    }
     return value
   } finally {
     process.removeListener('SIGINT', onInterrupt)

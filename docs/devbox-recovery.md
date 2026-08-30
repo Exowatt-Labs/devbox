@@ -140,6 +140,22 @@ If generation creation fails again, preserve the status and error. There is no c
 operator command to inspect or repair a failed generation, and the blocked `repair`
 command must not be treated as one.
 
+### Residual Mutagen daemon or agent cleanup
+
+`devbox disable` is the supported cleanup boundary. It re-queries the app-private
+Mutagen namespace by `forca-devbox-profile=<profile-id>`, flushes best-effort,
+terminates every session carrying the complete Devbox label set, verifies that the
+selector is empty, and stops the app-private daemon. It then makes a conservative
+best-effort pass over the remote process table for `mutagen-agent` processes whose
+arguments contain this profile's Devbox state root or configured remote workspace.
+Unrelated user processes are never targeted.
+
+If a disable command fails, preserve its JSON error and do not use a global `pkill`,
+`mutagen daemon stop`, or a broad process kill. Re-run `devbox status` and inspect only
+the profile-scoped selector; escalate with the surviving session identifiers and
+profile state path. After a disposable test or pilot, verify the selector is empty,
+then remove only the throwaway local/remote workspace and profile state directories.
+
 ### 3. Network partition or SSH reconnect
 
 The authority remains where it was. A disconnected laptop does not authorize a

@@ -13,11 +13,25 @@ export { COMMAND_SPECS }
 export { DEVBOX_VERSION }
 
 export type ServiceFactory = () => DevboxService
+export type MainOptions = {
+  exitGuard?: (code: number) => void
+}
+
+const defaultServiceFactory: ServiceFactory = () => new DevboxService()
+
+export function scheduleExitGuard(
+  code: number,
+  exit: (code: number) => never = process.exit
+): void {
+  const timer = setTimeout(() => exit(code), 250)
+  timer.unref()
+}
 
 export async function main(
   argv = process.argv.slice(2),
   cwd = process.cwd(),
-  makeService: ServiceFactory = () => new DevboxService()
+  makeService: ServiceFactory = defaultServiceFactory,
+  options: MainOptions = {}
 ): Promise<void> {
   if (argv[0] === '--version' || argv[0] === '-v' || argv[0] === 'version') {
     process.stdout.write(`devbox ${DEVBOX_VERSION}\n`)
@@ -45,18 +59,49 @@ export async function main(
     validateCommandAndFlags(COMMAND_SPECS, parsed)
     const handler = DEVBOX_HANDLERS[parsed.commandPath.join(' ')]
     if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
-    const context: HandlerContext = {
-      flags: parsed.flags,
-      service: makeService(),
-      cwd,
-      json,
-      rawArgs: parsed.passthroughArgs
+    const service = makeService()
+    try {
+      const context: HandlerContext = {
+        flags: parsed.flags,
+        service,
+        cwd,
+        json,
+        rawArgs: parsed.passthroughArgs,
+        holdForeground: parsed.commandPath.join(' ') === 'ports open' ? waitForTerminationSignal : undefined
+      }
+      await handler(context)
+    } catch (error) {
+      printDevboxError(parsed.commandPath.join(' '), error, json)
+      process.exitCode = devboxExitCode(error)
+    } finally {
+      try {
+        await service.dispose?.()
+      } catch (error) {
+        printDevboxError(parsed.commandPath.join(' '), error, json)
+        process.exitCode = devboxExitCode(error)
+      }
+      process.exitCode ??= 0
+      const code = typeof process.exitCode === 'number' ? process.exitCode : 0
+      const exitGuard = options.exitGuard ?? (makeService === defaultServiceFactory ? scheduleExitGuard : undefined)
+      exitGuard?.(code)
     }
-    await handler(context)
   } catch (error) {
     printDevboxError(parsed.commandPath.join(' '), error, json)
     process.exitCode = devboxExitCode(error)
   }
+}
+
+function waitForTerminationSignal(): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      process.removeListener('SIGINT', finish)
+      process.removeListener('SIGTERM', finish)
+      process.exitCode = 0
+      resolve()
+    }
+    process.once('SIGINT', finish)
+    process.once('SIGTERM', finish)
+  })
 }
 
 function printHelp(path: readonly string[]): void {

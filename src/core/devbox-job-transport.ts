@@ -168,12 +168,17 @@ function findScript(root: string, id: string): string {
     'unit=$(printf "%s" "$line" | cut -f3)',
     'active=$(systemctl --user show "$unit" --property=ActiveState --value 2>/dev/null || true)',
     'result=$(systemctl --user show "$unit" --property=Result --value 2>/dev/null || true)',
+    'exit_code=$(systemctl --user show "$unit" --property=ExecMainStatus --value 2>/dev/null || true)',
     'status=$(printf "%s" "$line" | cut -f5)',
     'if [ "$active" = active ] || [ "$active" = activating ]; then status=running; fi',
     'if [ "$active" = inactive ] || [ "$active" = failed ]; then',
-    '  if [ "$result" = success ]; then status=completed; else status=failed; fi',
+    '  if [ -n "$result" ]; then if [ "$result" = success ]; then status=completed; else status=failed; fi; fi',
     'fi',
-    'printf "%s\t%s\t%s\t%s\t%s\n" "$(printf "%s" "$line" | cut -f1)" "$(printf "%s" "$line" | cut -f2)" "$(printf "%s" "$line" | cut -f3)" "$(printf "%s" "$line" | cut -f4)" "$status"'
+    'if [ "$status" != registered ] && [ -n "$exit_code" ] && [ "$exit_code" != "-" ]; then',
+    '  printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$(printf "%s" "$line" | cut -f1)" "$(printf "%s" "$line" | cut -f2)" "$(printf "%s" "$line" | cut -f3)" "$(printf "%s" "$line" | cut -f4)" "$status" "$exit_code" > "$record.tmp.$$"',
+    '  mv -f "$record.tmp.$$" "$record"',
+    'fi',
+    'printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$(printf "%s" "$line" | cut -f1)" "$(printf "%s" "$line" | cut -f2)" "$(printf "%s" "$line" | cut -f3)" "$(printf "%s" "$line" | cut -f4)" "$status" "$exit_code"'
   ].join('\n')
 }
 
@@ -227,8 +232,14 @@ function startScript(root: string, job: DevboxRemoteJob, spec: DevboxJobSpec): s
     'log="$job/workload.log"',
     'mkdir -p "$job"',
     `systemd-run --user --unit="$unit" --working-directory="$cwd" ${env} --property=StandardOutput=append:"$log" --property=StandardError=append:"$log" -- ${command}`,
+    'active=$(systemctl --user show "$unit" --property=ActiveState --value 2>/dev/null || true)',
+    'result=$(systemctl --user show "$unit" --property=Result --value 2>/dev/null || true)',
+    'exit_code=$(systemctl --user show "$unit" --property=ExecMainStatus --value 2>/dev/null || true)',
+    'status=registered',
+    'if [ "$active" = active ] || [ "$active" = activating ]; then status=running; fi',
+    'if [ "$active" = inactive ] || [ "$active" = failed ]; then if [ "$result" = success ]; then status=completed; else status=failed; fi; fi',
     'tmp="$job/.record.$$"',
-    `printf "%s\\t%s\\t%s\\t%s\\t%s\\n" ${shellEscape(job.id)} ${shellEscape(job.specHash)} ${shellEscape(job.unitName)} ${shellEscape(job.cgroupPath)} running > "$tmp"`,
+    `printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" ${shellEscape(job.id)} ${shellEscape(job.specHash)} ${shellEscape(job.unitName)} ${shellEscape(job.cgroupPath)} "$status" "$exit_code" > "$tmp"`,
     'mv -f "$tmp" "$job/record"',
     'printf "started\\t%s\\n" "$(cat "$job/record")"'
   ].join('\n')

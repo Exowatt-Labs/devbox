@@ -69,4 +69,6 @@ export type DevboxSyncSupervisorOptions = {
   statusEventThrottleMs?: number
   now?: () => number
   onStatus?: (status: DevboxSyncSupervisorStatus) => void | Promise<void>
+  /** Best-effort cleanup of profile-owned remote Mutagen agents after session shutdown. */
+  onDisableCleanup?: () => void | Promise<void>
 }

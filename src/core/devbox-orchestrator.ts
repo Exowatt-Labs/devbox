@@ -1,7 +1,6 @@
-import { join } from 'node:path'
 import { isDevboxProfilesEnabled, type DevboxProfileV1 } from '../shared/devbox-types'
 import { createDevboxError } from '../shared/devbox-errors'
-import { DevboxOperationJournal } from './devbox-operation-journal'
+import type { DevboxOperationJournal } from './devbox-operation-journal'
 import type { DevboxProfileStore } from './devbox-profile-store'
 import {
   DevboxSyncSupervisor,
@@ -10,7 +9,6 @@ import {
 import type { DevboxJobSpec, DevboxJobLaunchResult } from './devbox-job-supervisor'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
 import {
-  devboxSyncRequests,
   launchDevboxPhi,
   launchDevboxTerminal,
   openDevboxPort,
@@ -18,6 +16,7 @@ import {
   runDevboxConsistent
 } from './devbox-orchestrator-actions'
 import { appendDevboxOperation } from './devbox-orchestrator-journal'
+import { createOrchestratorRuntime } from './devbox-orchestrator-runtime'
 import type {
   DevboxOrchestratorOptions,
   DevboxOrchestratorState,
@@ -64,47 +63,13 @@ export class DevboxOrchestrator {
       return Promise.resolve(this.statusValue)
     }
     return this.enqueue(async () => {
-      if (this.supervisor) {
-        return this.statusValue
-      }
       this.setState('starting')
-      const loaded = this.profileStore.loadProfile(this.statusValue.profileId)
-      if (loaded.status !== 'loaded') {
-        if ('error' in loaded) {
-          throw loaded.error
-        }
-        throw createDevboxError('profile_not_found')
+      await this.ensureRuntime()
+      if (!this.supervisor) {
+        throw createDevboxError('operation_conflict', { context: { field: 'sync-supervisor' } })
       }
-      this.profile = loaded.profile
-      this.journal = new DevboxOperationJournal({
-        journalPath: join(this.journalRoot, this.profile.id, 'operations.jsonl'),
-        env: this.env,
-        enabled: true
-      })
-      const replay = this.journal.replay()
-      if (replay.status !== 'ok') {
-        throw replay.error ?? createDevboxError('journal_corrupt')
-      }
-      this.statusValue = { ...this.statusValue, journalRestored: replay.operations.length > 0 }
       this.writeJournal('preparing', 'pair')
-      const requests = devboxSyncRequests(this.profile)
-      this.usingDefaultSupervisor = !this.options.supervisorFactory
-      const supervisor = this.options.supervisorFactory
-        ? this.options.supervisorFactory({
-            profile: this.profile,
-            journal: this.journal,
-            onStatus: (status) => this.onSyncStatus(status)
-          })
-        : DevboxSyncSupervisor.forProfile({
-            profileId: this.profile.id,
-            requests,
-            enabled: true,
-            env: this.env,
-            journal: this.journal,
-            onStatus: (status) => this.onSyncStatus(status)
-          })
-      const sync = await supervisor.start()
-      this.supervisor = supervisor
+      const sync = await this.supervisor.start()
       this.statusValue = {
         ...this.statusValue,
         state: sync.state === 'degraded' ? 'degraded' : 'ready',
@@ -121,11 +86,47 @@ export class DevboxOrchestrator {
     return this.statusValue
   }
 
+  statusLive(): Promise<DevboxOrchestratorStatus> {
+    if (!this.enabled) {
+      return Promise.resolve(this.statusValue)
+    }
+    return this.enqueue(async () => {
+      await this.ensureRuntime()
+      if (!this.supervisor) {
+        return this.statusValue
+      }
+      const sync = await this.supervisor.status()
+      this.statusValue = {
+        ...this.statusValue,
+        state: sync.state === 'degraded' ? 'degraded' : sync.state === 'running' || sync.sessions.length > 0 ? 'ready' : 'stopped',
+        sync,
+        observedAt: this.now()
+      }
+      return this.statusValue
+    })
+  }
+
+  async dispose(): Promise<void> {
+    await this.enqueue(async () => {
+      await this.supervisor?.dispose()
+      if (this.usingDefaultSupervisor) {
+        DevboxSyncSupervisor.releaseProfile(this.statusValue.profileId)
+      }
+      this.supervisor = null
+      this.profile = null
+      this.journal = null
+      this.usingDefaultSupervisor = false
+      await this.options.ports?.closeAll?.()
+      await this.options.dispose?.()
+    })
+  }
+
   disable(): Promise<DevboxOrchestratorStatus> {
     if (!this.enabled) {
       return Promise.resolve(this.statusValue)
     }
     return this.enqueue(async () => {
+      await this.ensureRuntime()
       if (!this.supervisor) {
         return this.statusValue
       }
@@ -203,6 +204,10 @@ export class DevboxOrchestrator {
     return this.enqueue(async () => this.requireJobs().status(id))
   }
 
+  waitForJob(id: string) {
+    return this.enqueue(async () => this.requireJobs().waitForCompletion(id))
+  }
+
   cancelJob(id: string): Promise<void> {
     return this.enqueue(async () => this.requireJobs().cancel(id))
   }
@@ -221,6 +226,23 @@ export class DevboxOrchestrator {
         this.options.ports
       )
     )
+  }
+
+  private ensureRuntime(): void {
+    if (this.supervisor && this.profile && this.journal) {return}
+    const runtime = createOrchestratorRuntime({
+      profileId: this.statusValue.profileId,
+      profileStore: this.profileStore,
+      journalRoot: this.journalRoot,
+      env: this.env,
+      options: this.options,
+      onStatus: (status) => this.onSyncStatus(status)
+    })
+    this.profile = runtime.profile
+    this.journal = runtime.journal
+    this.supervisor = runtime.supervisor
+    this.usingDefaultSupervisor = runtime.usingDefaultSupervisor
+    this.statusValue = { ...this.statusValue, journalRestored: runtime.journalRestored }
   }
 
   private requireEnabled(): void {

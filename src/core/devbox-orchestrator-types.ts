@@ -68,6 +68,8 @@ export type DevboxGenerationAdapter = {
     root: string
     manifestHash: string
     verified: true
+    /** Explicitly false means the remote execution root was not materialized. */
+    materialized?: boolean
     lease: { release(): Promise<void> } | null
   }>
 }
@@ -83,6 +85,7 @@ export type DevboxPortAdapter = {
     remoteHost: string
     label?: string
   }): Promise<unknown>
+  closeAll?(): Promise<void>
 }
 
 export type DevboxOrchestratorOptions = {
@@ -104,6 +107,7 @@ export type DevboxOrchestratorOptions = {
   generation?: DevboxGenerationAdapter | DevboxWorkspaceGenerationManager
   ports?: DevboxPortAdapter
   onStatus?: (status: DevboxOrchestratorStatus) => void
+  dispose?: () => Promise<void>
 }
 
 export type DevboxConsistentRun = {

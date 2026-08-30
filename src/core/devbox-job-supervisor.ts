@@ -178,7 +178,15 @@ export class DevboxJobSupervisor {
       return { job, attached }
     }
     try {
-      const running = await this.transport.start(job)
+      const started = await this.transport.start(job)
+      this.assertMatch(started, specHash, name)
+      const running =
+        started.status === 'registered' && this.transport.find
+          ? (await this.transport.find(job.id)) ?? started
+          : started
+      if (running.status === 'registered') {
+        throw createDevboxError('operation_conflict', { context: { field: 'job-not-running' } })
+      }
       this.assertMatch(running, specHash, name)
       this.jobs.set(job.id, running)
       return { job: running, attached }

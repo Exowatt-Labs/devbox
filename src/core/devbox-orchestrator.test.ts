@@ -210,15 +210,9 @@ describe('DevboxOrchestrator', () => {
     expect(store.saveProfile(profile).status).toBe('saved')
     const supervisor = fakeSupervisor({ starts: 0, stops: 0, active: 0, max: 0, events: [] })
     const release = vi.fn(async () => undefined)
-    let finish = (_job: { id: string; status: string }): void => undefined
-    const waitForCompletion = vi.fn(
-      () =>
-        new Promise<{ id: string; status: string }>((resolve) => {
-          finish = resolve
-        })
-    )
+    const waitForCompletion = vi.fn(async () => ({ id: 'job-1', status: 'completed' }))
     const launch = vi.fn(async (spec: { cwd: string }) => ({
-      job: { id: 'job-1', cwd: spec.cwd },
+      job: { id: 'job-1', cwd: spec.cwd, status: 'running' },
       attached: false
     }))
     const orchestrator = new DevboxOrchestrator({
@@ -245,9 +239,6 @@ describe('DevboxOrchestrator', () => {
       cwd: '/live',
       detached: true
     })
-    await vi.waitFor(() => expect(waitForCompletion).toHaveBeenCalledOnce())
-    expect(release).not.toHaveBeenCalled()
-    finish({ id: 'job-1', status: 'completed' })
     await run
     expect(launch).toHaveBeenCalledWith({
       id: 'job-1',
@@ -255,8 +246,38 @@ describe('DevboxOrchestrator', () => {
       cwd: '/isolated-generation',
       detached: true
     })
-    expect(waitForCompletion).toHaveBeenCalledWith('job-1')
+    expect(waitForCompletion).not.toHaveBeenCalled()
     expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('refuses a consistent run when the remote generation was not materialized', async () => {
+    const profileRoot = root()
+    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles'), enabled: true })
+    expect(store.saveProfile(profile).status).toBe('saved')
+    const supervisor = fakeSupervisor({ starts: 0, stops: 0, active: 0, max: 0, events: [] })
+    const launch = vi.fn()
+    const orchestrator = new DevboxOrchestrator({
+      profileId: profile.id,
+      profileStore: store,
+      journalRoot: join(profileRoot, 'journals'),
+      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+      supervisorFactory: () => supervisor as never,
+      jobs: { launch } as never,
+      generation: {
+        createGeneration: async () => ({
+          id: 'generation-missing-remote',
+          root: '/missing-remote-generation',
+          manifestHash: 'hash-1',
+          verified: true as const,
+          materialized: false,
+          lease: null
+        })
+      }
+    })
+    await orchestrator.start()
+    await expect(orchestrator.runConsistent({ id: 'job-missing', command: ['true'], cwd: '/live', detached: true }))
+      .rejects.toMatchObject({ context: { field: 'remote-generation-materialization' } })
+    expect(launch).not.toHaveBeenCalled()
   })
 
   it('requires acknowledgement before forwarding a wildcard listener', async () => {

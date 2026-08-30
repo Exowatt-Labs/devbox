@@ -8,6 +8,8 @@ import { commandExecFileAsync } from '../shared/exec'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
 import { shellEscape } from '../ssh/shell-escape'
+import { stopInteractiveChild } from './devbox-child-lifecycle'
+import { createStandaloneSyncStores } from './devbox-standalone-sync-stores'
 import type {
   DevboxGenerationAdapter,
   DevboxPhiAdapter,
@@ -27,15 +29,10 @@ import {
 import { DEVBOX_BRIDGE_CAPABILITY_ENV } from './devbox-bridge-dispatch'
 import type { DevboxGenerationSync } from '../sync/devbox-workspace-generation-manager'
 import type {
-  DevboxSyncBackupHandle,
   DevboxSyncBackend,
-  DevboxSyncConflict,
-  DevboxSyncConflictStore,
-  DevboxSyncCreateRequest,
-  DevboxSyncSessionIdentity,
-  DevboxSyncSessionStore
+  DevboxSyncCreateRequest
 } from '../sync/devbox-sync-backend'
-import { MutagenSyncBackend, type MutagenSyncBackendOptions } from '../sync/mutagen-sync-backend'
+import { MutagenSyncBackend } from '../sync/mutagen-sync-backend'
 import { RsyncSyncBackend } from '../sync/rsync-sync-backend'
 import { devboxSyncRequests } from './devbox-orchestrator-actions'
 import type { MutagenCli } from '../sync/mutagen-cli'
@@ -55,6 +52,7 @@ export type DevboxStandaloneAdapters = {
   syncRequests: (profile: DevboxProfileV1) => DevboxSyncCreateRequest[]
   mutagenBackendFactory: (request: DevboxSyncCreateRequest) => Promise<DevboxSyncBackend>
   rsyncBackendFactory: (request: DevboxSyncCreateRequest) => Promise<DevboxSyncBackend>
+  dispose?: () => Promise<void>
 }
 
 export type DevboxStandaloneAdapterOptions = {
@@ -126,6 +124,7 @@ export function createStandaloneDevboxAdapters(
     profileStore: options.profileStore,
     generationsRoot: join(stateRoot, 'generations'),
     env: environment,
+    runner,
     syncSupervisor: options.syncSupervisor
   })
   const ports = new DevboxPortsAdapter({
@@ -133,7 +132,7 @@ export function createStandaloneDevboxAdapters(
     endpoint: endpoint ?? undefined,
     forwarder: options.portForwarder
   })
-  const syncStores = createSyncStores()
+  const syncStores = createStandaloneSyncStores()
   const mutagenBackendFactory = async (request: DevboxSyncCreateRequest): Promise<DevboxSyncBackend> => {
     if (!options.mutagen) {
       throw createDevboxError('operation_conflict', { context: { field: 'mutagen-binary' } })
@@ -169,13 +168,25 @@ export function createStandaloneDevboxAdapters(
       backupStore: syncStores.backups
     })
   }
+  const interactiveChildren = new Set<ChildProcess>()
+  const launchInteractive = (
+    launchProfile: DevboxProfileV1,
+    remoteCwd: string,
+    command: readonly string[] | undefined,
+    capability: unknown
+  ): ChildProcess => {
+    const child = spawnInteractiveSsh(launchProfile, remoteCwd, command, capability, environment)
+    interactiveChildren.add(child)
+    child.once('close', () => interactiveChildren.delete(child))
+    return child
+  }
   const terminal: DevboxTerminalAdapter = {
     launch: async ({ profile: launchProfile, remoteCwd, command }) =>
-      spawnInteractiveSsh(launchProfile, remoteCwd, command, undefined, environment)
+      launchInteractive(launchProfile, remoteCwd, command, undefined)
   }
   const phi: DevboxPhiAdapter = {
     launch: async ({ profile: launchProfile, remoteCwd, capability }) =>
-      spawnInteractiveSsh(launchProfile, remoteCwd, ['phi'], capability, environment)
+      launchInteractive(launchProfile, remoteCwd, ['phi'], capability)
   }
   return {
     projectHost,
@@ -186,41 +197,10 @@ export function createStandaloneDevboxAdapters(
     ports,
     syncRequests: devboxSyncRequests,
     mutagenBackendFactory,
-    rsyncBackendFactory
-  }
-}
-
-function createSyncStores(): {
-  sessions: DevboxSyncSessionStore
-  conflicts: DevboxSyncConflictStore
-  backups: MutagenSyncBackendOptions['backupStore']
-} {
-  const sessions = new Map<string, DevboxSyncSessionIdentity>()
-  const conflicts = new Map<string, DevboxSyncConflict>()
-  const backups = new Map<string, DevboxSyncBackupHandle>()
-  return {
-    sessions: {
-      list: () => [...sessions.values()],
-      upsert: (session) => sessions.set(session.sessionId, session),
-      remove: (session) => sessions.delete(session.sessionId)
-    },
-    conflicts: {
-      list: () => [...conflicts.values()],
-      remove: (conflictId) => conflicts.delete(conflictId)
-    },
-    backups: {
-      create: async (conflict) => {
-        const handle: DevboxSyncBackupHandle = {
-          id: `devbox-backup-${conflict.conflictId}`,
-          conflictId: conflict.conflictId,
-          localHash: conflict.local.hash,
-          remoteHash: conflict.remote.hash,
-          createdAt: Date.now()
-        }
-        backups.set(handle.id, handle)
-        return handle
-      },
-      has: async (handle) => backups.has(handle.id)
+    rsyncBackendFactory,
+    dispose: async () => {
+      await Promise.all([...interactiveChildren].map((child) => stopInteractiveChild(child)))
+      interactiveChildren.clear()
     }
   }
 }

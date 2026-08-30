@@ -44,8 +44,8 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['run'],
     summary: 'Run a detached command in a verified Devbox generation',
-    usage: 'devbox run --profile <id> --id <job-id> --cwd <path> -- [argv...]',
-    allowedFlags: [...COMMON, 'id', 'cwd', 'env', 'command', 'consistent']
+    usage: 'devbox run --profile <id> --consistent --id <job-id> --cwd <path> [--attach] -- [argv...]',
+    allowedFlags: [...COMMON, 'id', 'cwd', 'env', 'command', 'consistent', 'attach']
   },
   {
     path: ['git'],
@@ -75,7 +75,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['ports', 'open'],
     summary: 'Open a port through the Devbox SSH authority',
-    usage: 'devbox ports open --profile <id> --remote-port <port> [--public] [--label <text>]',
+    usage: 'devbox ports open --profile <id> --remote-port <port> [--public] [--label <text>] (foreground; Ctrl-C closes)',
     allowedFlags: [...COMMON, 'remote-port', 'public', 'label']
   },
   {

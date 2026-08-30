@@ -5,6 +5,7 @@ import {
   pause,
   resume,
   shutdownForDisable,
+  dispose,
   start,
   status,
   verify
@@ -69,5 +70,9 @@ export class DevboxSyncSupervisor {
 
   shutdownForDisable(): Promise<void> {
     return shutdownForDisable(this.runtime)
+  }
+
+  dispose(): Promise<void> {
+    return dispose(this.runtime)
   }
 }

@@ -147,6 +147,10 @@ export type DevboxSyncBackend = {
   ): Promise<DevboxSyncConflictResolutionResult>
   terminate(sessionId?: string): Promise<void>
   listSessions(): Promise<readonly DevboxSyncSessionIdentity[]>
+  /** Observe persistent live state without creating a missing session. */
+  observe?(request: DevboxSyncCreateRequest): Promise<DevboxSyncStatus>
+  /** Enumerate and terminate all live sessions owned by this profile. */
+  shutdownForDisable?(): Promise<void>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

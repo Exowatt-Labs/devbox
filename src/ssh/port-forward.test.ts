@@ -49,8 +49,6 @@ describe('SSH port forwarding', () => {
       '-o',
       'ForwardX11=no',
       '-o',
-      'ClearAllForwardings=yes',
-      '-o',
       'ConnectTimeout=30',
       '-o',
       'ExitOnForwardFailure=yes',
