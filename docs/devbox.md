@@ -325,9 +325,22 @@ app-private Mutagen daemon.
 
 ### Remote execution
 
+#### Persistent terminal (`devbox shell`)
+
+`devbox shell` resolves the selected profile using the same default-profile rules as
+other bare commands, checks for remote tmux, and attaches to or creates a session at
+the profile's remote root. The session is named `devbox-<profile>-main` by default;
+pass `--name <s>` for another session. Detach with `Ctrl-b d`, or simply close the
+terminal window: tmux keeps the remote process running through either disconnect.
+Re-run `devbox shell` to reattach, use `devbox shell --list [--json]` to inspect owned
+sessions, and use `devbox shell --kill <s>` to stop one. Devbox only installs tmux via
+non-interactive `sudo -n`; when that path is unavailable it prints the exact install
+command and does not prompt.
+
 ```bash
-devbox shell [--profile <id>] --path <local-path> \
-  [--kind terminal|agent] [--command <command>] -- [argv...]
+devbox shell [--profile <id>] [--name <s>]
+devbox shell [--profile <id>] --list [--json]
+devbox shell [--profile <id>] --kill <s>
 devbox phi [--profile <id>] --path <local-path> \
   --session-id <id> --relay-epoch <epoch> [--json]
 devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \
@@ -335,8 +348,6 @@ devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \
 devbox git [--profile <id>] --path <local-path> -- [git argv...]
 ```
 
-`devbox shell` defaults to `--kind terminal`; `--kind agent` selects the agent launch
-path. `--command` is an alternate single-command input when argv is not supplied.
 `devbox phi` requires a caller-provided session ID and relay epoch for the existing
 bridge. `devbox run` defaults to consistent mode, generates an ID when omitted, uses the
 profile's remote root as its cwd when omitted, always creates a detached job, verifies

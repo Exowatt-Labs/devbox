@@ -13,7 +13,7 @@ describe('standalone CLI entry', () => {
   it('checks the feature gate before constructing the service', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const makeService = vi.fn(() => { throw new Error('must not construct') })
-    await main(['status', '--profile', 'p1'], '/tmp', makeService)
+    await main(['shell', '--list'], '/tmp', makeService)
     expect(makeService).not.toHaveBeenCalled()
     expect(process.exitCode).toBe(2)
     expect(error.mock.calls[0]?.[0]).toContain('DEVBOX_PROFILES')
@@ -35,6 +35,6 @@ describe('standalone CLI entry', () => {
     await main(['--help'])
     await main(['--version'])
     expect(output.mock.calls.map(([line]) => String(line)).join('\n')).toContain('Devbox standalone CLI')
-    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.4')
+    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.5')
   })
 })

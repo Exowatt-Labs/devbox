@@ -51,6 +51,15 @@ describe('buildSystemSshArgv', () => {
     ])
   })
 
+  it('adds a forced PTY without changing the pinned endpoint options', () => {
+    const args = buildSystemSshArgv(endpoint, "tmux new-session -A -s 'devbox-roam-main'", undefined, { pty: true })
+    expect(args[0]).toBe('-t')
+    expect(args).toContain('BatchMode=yes')
+    expect(args).toContain('UserKnownHostsFile=/tmp/devbox-known_hosts')
+    expect(args.at(-2)).toBe('alice@devbox.example.test')
+    expect(args.at(-1)).toContain('tmux new-session')
+  })
+
   it('rejects NUL bytes before spawn can interpret them', () => {
     expect(() => buildSystemSshArgv(endpoint, 'printf \0')).toThrow('must not contain NUL')
   })

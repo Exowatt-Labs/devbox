@@ -10,6 +10,9 @@ function fixture() {
     status: vi.fn((id) => { calls.push(`status:${id}`); return { state: 'ready', profileId: id } }),
     disable: vi.fn(async (id) => { calls.push(`disable:${id}`); return { state: 'stopped', profileId: id } }),
     launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
+    shellAttach: vi.fn(async (id, name) => { calls.push(`shell:${id}:${name}`); return { profileId: id, name, exitCode: 0 } }),
+    shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, sessions: [] } }),
+    shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, name, killed: true as const } }),
     launchPhi: vi.fn(async () => ({ handle: 'phi' })),
     runConsistent: vi.fn(async (_id, job) => ({ job, attached: false })),
     openPort: vi.fn(async () => ({ localPort: 4000, remotePort: 3000 })),
@@ -53,13 +56,20 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS.status(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.disable(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.sync(context(service, { profile: 'p1' }))
-    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', path: '/workspace' }, ['bash']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', name: 'worker' }))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', list: true }))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', kill: 'worker' }))
     await DEVBOX_HANDLERS.git(context(service, { profile: 'p1', path: '/workspace' }, ['status']))
     await DEVBOX_HANDLERS['jobs status'](context(service, { profile: 'p1', 'job-id': 'j1' }))
     await DEVBOX_HANDLERS['jobs cancel'](context(service, { profile: 'p1', 'job-id': 'j1' }))
     await DEVBOX_HANDLERS['jobs log'](context(service, { profile: 'p1', 'job-id': 'j1' }))
     await DEVBOX_HANDLERS['ports open'](context(service, { profile: 'p1', 'remote-port': '3000' }))
-    expect(calls).toEqual(['start:p1', 'status:p1', 'disable:p1', 'start:p1', 'terminal:terminal', 'terminal:terminal'])
+    expect(calls).toEqual([
+      'start:p1', 'status:p1', 'disable:p1', 'start:p1',
+      'shell:p1:main', 'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
+      'terminal:terminal'
+    ])
     expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])
   })
 

@@ -139,6 +139,7 @@ Everyday commands (single profile: no --profile needed):
   devbox status
   devbox pair
   devbox run -- /bin/sh -c 'echo hello'
+  devbox shell
   devbox jobs log --job-id <id>
   devbox ports open --remote-port 8080
 `)

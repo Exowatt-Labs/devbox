@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +6,7 @@ import { createDevboxError } from '../shared/devbox-errors'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { commandExecFileAsync } from '../shared/exec'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
-import { createSystemSshRunner } from '../ssh/system-ssh-runner'
+import { createSystemSshRunner, spawnSystemSshInteractive } from '../ssh/system-ssh-runner'
 import { shellEscape } from '../ssh/shell-escape'
 import { stopInteractiveChild } from './devbox-child-lifecycle'
 import { createStandaloneSyncStores } from './devbox-standalone-sync-stores'
@@ -175,7 +175,13 @@ export function createStandaloneDevboxAdapters(
     command: readonly string[] | undefined,
     capability: unknown
   ): ChildProcess => {
-    const child = spawnInteractiveSsh(launchProfile, remoteCwd, command, capability, environment)
+    const child = spawnInteractiveSsh(
+      endpoint ?? endpointFor(launchProfile),
+      remoteCwd,
+      command,
+      capability,
+      environment
+    )
     interactiveChildren.add(child)
     child.once('close', () => interactiveChildren.delete(child))
     return child
@@ -242,13 +248,12 @@ const blockedRunner: DevboxSshRunner = {
 }
 
 function spawnInteractiveSsh(
-  profile: DevboxProfileV1,
+  endpoint: SshEndpoint,
   remoteCwd: string,
   command: readonly string[] | undefined,
   capability: unknown,
   environment: NodeJS.ProcessEnv
 ): ChildProcess {
-  const endpoint = endpointFor(profile)
   const remoteCommand = [
     'cd',
     shellEscape(remoteCwd),
@@ -261,21 +266,7 @@ function spawnInteractiveSsh(
     env[DEVBOX_BRIDGE_CAPABILITY_ENV] = JSON.stringify(capability)
     delete env.DEVBOX_REMOTE_CLI_BIN_DIR
   }
-  return spawn(
-    'ssh',
-    [
-      '-t',
-      '-p',
-      String(endpoint.port),
-      ...(endpoint.knownHostsFile
-        ? ['-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${endpoint.knownHostsFile}`]
-        : []),
-      ...(endpoint.extraOptions ?? []),
-      `${endpoint.username}@${endpoint.host}`,
-      remoteCommand
-    ],
-    { env, stdio: 'inherit' }
-  )
+  return spawnSystemSshInteractive(endpoint, remoteCommand, { env })
 }
 
 /** Compatibility alias for callers that used the old factory spelling. */

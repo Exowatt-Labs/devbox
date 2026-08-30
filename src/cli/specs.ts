@@ -31,9 +31,10 @@ export const COMMAND_SPECS: CommandSpec[] = [
   },
   {
     path: ['shell'],
-    summary: 'Launch a terminal or agent through the Devbox host',
-    usage: 'devbox shell [--profile <id>] --path <local-path> [--kind terminal|agent] -- [argv...]',
-    allowedFlags: [...COMMON, 'path', 'kind', 'command']
+    summary: 'Open a persistent reattachable tmux terminal on the Devbox host',
+    usage: 'devbox shell [--profile <id>] [--name <s>] | --list | --kill <s>',
+    allowedFlags: [...COMMON, 'name', 'list', 'kill'],
+    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.']
   },
   {
     path: ['phi'],

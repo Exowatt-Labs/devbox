@@ -119,6 +119,17 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
   } else if (command === 'ports open') {
     lines.push(`localPort: ${stringValue(record.localPort)}`)
     lines.push(`remotePort: ${stringValue(record.remotePort)}`)
+  } else if (command === 'shell --list') {
+    lines.push(`profile: ${stringValue(record.profileId)}`)
+    const sessions = Array.isArray(record.sessions) ? record.sessions : []
+    for (const item of sessions) {
+      const session = asRecord(item)
+      lines.push(`${stringValue(session.name)} — created ${stringValue(session.created)}, attached ${String(session.attached === true)}, command ${stringValue(session.currentCommand, 'unknown')}`)
+    }
+  } else if (command === 'shell --kill') {
+    lines.push(`profile: ${stringValue(record.profileId)}`)
+    lines.push(`session: ${stringValue(record.name)}`)
+    lines.push(`killed: ${String(record.killed === true)}`)
   } else if (Object.keys(record).length === 0) {
     lines.push('completed: true')
   } else {

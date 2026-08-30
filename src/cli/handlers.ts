@@ -6,6 +6,7 @@ import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalSt
 import type { DevboxServiceLike, ProfileCreateInput } from './operations'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './operations'
 import { formatDevboxStage, printDevboxResult } from './format'
+import { handleShell } from './shell-handler'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -41,17 +42,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = await service.start(profileId)
     printResult('sync', 'sync', value, flags, json)
   },
-  shell: async ({ flags, service, cwd, rawArgs, json }) => {
-    const profileId = profile(flags)
-    const localPath = getOptionalStringFlag(flags, 'path') ?? cwd
-    const kind = getOptionalStringFlag(flags, 'kind') ?? 'terminal'
-    if (kind !== 'terminal' && kind !== 'agent') {
-      throw new CliArgumentError('--kind must be terminal or agent.')
-    }
-    const command = commandArg(rawArgs, flags)
-    const value = await service.launchTerminal(profileId, localPath, kind, command)
-    printResult('shell', 'shell', value, flags, json)
-  },
+  shell: handleShell,
   phi: async ({ flags, service, json }) => {
     const profileId = profile(flags)
     const args = {

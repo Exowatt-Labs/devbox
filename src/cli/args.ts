@@ -25,7 +25,8 @@ export const BOOLEAN_FLAGS = new Set([
   'public',
   'yes',
   'consistent',
-  'clear'
+  'clear',
+  'list'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()

@@ -175,6 +175,20 @@ to the existing registry record and does not launch a duplicate command. Add
 Ctrl-C requests cancellation. `jobs log` is a bounded tail; its output can contain
 sensitive workload data.
 
+## Persistent terminal (`devbox shell`)
+
+`devbox shell` opens a tmux-managed terminal on the profile's remote host at the
+profile remote root. If the network drops or the terminal window closes, tmux keeps
+the terminal and its long-running work running. Run `devbox shell` again to attach to
+the `devbox-<profile>-main` session, or choose another suffix with `--name <s>`. Use
+`Ctrl-b d` to detach cleanly; closing the window is equally safe. List owned sessions
+with `devbox shell --list` (add `--json` for scripts), and stop one with
+`devbox shell --kill <s>`.
+
+The first shell/list/kill operation checks for `tmux`. If it is absent, Devbox uses
+only non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if
+that is unavailable, it prints the exact command to run and never prompts.
+
 ## Open a port
 
 Port forwarding is foreground-only. The command prints the local binding and stays in
@@ -185,7 +199,7 @@ devbox ports open --remote-port 8080
 ```
 
 Use `--label "my service"` for an operator label. Add `--public` only when you have
-intentionally approved a non-loopback listener; it is the actual v0.1.4 acknowledgement
+intentionally approved a non-loopback listener; it is the actual v0.1.5 acknowledgement
 flag (`--allow-public-listener` is not valid).
 
 ## Inspect and disable safely
@@ -245,7 +259,7 @@ before using the profile.
 
 ## Uninstall and complete cleanup
 
-There is no `devbox uninstall` subcommand in v0.1.4. For a disposable profile, first
+There is no `devbox uninstall` subcommand in v0.1.5. For a disposable profile, first
 stop it and prove that the private Mutagen selector is empty. Only then remove the exact
 profile roots and profile state; inspect every path before running the destructive lines:
 

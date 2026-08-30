@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
@@ -16,7 +15,6 @@ import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from
 import { makeSyncFactories } from './sync-factories'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
-import { createSystemSshRunner } from '../ssh/system-ssh-runner'
 import { cleanupRemoteAgents } from './remote-cleanup'
 import { findOnPath, normalizeLaunchResult } from './path-command'
 import {
@@ -25,7 +23,16 @@ import {
   type DevboxProfileListResult,
   type DevboxProfileUseResult
 } from './profile-preferences'
-import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
+import type { DevboxSshRunner } from '../shared/ssh-runner-types'
+import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
+import {
+  attachDevboxShell,
+  killDevboxShell,
+  listDevboxShellSessions,
+  type DevboxShellAttachResult,
+  type DevboxShellKillResult,
+  type DevboxShellListResult
+} from './shell'
 
 export const DEVBOX_RETRY_LIMIT = 2
 export type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
@@ -72,6 +79,9 @@ export type DevboxServiceLike = {
     kind: 'terminal' | 'agent',
     command?: readonly string[]
   ): Promise<unknown>
+  shellAttach(profileId: string, name: string): Promise<DevboxShellAttachResult>
+  shellList(profileId: string): Promise<DevboxShellListResult>
+  shellKill(profileId: string, name: string): Promise<DevboxShellKillResult>
   launchPhi(
     profileId: string,
     localPath: string,
@@ -132,6 +142,21 @@ export class DevboxService implements DevboxServiceLike {
     await this.start(profileId)
     const value = await this.withRetry(() => this.runtime(profileId).orchestrator.launchTerminal(localPath, kind, command))
     return normalizeLaunchResult(value)
+  }
+
+  shellAttach(profileId: string, name: string): Promise<DevboxShellAttachResult> {
+    const target = this.sshTarget(profileId)
+    return attachDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.ssh, target.endpoint)
+  }
+
+  shellList(profileId: string): Promise<DevboxShellListResult> {
+    const target = this.sshTarget(profileId)
+    return listDevboxShellSessions(profileId, target.ssh)
+  }
+
+  shellKill(profileId: string, name: string): Promise<DevboxShellKillResult> {
+    const target = this.sshTarget(profileId)
+    return killDevboxShell(profileId, name, target.ssh)
   }
 
   async launchPhi(
@@ -208,19 +233,9 @@ export class DevboxService implements DevboxServiceLike {
       return existing
     }
     const profileStore = this.store()
-    const loaded = profileStore.loadProfile(profileId)
-    if (loaded.status !== 'loaded') {
-      throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found')
-    }
-    const identity = loaded.profile.sshTarget.identity
-    const knownHostsFile = join(this.profileRoot, profileId, 'known_hosts')
-    const endpoint: SshEndpoint = {
-      host: identity.host,
-      port: identity.port,
-      username: identity.username,
-      ...(existsSync(knownHostsFile) ? { knownHostsFile } : {})
-    }
-    const ssh = createSystemSshRunner(endpoint)
+    const target = this.sshTarget(profileId)
+    const { profile, endpoint, ssh } = target
+    const identity = profile.sshTarget.identity
     const mutagen = this.createMutagen(profileId)
     let factories: ReturnType<typeof makeSyncFactories> | undefined
     const getFactories = (): ReturnType<typeof makeSyncFactories> => {
@@ -278,6 +293,10 @@ export class DevboxService implements DevboxServiceLike {
     return result
   }
 
+  private sshTarget(profileId: string): DevboxProfileSshTarget {
+    return createDevboxProfileSshTarget(profileId, this.profileRoot, this.store())
+  }
+
   private store(): DevboxProfileStore {
     return new DevboxProfileStore({ rootDir: this.profileRoot, env: this.env })
   }
@@ -301,16 +320,12 @@ export class DevboxService implements DevboxServiceLike {
       try {
         return await operation()
       } catch (error) {
-        if (attempt >= DEVBOX_RETRY_LIMIT || !isRetryable(error)) {
+        if (attempt >= DEVBOX_RETRY_LIMIT || !(isDevboxError(error) ? error.retryable : false)) {
           throw error
         }
       }
     }
   }
-}
-
-function isRetryable(error: unknown): boolean {
-  return isDevboxError(error) ? error.retryable : false
 }
 
 function isDevboxError(error: unknown): error is DevboxError {

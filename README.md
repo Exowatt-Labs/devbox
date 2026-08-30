@@ -26,6 +26,7 @@ Everyday commands use the selected profile automatically:
 ```sh
 devbox profile list
 devbox status
+devbox shell
 devbox run -- /bin/sh -c 'echo hello'
 devbox jobs log --job-id <job-id>
 devbox ports open --remote-port 8080

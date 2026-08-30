@@ -15,11 +15,11 @@ not turn a blocked external transport requirement into a local pass.
 | R-005 Git fidelity | T-004, T-009, T-010 | Fixtures + manual pilot | `src/core/authority/devbox-git-reconciler.test.ts`; pilot: read-only ~/exowatt inventory and handoff round trip. |
 | R-006 Phi context | T-002, T-004, T-006, T-010 | Fixtures + manual pilot | `src/core/authority/devbox-session-policy.test.ts`; pilot: remote Phi, PTY reattach, and closed-history fork. |
 | R-007 credentials | T-005, T-009, T-010 | Canaries + manual pilot | `src/core/devbox-credential-broker.test.ts`; pilot: provider enrollment/probes and diagnostics/support canary scan. |
-| R-008 persistent execution | T-006, T-007, T-009 | Fixtures + manual pilot | `src/core/devbox-job-supervisor.test.ts`; Ubuntu pilot: sleep, app kill, retention, systemd dedupe, and descendants. |
+| R-008 persistent execution | T-006, T-007, T-009 | Fixtures + manual pilot | `src/core/devbox-job-supervisor.test.ts`, `src/cli/shell.test.ts`; Ubuntu pilot: detached jobs plus tmux attach/detach, disconnect survival, reattach, and cleanup. |
 | R-009 ports/OAuth | T-005, T-006, T-007, T-010 | Contract tests + manual pilot | `src/core/devbox-ports-adapter.test.ts`, `src/ssh/system-ssh-runner.ts`; pilot: loopback/wildcard, reuse, and OAuth after reconnect. |
 | R-010 diagnostics/recovery | T-001–T-009 | Journal tests + manual pilot | `src/core/devbox-operation-journal.test.ts`; pilot: final fault matrix and redacted recovery/support evidence. |
 | R-011 scale | T-003, T-006, T-009, T-010 | Manual pilot / load | `src/harness/scale/scale.test.ts` covers lifecycle; pilot measures 200 children, 24 workers, latency, and backpressure. |
-| R-012 UX/accessibility | T-007, T-008, T-009 | Components + CI/manual | `src/cli/format.ts`, `src/cli/profile-resolution.test.ts`; CI/pilot: stable human and JSON output, keyboard-oriented CLI flows, and accessible recovery wording. |
+| R-012 UX/accessibility | T-007, T-008, T-009 | Components + CI/manual | `src/cli/format.ts`, `src/cli/profile-resolution.test.ts`, `src/cli/shell.test.ts`; CI/pilot: stable human and JSON output, keyboard-oriented CLI flows, and accessible recovery wording. |
 | R-013 compatibility | T-001, T-006, T-008, T-009 | Regression tests + manual pilot | `src/shared/devbox-types.test.ts`; pilot: standalone install, bridge-capability smoke, and disable/downgrade with no workspace mutation. |
 | R-014 shipment | T-010 | Manual pilot / release evidence | `docs/RELEASE.md`; pilot: merged SHA, candidate checksum, private release assets, installation evidence, and rollback tag. |
 

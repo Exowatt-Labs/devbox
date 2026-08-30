@@ -6,12 +6,14 @@ export const DEFAULT_SSH_TIMEOUT_MS = 30_000
 export function buildSystemSshArgv(
   endpoint: SshEndpoint,
   remoteCommand: string,
-  timeoutMs = DEFAULT_SSH_TIMEOUT_MS
+  timeoutMs = DEFAULT_SSH_TIMEOUT_MS,
+  options: { pty?: boolean } = {}
 ): string[] {
   const timeout = normalizeTimeout(timeoutMs)
   validateEndpoint(endpoint)
   assertNoNul(remoteCommand, 'SSH command')
   const args = [
+    ...(options.pty ? ['-t'] : []),
     '-o',
     'BatchMode=yes',
     '-o',
@@ -58,6 +60,38 @@ export function createSystemSshRunner(
         timeoutMs
       )
   }
+}
+
+export function spawnSystemSshInteractive(
+  endpoint: SshEndpoint,
+  remoteCommand: string,
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+): ChildProcess {
+  const sshBinary = options.sshBinary ?? 'ssh'
+  assertNoNul(sshBinary, 'SSH binary')
+  return spawn(sshBinary, buildSystemSshArgv(endpoint, remoteCommand, undefined, { pty: true }), {
+    env: options.env,
+    stdio: 'inherit',
+    windowsHide: true
+  })
+}
+
+export function runSystemSshInteractive(
+  endpoint: SshEndpoint,
+  remoteCommand: string,
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+): Promise<number> {
+  const child = spawnSystemSshInteractive(endpoint, remoteCommand, options)
+  return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      if (typeof code === 'number') {
+        resolve(code)
+        return
+      }
+      resolve(signal ? 128 + signalNumber(signal) : 1)
+    })
+  })
 }
 
 type ProcessError = Error & {
@@ -188,6 +222,15 @@ function assertNoNul(value: string | undefined, label: string): void {
   if (value?.includes('\0')) {
     throw new Error(`${label} must not contain NUL`)
   }
+}
+
+function signalNumber(signal: NodeJS.Signals): number {
+  const signals: NodeJS.Signals[] = [
+    'SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGILL', 'SIGTRAP', 'SIGABRT', 'SIGBUS', 'SIGFPE',
+    'SIGKILL', 'SIGUSR1', 'SIGSEGV', 'SIGUSR2', 'SIGPIPE', 'SIGALRM', 'SIGTERM'
+  ]
+  const index = signals.indexOf(signal)
+  return index >= 0 ? index + 1 : 1
 }
 
 function normalizeTimeout(timeoutMs: number | undefined): number {
