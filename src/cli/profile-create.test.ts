@@ -1,0 +1,36 @@
+import { mkdtemp, readFile, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { createProfile, type ScannedKey } from './profile-create'
+
+const env = { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+const key: ScannedKey = {
+  type: 'ssh-ed25519',
+  blob: Buffer.from('fixture-host-key'),
+  line: 'example.test ssh-ed25519 Zml4dHVyZS1ob3N0LWtleQ==\n'
+}
+
+describe('profile create', () => {
+  it('rejects a fingerprint that is not returned by ssh-keyscan', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-'))
+    await expect(createProfile({
+      profileId: 'p1', host: 'example.test', port: 22, username: 'dev',
+      localRoot: '/workspace', remoteRoot: '/workspace',
+      fingerprint: 'SHA256:not-the-host', yes: true, force: false
+    }, { profileRoot: root, env, keyscan: async () => [key] })).rejects.toMatchObject({
+      code: 'ssh_identity_mismatch'
+    })
+  })
+
+  it('persists an accepted profile and pinned known_hosts with restrictive modes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-'))
+    const result = await createProfile({
+      profileId: 'p1', host: 'example.test', port: 22, username: 'dev',
+      localRoot: '/workspace', remoteRoot: '/workspace', yes: true, force: false
+    }, { profileRoot: root, env, keyscan: async () => [key] })
+    expect(result.profile.sshTarget.identity.hostKeyFingerprint).toMatch(/^SHA256:/)
+    expect(await readFile(result.knownHostsFile, 'utf8')).toContain('ssh-ed25519')
+    expect((await stat(result.knownHostsFile)).mode & 0o777).toBe(0o600)
+  })
+})

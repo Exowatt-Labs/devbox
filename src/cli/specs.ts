@@ -1,0 +1,123 @@
+import type { CommandSpec } from './args'
+
+const COMMON = ['profile', 'operation-key']
+const JSON = ['profile', 'operation-key']
+
+export const COMMAND_SPECS: CommandSpec[] = [
+  {
+    path: ['pair'],
+    summary: 'Pair and start a Devbox profile',
+    usage: 'devbox pair --profile <id> [--json]',
+    allowedFlags: [...COMMON, 'force', 'yes', 'confirm'],
+    notes: ['Force takeover requires --confirm "TAKE OVER <profile>" and is unavailable.']
+  },
+  {
+    path: ['status'],
+    summary: 'Show a Devbox profile status',
+    usage: 'devbox status --profile <id> [--json]',
+    allowedFlags: JSON
+  },
+  {
+    path: ['disable'],
+    summary: 'Stop synchronization for a Devbox profile',
+    usage: 'devbox disable --profile <id> [--json]',
+    allowedFlags: JSON
+  },
+  {
+    path: ['sync'],
+    summary: 'Start or resume synchronization for a Devbox profile',
+    usage: 'devbox sync --profile <id> [--json]',
+    allowedFlags: JSON
+  },
+  {
+    path: ['shell'],
+    summary: 'Launch a terminal or agent through the Devbox host',
+    usage: 'devbox shell --profile <id> --path <local-path> [--kind terminal|agent] -- [argv...]',
+    allowedFlags: [...COMMON, 'path', 'kind', 'command']
+  },
+  {
+    path: ['phi'],
+    summary: 'Launch Phi through the Devbox host',
+    usage: 'devbox phi --profile <id> --path <local-path> --session-id <id> --relay-epoch <epoch>',
+    allowedFlags: [...COMMON, 'path', 'session-id', 'relay-epoch']
+  },
+  {
+    path: ['run'],
+    summary: 'Run a detached command in a verified Devbox generation',
+    usage: 'devbox run --profile <id> --id <job-id> --cwd <path> -- [argv...]',
+    allowedFlags: [...COMMON, 'id', 'cwd', 'env', 'command', 'consistent']
+  },
+  {
+    path: ['git'],
+    argumentMode: 'passthrough',
+    summary: 'Run git argv through the Devbox stateful authority',
+    usage: 'devbox git --profile <id> --path <local-path> -- [git argv...]',
+    allowedFlags: [...COMMON, 'path']
+  },
+  {
+    path: ['jobs', 'status'],
+    summary: 'Show a detached Devbox job',
+    usage: 'devbox jobs status --profile <id> --job-id <id> [--json]',
+    allowedFlags: [...COMMON, 'job-id']
+  },
+  {
+    path: ['jobs', 'cancel'],
+    summary: 'Cancel a detached Devbox job',
+    usage: 'devbox jobs cancel --profile <id> --job-id <id> [--json]',
+    allowedFlags: [...COMMON, 'job-id']
+  },
+  {
+    path: ['jobs', 'log'],
+    summary: 'Read a bounded Devbox job log tail',
+    usage: 'devbox jobs log --profile <id> --job-id <id> [--offset <n>] [--limit <n>]',
+    allowedFlags: [...COMMON, 'job-id', 'offset', 'limit']
+  },
+  {
+    path: ['ports', 'open'],
+    summary: 'Open a port through the Devbox SSH authority',
+    usage: 'devbox ports open --profile <id> --remote-port <port> [--public] [--label <text>]',
+    allowedFlags: [...COMMON, 'remote-port', 'public', 'label']
+  },
+  {
+    path: ['profile', 'create'],
+    summary: 'Enroll a pinned SSH Devbox profile',
+    usage:
+      'devbox profile create --profile <id> --host <h> --user <u> --local-root <abs> --remote-root <abs> [--yes]',
+    allowedFlags: [
+      'profile',
+      'host',
+      'port',
+      'user',
+      'local-root',
+      'remote-root',
+      'fingerprint',
+      'yes',
+      'force'
+    ]
+  },
+  {
+    path: ['preflight'],
+    summary: 'Run read-only checks for a Devbox profile',
+    usage: 'devbox preflight --profile <id> [--json]',
+    allowedFlags: ['profile']
+  },
+  ...blockedSpec('doctor', 'Diagnose a Devbox profile'),
+  ...blockedSpec('repair', 'Repair a Devbox profile'),
+  ...blockedSpec('handoff', 'Handoff a Devbox authority'),
+  ...blockedSpec('conflicts', 'List Devbox synchronization conflicts'),
+  ...blockedSpec('support', 'Create a Devbox support bundle')
+]
+
+function blockedSpec(command: string, summary: string): CommandSpec[] {
+  return [
+    {
+      path: [command],
+      summary,
+      usage: `devbox ${command} --profile <id> [--json]`,
+      allowedFlags: [...COMMON, 'force', 'yes', 'confirm'],
+      notes: ['BLOCKED: T-006 has no runtime operation for this command.']
+    }
+  ]
+}
+
+export const DEVBOX_COMMAND_SPECS = COMMAND_SPECS

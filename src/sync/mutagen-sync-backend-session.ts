@@ -1,0 +1,260 @@
+import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
+import {
+  DEVBOX_SYNC_BACKEND_LABEL,
+  DEVBOX_SYNC_PROFILE_LABEL,
+  DEVBOX_SYNC_ROOT_CLASS_LABEL,
+  DEVBOX_SYNC_SESSION_LABEL,
+  isDevboxSyncSessionOwnedByProfile,
+  type DevboxSyncCreateRequest,
+  type DevboxSyncSessionIdentity
+} from './devbox-sync-backend'
+import type { MutagenCreateSessionOptions, MutagenSessionRecord } from './mutagen-cli'
+import type { MutagenSyncBackendState } from './mutagen-sync-backend-state'
+import { phaseFor, recordObservation, watchMode } from './mutagen-sync-backend-status-mapping'
+
+export const operationRejected = (profileId: string, field: string): DevboxError =>
+  createDevboxError('operation_conflict', { context: { profileId, field } })
+
+export const identityRejected = (): DevboxError => createDevboxError('ssh_identity_mismatch')
+
+function labelsFor(request: DevboxSyncCreateRequest): Readonly<Record<string, string>> {
+  return Object.freeze({
+    [DEVBOX_SYNC_PROFILE_LABEL]: request.profileId,
+    [DEVBOX_SYNC_SESSION_LABEL]: request.sessionId,
+    [DEVBOX_SYNC_ROOT_CLASS_LABEL]: request.rootClassId,
+    [DEVBOX_SYNC_BACKEND_LABEL]: 'mutagen'
+  })
+}
+
+function isOwnedRaw(session: MutagenSessionRecord, profileId: string): boolean {
+  return (
+    session.labels[DEVBOX_SYNC_PROFILE_LABEL] === profileId &&
+    session.labels[DEVBOX_SYNC_BACKEND_LABEL] === 'mutagen' &&
+    typeof session.labels[DEVBOX_SYNC_SESSION_LABEL] === 'string' &&
+    session.labels[DEVBOX_SYNC_SESSION_LABEL].length > 0 &&
+    typeof session.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === 'string' &&
+    session.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL].length > 0
+  )
+}
+
+function toIdentity(session: MutagenSessionRecord, profileId: string): DevboxSyncSessionIdentity {
+  const sessionId = session.labels[DEVBOX_SYNC_SESSION_LABEL]
+  const rootClassId = session.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL]
+  return Object.freeze({
+    profileId,
+    sessionId,
+    rootClassId,
+    backend: 'mutagen',
+    name: session.name ?? `devbox-${rootClassId}`,
+    labels: Object.freeze({
+      [DEVBOX_SYNC_PROFILE_LABEL]: profileId,
+      [DEVBOX_SYNC_SESSION_LABEL]: sessionId,
+      [DEVBOX_SYNC_ROOT_CLASS_LABEL]: rootClassId,
+      [DEVBOX_SYNC_BACKEND_LABEL]: 'mutagen'
+    })
+  })
+}
+
+export async function create(
+  state: MutagenSyncBackendState,
+  request: DevboxSyncCreateRequest
+): Promise<DevboxSyncSessionIdentity> {
+  validateRequest(state, request)
+  await ensureTransport(state, true)
+  const owned = await listOwnedRaw(state)
+  const sameRoot = owned.filter(
+    (candidate) => candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === request.rootClassId
+  )
+  if (sameRoot.length > 1) {
+    throw operationRejected(state.profileId, 'duplicate-root-class-session')
+  }
+  const existing = sameRoot[0]
+  if (existing && existing.labels[DEVBOX_SYNC_SESSION_LABEL] !== request.sessionId) {
+    throw operationRejected(state.profileId, 'root-class-session-identity-mismatch')
+  }
+  if (existing) {
+    adopt(state, request, existing)
+    return state.session as DevboxSyncSessionIdentity
+  }
+  if (owned.length >= state.maxSessions) {
+    throw operationRejected(state.profileId, 'profile-session-cap')
+  }
+  const createOptions: MutagenCreateSessionOptions = {
+    remoteEndpoint: state.remoteEndpoint(request),
+    name: `devbox-${request.rootClassId}-${request.sessionId}`,
+    labels: labelsFor(request),
+    excludes: request.excludes
+  }
+  const created = await state.cli.createSession(request, createOptions)
+  if (!isOwnedRaw(created, state.profileId)) {
+    throw operationRejected(state.profileId, 'created-session-labels')
+  }
+  adopt(state, request, created)
+  return state.session as DevboxSyncSessionIdentity
+}
+
+export async function pause(state: MutagenSyncBackendState): Promise<void> {
+  const current = await requireCurrent(state)
+  await state.cli.pause(current.identifier)
+  state.paused = true
+  state.phase = 'paused'
+}
+
+export async function resume(state: MutagenSyncBackendState): Promise<void> {
+  if (!(await ensureTransport(state, false))) {
+    throw identityRejected()
+  }
+  const current = await requireCurrent(state)
+  await state.cli.resume(current.identifier)
+  state.paused = false
+  state.phase = phaseFor(current, watchMode(current))
+}
+
+export async function flush(state: MutagenSyncBackendState): Promise<void> {
+  if (!(await ensureTransport(state, false))) {
+    throw identityRejected()
+  }
+  if (state.paused) {
+    throw operationRejected(state.profileId, 'paused')
+  }
+  const current = await requireCurrent(state)
+  await state.cli.flush(current.identifier)
+  recordObservation(state, current, true)
+  state.phase = phaseFor(current, watchMode(current))
+}
+
+export async function terminate(state: MutagenSyncBackendState, sessionId?: string): Promise<void> {
+  if (sessionId !== undefined) {
+    const owned = await listOwnedRaw(state)
+    const target = owned.find(
+      (candidate) => candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === sessionId
+    )
+    if (!target) {
+      throw operationRejected(state.profileId, 'foreign-or-missing-session')
+    }
+    const identity = toIdentity(target, state.profileId)
+    if (!isDevboxSyncSessionOwnedByProfile(identity, state.profileId, 'mutagen')) {
+      throw operationRejected(state.profileId, 'session-label-mismatch')
+    }
+    await state.cli.terminate(target.identifier)
+    state.sessionStore.remove(identity)
+    if (state.rawSession?.identifier !== target.identifier) {
+      return
+    }
+    state.request = null
+    state.session = null
+    state.rawSession = null
+    state.paused = false
+    state.phase = 'unavailable'
+    return
+  }
+
+  if (!state.session || !state.rawSession) {
+    return
+  }
+  if (!isDevboxSyncSessionOwnedByProfile(state.session, state.profileId, 'mutagen')) {
+    throw operationRejected(state.profileId, 'session-label-mismatch')
+  }
+  await state.cli.terminate(state.rawSession.identifier)
+  state.sessionStore.remove(state.session)
+  state.request = null
+  state.session = null
+  state.rawSession = null
+  state.paused = false
+  state.phase = 'unavailable'
+}
+
+export async function listSessions(
+  state: MutagenSyncBackendState
+): Promise<readonly DevboxSyncSessionIdentity[]> {
+  const owned = await listOwnedRaw(state)
+  const identities = owned.map((session) => toIdentity(session, state.profileId))
+  for (const identity of identities) {
+    state.sessionStore.upsert(identity)
+  }
+  return identities.sort((left, right) => left.sessionId.localeCompare(right.sessionId))
+}
+
+function validateRequest(state: MutagenSyncBackendState, request: DevboxSyncCreateRequest): void {
+  if (
+    request.profileId !== state.profileId ||
+    !request.sessionId ||
+    !request.rootClassId ||
+    !request.localRoot ||
+    !request.remoteRoot ||
+    request.mode !== 'two-way-safe' ||
+    request.direction !== undefined
+  ) {
+    throw operationRejected(state.profileId, 'mutagen-two-way-safe-request')
+  }
+}
+
+async function listOwnedRaw(
+  state: MutagenSyncBackendState
+): Promise<readonly MutagenSessionRecord[]> {
+  const sessions = await state.cli.listSessions()
+  return sessions.filter((session) => isOwnedRaw(session, state.profileId))
+}
+
+export async function refreshCurrent(state: MutagenSyncBackendState): Promise<void> {
+  const owned = await listOwnedRaw(state)
+  if (state.request) {
+    const matching = owned.find(
+      (candidate) =>
+        candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === state.request?.sessionId &&
+        candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === state.request?.rootClassId
+    )
+    if (matching) {
+      adopt(state, state.request, matching)
+    } else if (state.session) {
+      state.sessionStore.remove(state.session)
+      state.session = null
+      state.rawSession = null
+    }
+  }
+}
+
+function adopt(
+  state: MutagenSyncBackendState,
+  request: DevboxSyncCreateRequest,
+  raw: MutagenSessionRecord
+): void {
+  state.request = Object.freeze({
+    ...request,
+    excludes: Object.freeze([...(request.excludes ?? [])])
+  })
+  state.rawSession = raw
+  state.session = toIdentity(raw, state.profileId)
+  state.sessionStore.upsert(state.session)
+  state.paused = raw.paused
+  state.phase = phaseFor(raw, watchMode(raw))
+  recordObservation(state, raw, false)
+}
+
+export async function ensureTransport(
+  state: MutagenSyncBackendState,
+  throwOnMismatch: boolean
+): Promise<boolean> {
+  if (!state.transportIdentity || state.transportIdentity.isCurrent()) {
+    return true
+  }
+  if (state.rawSession && !state.paused) {
+    await state.cli.pause(state.rawSession.identifier).catch(() => undefined)
+  }
+  state.paused = true
+  state.phase = 'paused'
+  if (throwOnMismatch) {
+    throw identityRejected()
+  }
+  return false
+}
+
+export async function requireCurrent(
+  state: MutagenSyncBackendState
+): Promise<MutagenSessionRecord> {
+  await refreshCurrent(state)
+  if (!state.rawSession || !state.session) {
+    throw operationRejected(state.profileId, 'session-required')
+  }
+  return state.rawSession
+}

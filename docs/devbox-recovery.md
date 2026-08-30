@@ -1,0 +1,366 @@
+# Devbox recovery runbook
+
+This is the operator runbook for the checked-in Devbox runtime. It favors preserving
+both sides over making an apparently healthy state by choosing a winner. Do not delete,
+reset, or copy over a workspace to make a status line green.
+
+The current T-006 IPC exposes lifecycle, execution, job, and port operations. It does
+not expose the plan's doctor, repair, handoff, conflict, auth, or support operations.
+Those gaps are called out explicitly below. A blocked command is not a recovery
+procedure.
+
+Devbox local recovery state is under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`
+with `profiles/`, `generations/`, and `mutagen/` subdirectories. The remote state root
+remains `$HOME/.local/state/forca-devbox/<profile>`. Mutagen v0.18.1 is an external,
+managed binary and is not bundled. Install the standalone executable with
+`https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh`
+after authenticating to the private GitHub repository with `gh auth login` or setting
+`GH_TOKEN`; verify the release checksum before using a manually downloaded binary.
+
+## Before any incident action
+
+Use the same feature-enabled environment for the Forca app and CLI:
+
+```bash
+export ORCA_FEATURE_DEVBOX_PROFILES=1
+```
+
+If the CLI says the runtime is unavailable, start or reopen the Forca runtime and then
+retry. The CLI's documented runtime recovery prompt is:
+
+```bash
+forca open
+```
+
+Identify the profile ID from the saved Devbox profile or the Forca settings surface.
+Every command below requires the existing profile to be loaded by the running runtime.
+Start with a read-only status check:
+
+```bash
+devbox status --profile <profile-id> --json
+```
+
+Record the `state`, `operationId`, `generationId`, `journalRestored`, `sync.state`,
+`sync.capability`, `sync.watchMode`, `sync.conflictCount`, `sync.degradation`, and the
+sync observation fields when they are present. The human formatter intentionally shows
+only a compact subset; use JSON for incident evidence.
+
+If a command returns `feature_disabled`, stop and correct the environment. If it
+returns `offline`, first run `forca open`, then repeat `status`. If it returns
+`ssh_identity_mismatch`, do not retry mutating commands: re-verify the exact SSH
+endpoint and host key in Forca first.
+
+## Recovery rules
+
+- Keep the current authority side. Network loss and laptop sleep do not expire an
+  authority epoch.
+- Do not start a second Forca instance, a second sync session, or an unlabelled
+  Mutagen session.
+- Do not run raw `rsync --delete`, reset Git, remove `.git`, remove session files, or
+  edit Devbox witness/journal files by hand.
+- Do not install or invoke a real `mutagen` binary as a workaround. Mutagen is external,
+  non-bundled, not installed on this machine, and its pinned download is pending
+  operator approval.
+- When a recovery command is retried, use the same profile and job IDs unless this
+  runbook explicitly says to choose a new job ID. The job registry is designed to
+  attach to an already-created job rather than duplicate it.
+
+## Failure modes
+
+### 1. Mutagen daemon or sync daemon is dead
+
+**Diagnose:**
+
+```bash
+devbox status --profile <profile-id> --json
+```
+
+Look for a sync session with `phase: "halted"` or `capability: "unavailable"`, a
+`degradation` of `mutagen-error` or `mutagen-unavailable`, or a lifecycle state that is
+not `ready`.
+
+**Recover:** after the approved dependency and SSH identity are available, ask the
+runtime to recreate or resume the app-owned supervisor:
+
+```bash
+devbox sync --profile <profile-id> --json
+devbox status --profile <profile-id> --json
+```
+
+The command uses Forca's runtime path; it does not open a second CLI-to-host SSH
+connection. A successful status must identify the expected profile and must not claim
+`two-way-safe` if the capability is `degraded-directional`.
+
+If the result still reports `mutagen-unavailable`, `mutagen-unapproved`, or
+`mutagen-error`, do not substitute a manually started global daemon. The current CLI
+has no dependency-approval or binary-install command. The remaining supported action
+is to keep the profile disabled or use an operator-approved configured fallback, with
+its directional limitation recorded. Do not claim hot two-way sync until Mutagen is
+approved and supplied.
+
+### 2. Forca was killed during a generation or consistent run
+
+The generation manager recovers its app-owned generation root before creating the next
+generation. Unusable generation directories and incomplete staging directories are
+removed by that recovery path; a verified generation is retained. The current CLI has
+no standalone `generation verify` or `generation recover` command, so trigger recovery
+through the next consistent run.
+
+**Diagnose:**
+
+```bash
+devbox status --profile <profile-id> --json
+devbox jobs status --profile <profile-id> --job-id <job-id> --json
+```
+
+`journalRestored: true` means the runtime replayed at least one journal operation. It
+is not proof that the interrupted operation committed. A job status of `running`,
+`completed`, `failed`, or `cancelled` is authoritative for that remote job.
+
+**Recover:** first resume the profile if necessary:
+
+```bash
+devbox sync --profile <profile-id> --json
+```
+
+Then retry the workload with `--consistent`:
+
+```bash
+devbox run --profile <profile-id> --id <job-id> --cwd <remote-path> \
+  --consistent -- <argv...>
+```
+
+If the remote job was created before the app died, the same job ID attaches to the
+existing registry record and does not launch a duplicate. If no record exists, the
+same invocation creates the job after a fresh isolated generation is prepared. If the
+job already exists with a terminal failure, choose a new job ID for a deliberate retry;
+reusing it attaches to the failed record rather than rerunning it.
+
+If generation creation fails again, preserve the status and error. There is no current
+operator command to inspect or repair a failed generation, and the blocked `repair`
+command must not be treated as one.
+
+### 3. Network partition or SSH reconnect
+
+The authority remains where it was. A disconnected laptop does not authorize a
+handoff, and a remote detached job may continue while the control connection is down.
+Do not use timestamps to infer that a peer has taken ownership.
+
+**Diagnose:**
+
+```bash
+devbox status --profile <profile-id> --json
+devbox jobs status --profile <profile-id> --job-id <job-id> --json
+devbox jobs log --profile <profile-id> --job-id <job-id> --json
+```
+
+A sync observation with `freshness: "stale"` or `"unknown"`, a lifecycle `offline`
+error, or a disconnected terminal indicates that the control/sync path is not current.
+A remote job's status and bounded log tail are separate from the mirror's freshness.
+
+**Recover:** when SSH and the Forca runtime are reachable again:
+
+```bash
+devbox sync --profile <profile-id> --json
+devbox status --profile <profile-id> --json
+```
+
+The supervisor reconnects or recreates only app-owned sessions and performs a fresh
+status scan. Do not resume an authority transition from the middle based on the old
+wall-clock time. If the endpoint or host key changed, stop at
+`ssh_identity_mismatch` and re-verify the target before retrying.
+
+If local edits were made while the mirror was offline, leave both versions in place
+until the conflict path is available. The current CLI cannot list or resolve those
+conflicts; the directional fallback must not be presented as a safe merge.
+
+### 4. Conflicting writers
+
+A conflict is a safety stop, not a reason to choose the newest timestamp. This includes
+managed writers racing during a transition and ordinary same-path file divergence.
+
+**Diagnose:**
+
+```bash
+devbox status --profile <profile-id> --json
+```
+
+Look for `sync.conflictCount` greater than zero, a session phase of `conflicted`, an
+`operation_conflict` error, or an authority error indicating that a managed writer did
+not quiesce.
+
+**Stabilize:** stop new Devbox-owned sync activity without deleting workspace data:
+
+```bash
+devbox disable --profile <profile-id> --json
+```
+
+If disable reports an active-session or safety conflict, keep both roots untouched and
+preserve the JSON status/error. Do not run raw rsync, remove a conflict marker, or
+manually replace one side.
+
+**Current limitation:**
+
+```bash
+devbox conflicts --profile <profile-id> --json
+```
+
+is a real command spec, but it is blocked before runtime dispatch because the current
+IPC has no conflict-list channel. There is consequently no supported CLI command to
+create the required pre-resolution backup, show both hashes, or resolve a conflict.
+The operator must leave the profile disabled and escalate with both sides preserved.
+Do not report the incident as recovered until an implemented conflict-resolution
+surface has produced a backup and an explicit winner.
+
+### 5. Drift in profile, toolchain, host, or materialized state
+
+Status and sync health do not prove declarative parity. A profile can be valid while a
+host tool, generated file, path map, or endpoint has drifted.
+
+**Diagnose:**
+
+```bash
+devbox status --profile <profile-id> --json
+```
+
+Record the status and any `profile_malformed`, `profile_version_unsupported`,
+`toolchain_invalid`, `toolchain_digest_invalid`, `ssh_identity_mismatch`, or
+`operation_conflict` error. Do not edit a malformed profile in place or infer that a
+successful terminal launch repaired it.
+
+The intended diagnostic and repair commands are present only as blocked contracts:
+
+```bash
+devbox doctor --profile <profile-id> --json
+devbox repair --profile <profile-id> --json
+```
+
+Both fail before contacting the runtime in the current implementation. There is no
+supported operator command to enumerate drift, render a repair plan, or apply an
+idempotent repair. Keep the profile disabled with `devbox disable` if it is still
+running, preserve the error/status evidence, and correct the underlying profile or
+host only through an approved implementation of that missing surface.
+
+### 6. Stale authority epoch or interrupted handoff
+
+The authority manager uses a monotonic epoch and two witnesses. Managed operations
+carrying an old epoch are rejected. A handoff must quiesce managed writers, checkpoint,
+reconcile, verify, commit the new epoch, and resume. An arbitrary same-user shell is
+not fenced by the epoch; its changes are detected as external drift and should block
+completion.
+
+**Diagnose and stabilize:**
+
+```bash
+devbox status --profile <profile-id> --json
+devbox disable --profile <profile-id> --json
+```
+
+The current lifecycle status does not expose the witness records or epoch. If the
+runtime reports a stale-epoch, split-witness, external-drift, or interrupted-transition
+failure, retain the old authority side and do not start a second writer.
+
+The planned handoff command is registered but unavailable:
+
+```bash
+devbox handoff --profile <profile-id> --json
+```
+
+It fails with a blocked-operation response because no `devbox:handoff` IPC channel is
+registered. Do not simulate handoff with `devbox pair --force`, a second Forca process,
+or edits to witness/journal files. Even the typed takeover form is intentionally
+rejected:
+
+```bash
+devbox pair --profile <profile-id> \
+  --force --confirm "TAKE OVER <profile-id>"
+```
+
+This is a fail-closed diagnostic of an unavailable feature, not a takeover command.
+The current implementation has no operator recovery for stale epochs or interrupted
+handoffs; keep the profile stopped and escalate with the old checkpoints and status.
+
+### 7. Failed or interrupted detached job
+
+The remote job registry is keyed by job ID and a complete specification hash. This is
+what makes retry after an app/relay crash an attach operation instead of a duplicate
+side effect.
+
+**Diagnose:**
+
+```bash
+devbox jobs status --profile <profile-id> --job-id <job-id> --json
+devbox jobs log --profile <profile-id> --job-id <job-id> \
+  --offset 0 --limit 65536 --json
+```
+
+Use the returned `status` and `exitCode` when present. The log tail is sensitive
+workload data; the normal human command can print it, but JSON deliberately reports
+only whether text is available.
+
+**Recover:** if the job is still running and must stop, cancel it:
+
+```bash
+devbox jobs cancel --profile <profile-id> --job-id <job-id> --json
+```
+
+After a terminal `failed` or `cancelled` result, retry with a **new** job ID and the
+same verified command specification:
+
+```bash
+devbox run --profile <profile-id> --id <new-job-id> --cwd <remote-path> \
+  --consistent -- <argv...>
+```
+
+If the app died after remote create/start but before receiving the acknowledgement,
+retrying the original job ID is safe and attaches to the existing registry record. Do
+not reuse a failed ID when the intent is to execute again: the current handler sees the
+existing record and returns it.
+
+### 8. Credential or OAuth expiry
+
+The credential broker deliberately keeps auth state out of the profile and generic sync.
+It can classify a capability as forwarded-only, machine-enrolled, OAuth-per-host, or
+unavailable, and can mark a capability `required`, `expired`, `revoked`, or `blocked`.
+An endpoint or host-key change blocks delivery even if the old token is otherwise
+usable.
+
+**Current limitation:** the current Devbox IPC and CLI expose no auth-health, capability
+probe, enrollment, OAuth authorization, or machine-revocation operation. A lifecycle
+status response is not an auth-health report. There is no truthful Devbox command that
+can diagnose which provider capability expired or repair it.
+
+If a Devbox operation returns `auth_required`, `bridge_denied`, or
+`bridge_scope_denied`, stop retrying that operation and do not copy an auth cache or
+secret into the workspace. Re-verify the exact SSH target if the error names a changed
+endpoint or host key. Use the existing Phi/Forca OAuth flow for the affected provider
+when it is available, then retry only the dependent operation. Launching Phi itself
+requires the existing bridge identifiers:
+
+```bash
+devbox phi --profile <profile-id> --path <local-path> \
+  --session-id <session-id> --relay-epoch <relay-epoch> --json
+```
+
+That command launches Phi; it does not enroll a credential or refresh a provider
+secret. If no existing provider flow is available, leave the capability unavailable,
+keep ordinary sync/terminal work separate, and escalate. Do not claim auth recovery
+from a green sync status.
+
+## What is and is not recovered by the current CLI
+
+| Incident                    | Safe current action                                             | Current result                                                                      |
+| --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Mutagen/daemon interruption | `sync`, then `status`                                           | Reconnect/recreate only when the approved backend is configured; no install command |
+| App kill during generation  | `sync`, then the same consistent run/job ID                     | Generation recovery is triggered by the next run; no standalone verify command      |
+| Network partition           | Wait for reachability, `sync`, then `status`                    | Authority is preserved; mirror freshness must be rescanned                          |
+| Working-file conflict       | `status`, then `disable`                                        | New writes stop; no CLI conflict backup/list/resolve                                |
+| Declarative or host drift   | `status`, then `disable` if needed                              | No CLI doctor/repair surface                                                        |
+| Stale authority epoch       | `status`, `disable`; preserve checkpoints                       | No CLI handoff or witness recovery surface                                          |
+| Failed detached job         | `jobs status`, `jobs log`, optional `jobs cancel`, new-ID `run` | Status/log/cancel and deduplicated launch are available                             |
+| Auth expiry                 | Preserve state; use the existing provider flow if available     | No Devbox auth-health or enrollment CLI surface                                     |
+
+The lack of a command is intentional documentation of the implementation boundary, not
+permission to improvise a destructive substitute. The profile should remain disabled
+until the missing recovery surface is implemented and validated against the plan's
+fault-injection acceptance criterion.

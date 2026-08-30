@@ -1,0 +1,310 @@
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeFileSync
+} from 'node:fs'
+import { dirname, join } from 'node:path'
+import {
+  createDevboxError,
+  type DevboxError,
+  type DevboxErrorCode
+} from '../shared/devbox-errors'
+import {
+  isDevboxProfilesEnabled,
+  type DevboxCredentialCapabilityDeclaration,
+  type DevboxProfileV1,
+  type DevboxSyncClassConfig
+} from '../shared/devbox-types'
+
+export type DevboxProfileStoreDisabledReason =
+  | 'feature-disabled'
+  | 'invalid-profile-id'
+  | 'malformed-profile'
+  | 'newer-profile-version'
+  | 'storage-error'
+
+export type DevboxProfileStoreResult =
+  | { status: 'disabled'; reason: DevboxProfileStoreDisabledReason; error: DevboxError }
+  | { status: 'missing' }
+  | { status: 'loaded'; profile: DevboxProfileV1 }
+  | { status: 'saved'; profile: DevboxProfileV1 }
+
+type RecordValue = Record<string, unknown>
+const object = (value: unknown): value is RecordValue =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const text = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0 && !value.includes('\\u0000')
+const safeId = (value: unknown): value is string =>
+  text(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.trim())
+const relative = (value: unknown): value is string =>
+  text(value) &&
+  !value
+    .trim()
+    .replaceAll('\\\\', '/')
+    .split('/')
+    .some((part) => part === '..' || part.length === 0) &&
+  !value.trim().startsWith('/') &&
+  !/^[A-Za-z]:[\\\\/]/.test(value.trim())
+const integer = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const noSecrets = (value: unknown): boolean =>
+  !/(?:"|')?(?:secret|token|password|private)(?:"|')?\s*:/i.test(JSON.stringify(value))
+const fingerprint = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (/^SHA256:[A-Za-z0-9+/]+={0,2}$/.test(value) || /^([0-9a-f]{2}:){15}[0-9a-f]{2}$/i.test(value))
+const syncPairs = new Set([
+  'portable-working:mutagen:two-way-safe',
+  'portable-working:mutagen:directional',
+  'portable-working:rsync-fallback:two-way-safe',
+  'portable-working:rsync-fallback:directional',
+  'portable-declarative:mutagen:two-way-safe',
+  'portable-declarative:mutagen:directional',
+  'portable-declarative:rsync-fallback:two-way-safe',
+  'portable-declarative:rsync-fallback:directional',
+  'git-durable:rsync-fallback:checkpoint-only',
+  'session-durable:rsync-fallback:authority-only',
+  'generated:rsync-fallback:rebuild-on-host',
+  'credentials:rsync-fallback:broker-only',
+  'stateful-service:rsync-fallback:host-local',
+  'unsupported:rsync-fallback:excluded'
+])
+function validSyncClass(value: unknown): value is DevboxSyncClassConfig {
+  return (
+    object(value) &&
+    safeId(value.id) &&
+    Array.isArray(value.excludes) &&
+    value.excludes.every(relative) &&
+    syncPairs.has(`${String(value.kind)}:${String(value.backend)}:${String(value.mode)}`)
+  )
+}
+function validCredential(value: unknown): value is DevboxCredentialCapabilityDeclaration {
+  if (
+    !object(value) ||
+    !safeId(value.referenceId) ||
+    Object.hasOwn(value, 'secret') ||
+    Object.hasOwn(value, 'value')
+  ) {
+    return false
+  }
+  if (value.kind === 'ssh-transport') {
+    return safeId(value.targetId) && value.delivery === 'forca-managed'
+  }
+  if (value.kind === 'mcp-oauth') {
+    return text(value.serverName) && value.delivery === 'remote-bridge'
+  }
+  return (
+    value.kind === 'provider-auth' &&
+    ['github', 'gitlab', 'anthropic', 'openai', 'google', 'custom'].includes(
+      String(value.provider)
+    ) &&
+    ['local-browser', 'remote-enrollment'].includes(String(value.delivery))
+  )
+}
+
+type ProfileValidationResult =
+  | { ok: true; profile: DevboxProfileV1 }
+  | { ok: false; reason: 'malformed' | 'newer-version'; message: string }
+export function normalizeDevboxProfile(input: unknown): ProfileValidationResult {
+  if (!object(input)) {
+    return { ok: false, reason: 'malformed', message: 'Devbox profile must be an object.' }
+  }
+  if (input.schemaVersion !== 1) {
+    return {
+      ok: false,
+      reason:
+        typeof input.schemaVersion === 'number' && input.schemaVersion > 1
+          ? 'newer-version'
+          : 'malformed',
+      message: 'Devbox profile version is unsupported.'
+    }
+  }
+  if (!noSecrets(input)) {
+    return {
+      ok: false,
+      reason: 'malformed',
+      message: 'Devbox profile contains secret-bearing fields.'
+    }
+  }
+  const ssh = input.sshTarget,
+    identity = object(ssh) ? ssh.identity : undefined,
+    roots = input.roots,
+    toolchain = input.toolchain,
+    sync = input.sync,
+    classes = object(sync) && Array.isArray(sync.classes) ? sync.classes : [],
+    map = input.pathMap,
+    projects = input.projectDefaults,
+    features = input.featureDefaults,
+    slo = input.slo
+  const validMap =
+    Array.isArray(map) &&
+    map.every(
+      (entry) =>
+        object(entry) &&
+        safeId(entry.id) &&
+        relative(entry.localRelativePath) &&
+        relative(entry.remoteRelativePath) &&
+        safeId(entry.syncClassId) &&
+        classes.some((candidate) => object(candidate) && candidate.id === entry.syncClassId)
+    )
+  const validSync =
+    object(sync) &&
+    safeId(sync.defaultClassId) &&
+    Array.isArray(sync.excludes) &&
+    sync.excludes.every(relative) &&
+    classes.every(validSyncClass) &&
+    classes.some((candidate) => object(candidate) && candidate.id === sync.defaultClassId)
+  const valid =
+    safeId(input.id) &&
+    text(input.displayName) &&
+    object(ssh) &&
+    safeId(ssh.targetId) &&
+    object(identity) &&
+    text(identity.host) &&
+    integer(identity.port) &&
+    identity.port > 0 &&
+    identity.port <= 65535 &&
+    text(identity.username) &&
+    fingerprint(identity.hostKeyFingerprint) &&
+    object(roots) &&
+    text(roots.localRoot) &&
+    text(roots.remoteRoot) &&
+    validMap &&
+    Array.isArray(input.credentials) &&
+    input.credentials.every(validCredential) &&
+    object(toolchain) &&
+    safeId(toolchain.lockId) &&
+    typeof toolchain.lockSha256 === 'string' &&
+    /^[0-9a-f]{64}$/i.test(toolchain.lockSha256) &&
+    validSync &&
+    (input.defaultAuthority === 'local' || input.defaultAuthority === 'remote') &&
+    object(projects) &&
+    typeof projects.remoteTerminals === 'boolean' &&
+    typeof projects.remoteAgents === 'boolean' &&
+    typeof projects.remoteAutomations === 'boolean' &&
+    object(features) &&
+    typeof features.detachedJobs === 'boolean' &&
+    typeof features.closedSessionHistory === 'boolean' &&
+    object(slo) &&
+    integer(slo.syncLagTargetMs) &&
+    integer(slo.reconnectTargetMs) &&
+    integer(slo.operationRecoveryTargetMs) &&
+    ['allow', 'warn', 'block'].includes(String(slo.offlineEdits))
+  if (!valid) {
+    return { ok: false, reason: 'malformed', message: 'Devbox profile fields are invalid.' }
+  }
+  const profile = input as unknown as DevboxProfileV1
+  return {
+    ok: true,
+    profile: {
+      ...profile,
+      id: profile.id.trim(),
+      displayName: profile.displayName.trim(),
+      pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),
+      credentials: [...profile.credentials].sort((a, b) =>
+        a.referenceId.localeCompare(b.referenceId)
+      ),
+      sync: {
+        ...profile.sync,
+        classes: [...profile.sync.classes].sort((a, b) => a.id.localeCompare(b.id)),
+        excludes: [...profile.sync.excludes].sort()
+      }
+    }
+  }
+}
+
+const disabled = (
+  reason: DevboxProfileStoreDisabledReason,
+  code: DevboxErrorCode,
+  context?: { profileId?: string }
+): DevboxProfileStoreResult => ({
+  status: 'disabled',
+  reason,
+  error: createDevboxError(code, { context })
+})
+
+const mapValidationFailure = (
+  failure: { ok: false; reason: 'malformed' | 'newer-version' },
+  profileId?: string
+): DevboxProfileStoreResult =>
+  failure.reason === 'newer-version'
+    ? disabled('newer-profile-version', 'profile_version_unsupported', { profileId })
+    : disabled('malformed-profile', 'profile_malformed', { profileId })
+
+export class DevboxProfileStore {
+  private readonly rootDir: string
+  private readonly enabled: boolean
+
+  constructor(options: { rootDir: string; env?: NodeJS.ProcessEnv; enabled?: boolean }) {
+    this.rootDir = options.rootDir
+    this.enabled = options.enabled ?? isDevboxProfilesEnabled(options.env ?? process.env)
+  }
+
+  loadProfile(profileId: string): DevboxProfileStoreResult {
+    if (!this.enabled) {
+      return disabled('feature-disabled', 'feature_disabled')
+    }
+    if (!safeId(profileId)) {
+      return disabled('invalid-profile-id', 'profile_id_invalid')
+    }
+    const normalizedId = profileId.trim()
+    const path = join(this.rootDir, `${normalizedId}.json`)
+    if (!existsSync(path)) {
+      return { status: 'missing' }
+    }
+    let raw: string
+    try {
+      raw = readFileSync(path, 'utf8')
+    } catch {
+      return disabled('storage-error', 'profile_malformed', { profileId: normalizedId })
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId })
+    }
+    const result = normalizeDevboxProfile(parsed)
+    if (!result.ok) {
+      return mapValidationFailure(result, normalizedId)
+    }
+    if (result.profile.id !== normalizedId) {
+      return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId })
+    }
+    return { status: 'loaded', profile: result.profile }
+  }
+
+  saveProfile(input: unknown): DevboxProfileStoreResult {
+    if (!this.enabled) {
+      return disabled('feature-disabled', 'feature_disabled')
+    }
+    const result = normalizeDevboxProfile(input)
+    if (!result.ok) {
+      return mapValidationFailure(result)
+    }
+    const profile = result.profile
+    if (!safeId(profile.id)) {
+      return disabled('invalid-profile-id', 'profile_id_invalid')
+    }
+    const path = join(this.rootDir, `${profile.id}.json`)
+    const tmpPath = `${path}.${process.pid}.${Date.now()}.tmp`
+    try {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      const fd = openSync(tmpPath, 'w', 0o600)
+      try {
+        writeFileSync(fd, `${JSON.stringify(profile, null, 2)}\n`, 'utf8')
+        fsyncSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+      renameSync(tmpPath, path)
+    } catch {
+      return disabled('storage-error', 'profile_malformed', { profileId: profile.id })
+    }
+    return { status: 'saved', profile }
+  }
+}

@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+import { isDevboxProfilesEnabled, ORCA_FEATURE_DEVBOX_PROFILES_ENV } from '../shared/devbox-types'
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags } from './args'
+import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
+import { devboxExitCode, printDevboxError } from './format'
+import { DevboxService } from './operations'
+import { COMMAND_SPECS } from './specs'
+import { DEVBOX_VERSION } from './version'
+
+export { COMMAND_SPECS }
+export { DEVBOX_VERSION }
+
+export type ServiceFactory = () => DevboxService
+
+export async function main(
+  argv = process.argv.slice(2),
+  cwd = process.cwd(),
+  makeService: ServiceFactory = () => new DevboxService()
+): Promise<void> {
+  if (argv[0] === '--version' || argv[0] === '-v' || argv[0] === 'version') {
+    process.stdout.write(`devbox ${DEVBOX_VERSION}\n`)
+    return
+  }
+  const parsed = parseArgs(argv)
+  const helpPath = resolveHelpPath(parsed)
+  if (helpPath !== null) {
+    printHelp(helpPath)
+    return
+  }
+  if (!isDevboxProfilesEnabled()) {
+    console.error(
+      `Devbox profiles are disabled. Set ${ORCA_FEATURE_DEVBOX_PROFILES_ENV}=1 and run the command again.`
+    )
+    process.exitCode = 2
+    return
+  }
+  if (parsed.commandPath.length === 0) {
+    printHelp([])
+    return
+  }
+  const json = parsed.flags.get('json') === true
+  try {
+    validateCommandAndFlags(COMMAND_SPECS, parsed)
+    const handler = DEVBOX_HANDLERS[parsed.commandPath.join(' ')]
+    if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
+    const context: HandlerContext = {
+      flags: parsed.flags,
+      service: makeService(),
+      cwd,
+      json,
+      rawArgs: parsed.passthroughArgs
+    }
+    await handler(context)
+  } catch (error) {
+    printDevboxError(parsed.commandPath.join(' '), error, json)
+    process.exitCode = devboxExitCode(error)
+  }
+}
+
+function printHelp(path: readonly string[]): void {
+  const spec = findCommandSpec(COMMAND_SPECS, path)
+  if (spec) {
+    console.log(`${spec.summary}\n\nUsage: ${spec.usage}`)
+    for (const note of spec.notes ?? []) {console.log(`\n${note}`)}
+    return
+  }
+  console.log('Devbox standalone CLI\n\nUsage: devbox <command> [flags]\n')
+  for (const specItem of COMMAND_SPECS) {
+    console.log(`  ${specItem.usage.padEnd(92)} ${specItem.summary}`)
+  }
+  console.log('\nGlobal flags: --help --json --version')
+}
+
+if (isMainModule()) {void main()}
+
+function isMainModule(): boolean {
+  if (!process.argv[1]) {
+    return false
+  }
+  try {
+    return realpathSync(import.meta.filename) === realpathSync(resolve(process.argv[1]))
+  } catch {
+    return false
+  }
+}

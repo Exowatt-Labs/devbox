@@ -1,0 +1,303 @@
+import { existsSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, join, resolve } from 'node:path'
+import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
+import type { DevboxRunArgs } from '../shared/devbox-ipc'
+import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
+import { DevboxBridgeCapabilityBroker } from '../core/devbox-bridge-capability-broker'
+import { DevboxOrchestrator } from '../core/devbox-orchestrator'
+import type { DevboxPreflightResult } from '../core/devbox-preflight'
+import { DevboxProfileStore } from '../core/devbox-profile-store'
+import { createStandaloneDevboxAdapters } from '../core/devbox-standalone-adapters'
+import { DevboxSyncSupervisor } from '../sync/devbox-sync-supervisor'
+import { MutagenCli } from '../sync/mutagen-cli'
+import { devboxSyncRequests } from '../core/devbox-orchestrator-actions'
+import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from './profile-create'
+import { makeSyncFactories } from './sync-factories'
+import { runPreflight } from './preflight'
+export { operationKey } from './operation-key'
+import { createSystemSshRunner } from '../ssh/system-ssh-runner'
+import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
+
+export const DEVBOX_RETRY_LIMIT = 2
+export type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
+export const DEVBOX_STATE_ROOT = 'DEVBOX_STATE_ROOT'
+
+export type DevboxBlockedOperation = {
+  command: 'doctor' | 'repair' | 'handoff' | 'conflicts' | 'support'
+  channel: string
+  args: Record<string, string | boolean>
+  response: string
+}
+
+export const DEVBOX_BLOCKED_OPERATIONS: readonly DevboxBlockedOperation[] = [
+  { command: 'doctor', channel: 'devbox:doctor', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ checks: readonly { name: string; state: string; detail?: string }[]; repairable: boolean }>' },
+  { command: 'repair', channel: 'devbox:repair', args: { profileId: 'string', force: 'boolean', confirmation: 'string' }, response: 'DevboxIpcResult<DevboxIpcStatus>' },
+  { command: 'handoff', channel: 'devbox:handoff', args: { profileId: 'string', targetProfileId: 'string' }, response: 'DevboxIpcResult<{ handoffId: string; state: string }>' },
+  { command: 'conflicts', channel: 'devbox:listConflicts', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ conflicts: readonly { path: string; side: "local" | "remote"; status: string }[] }>' },
+  { command: 'support', channel: 'devbox:supportBundle', args: { profileId: 'string', includeLogs: 'boolean' }, response: 'DevboxIpcResult<{ bundleId: string; files: readonly string[] }>' }
+]
+
+export class DevboxBlockedError extends Error {
+  readonly code = 'devbox_operation_blocked' as const
+  readonly retryable = false
+  readonly blockedOperation: DevboxBlockedOperation
+
+  constructor(operation: DevboxBlockedOperation) {
+    super(`The '${operation.command}' command is BLOCKED: T-006 does not expose ${operation.channel}.`)
+    this.name = 'DevboxBlockedError'
+    this.blockedOperation = operation
+  }
+}
+
+export type DevboxServiceLike = {
+  start(profileId: string): Promise<unknown>
+  status(profileId: string): unknown
+  disable(profileId: string): Promise<unknown>
+  launchTerminal(
+    profileId: string,
+    localPath: string,
+    kind: 'terminal' | 'agent',
+    command?: readonly string[]
+  ): Promise<unknown>
+  launchPhi(
+    profileId: string,
+    localPath: string,
+    sessionId: string,
+    relayEpoch: string
+  ): Promise<unknown>
+  runConsistent(profileId: string, spec: DevboxRunArgs['job']): Promise<unknown>
+  openPort(profileId: string, remotePort: number, allowPublic: boolean, label?: string): Promise<unknown>
+  jobStatus(profileId: string, jobId: string): Promise<unknown>
+  cancelJob(profileId: string, jobId: string): Promise<unknown>
+  tailJobLog(profileId: string, jobId: string, offset?: number, limit?: number): Promise<unknown>
+  createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult>
+  preflight(profileId: string): Promise<DevboxPreflightResult>
+}
+
+type ProfileRuntime = {
+  profileStore: DevboxProfileStore
+  ssh: DevboxSshRunner
+  orchestrator: DevboxOrchestrator
+}
+
+export class DevboxService implements DevboxServiceLike {
+  private readonly stateRoot: string
+  private readonly profileRoot: string
+  private readonly env: NodeJS.ProcessEnv
+  private readonly profiles = new Map<string, ProfileRuntime>()
+
+  constructor(options: { env?: NodeJS.ProcessEnv; stateRoot?: string } = {}) {
+    this.env = options.env ?? process.env
+    const configuredRoot = options.stateRoot ?? this.env[DEVBOX_STATE_ROOT]?.trim()
+    this.stateRoot = resolve(configuredRoot || join(homedir(), '.local/state/devbox'))
+    this.profileRoot = join(this.stateRoot, 'profiles')
+  }
+
+  async start(profileId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.start())
+  }
+
+  status(profileId: string): unknown {
+    return this.runtime(profileId).orchestrator.status()
+  }
+
+  async disable(profileId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.disable())
+  }
+
+  async launchTerminal(
+    profileId: string,
+    localPath: string,
+    kind: 'terminal' | 'agent',
+    command?: readonly string[]
+  ): Promise<unknown> {
+    await this.start(profileId)
+    const value = await this.withRetry(() => this.runtime(profileId).orchestrator.launchTerminal(localPath, kind, command))
+    return normalizeLaunchResult(value)
+  }
+
+  async launchPhi(
+    profileId: string,
+    localPath: string,
+    sessionId: string,
+    relayEpoch: string
+  ): Promise<unknown> {
+    await this.start(profileId)
+    const value = await this.withRetry(() => this.runtime(profileId).orchestrator.launchPhi(
+      localPath,
+      sessionId,
+      relayEpoch as DevboxManagedBridgeSession['relayEpoch']
+    ))
+    return normalizeLaunchResult(value)
+  }
+
+  async runConsistent(profileId: string, spec: DevboxRunArgs['job']): Promise<unknown> {
+    await this.start(profileId)
+    return this.withRetry(() => this.runtime(profileId).orchestrator.runConsistent(spec))
+  }
+
+  async openPort(
+    profileId: string,
+    remotePort: number,
+    allowPublic: boolean,
+    label?: string
+  ): Promise<unknown> {
+    await this.start(profileId)
+    return this.withRetry(() => this.runtime(profileId).orchestrator.openPort(remotePort, allowPublic, label))
+  }
+
+  async jobStatus(profileId: string, jobId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.jobStatus(jobId))
+  }
+
+  async cancelJob(profileId: string, jobId: string): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.cancelJob(jobId))
+  }
+
+  async tailJobLog(profileId: string, jobId: string, offset?: number, limit?: number): Promise<unknown> {
+    return this.withRetry(() => this.runtime(profileId).orchestrator.tailJobLog(jobId, offset, limit))
+  }
+
+  async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> {
+    return createProfile(input, { profileRoot: this.profileRoot, env: this.env })
+  }
+
+  async preflight(profileId: string): Promise<DevboxPreflightResult> {
+    return runPreflight(profileId, { profileRoot: this.profileRoot, env: this.env })
+  }
+
+  private runtime(profileId: string): ProfileRuntime {
+    const existing = this.profiles.get(profileId)
+    if (existing) {
+      return existing
+    }
+    const profileStore = this.store()
+    const loaded = profileStore.loadProfile(profileId)
+    if (loaded.status !== 'loaded') {
+      throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found')
+    }
+    const identity = loaded.profile.sshTarget.identity
+    const knownHostsFile = join(this.profileRoot, profileId, 'known_hosts')
+    const endpoint: SshEndpoint = {
+      host: identity.host,
+      port: identity.port,
+      username: identity.username,
+      ...(existsSync(knownHostsFile) ? { knownHostsFile } : {})
+    }
+    const ssh = createSystemSshRunner(endpoint)
+    let factories: ReturnType<typeof makeSyncFactories> | undefined
+    const getFactories = (): ReturnType<typeof makeSyncFactories> => {
+      factories ??= makeSyncFactories(identity, this.createMutagen(profileId), undefined, this.env)
+      return factories
+    }
+    let supervisor: DevboxSyncSupervisor | null = null
+    const adapters = createStandaloneDevboxAdapters({
+      profileId,
+      profileStore,
+      stateRoot: this.stateRoot,
+      endpoint,
+      sshRunner: ssh,
+      syncSupervisor: () => {
+        if (!supervisor) {throw createDevboxError('operation_conflict', { context: { field: 'sync-supervisor' } })}
+        return supervisor
+      },
+      env: this.env
+    })
+    const bridge = new DevboxBridgeCapabilityBroker({ env: this.env })
+    const orchestrator = new DevboxOrchestrator({
+      profileId,
+      profileStore,
+      journalRoot: this.profileRoot,
+      env: this.env,
+      projectHost: adapters.projectHost,
+      terminal: adapters.terminal,
+      phi: adapters.phi,
+      jobs: adapters.jobs,
+      generation: adapters.generation,
+      ports: adapters.ports,
+      bridge,
+      supervisorFactory: ({ profile, journal, onStatus }) => {
+        supervisor = DevboxSyncSupervisor.forProfile({
+          profileId: profile.id,
+          requests: devboxSyncRequests(profile),
+          enabled: true,
+          env: this.env,
+          journal,
+          mutagenBackendFactory: getFactories().mutagenBackendFactory,
+          rsyncBackendFactory: getFactories().rsyncBackendFactory,
+          onStatus
+        })
+        return supervisor
+      }
+    })
+    const result = { profileStore, ssh, orchestrator }
+    this.profiles.set(profileId, result)
+    return result
+  }
+
+  private store(): DevboxProfileStore {
+    return new DevboxProfileStore({ rootDir: this.profileRoot, env: this.env })
+  }
+
+  private createMutagen(profileId: string): MutagenCli {
+    const binaryPath = this.env.DEVBOX_MUTAGEN_BINARY ?? findOnPath('mutagen', this.env.PATH)
+    if (!binaryPath) {
+      throw createDevboxError('operation_conflict', { context: { field: 'mutagen-binary' } })
+    }
+    return new MutagenCli({
+      profileId,
+      binaryPath,
+      dataDirectory: join(this.stateRoot, 'mutagen'),
+      appDataRoot: this.stateRoot,
+      environment: this.env
+    })
+  }
+
+  private async withRetry<T>(operation: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await operation()
+      } catch (error) {
+        if (attempt >= DEVBOX_RETRY_LIMIT || !isRetryable(error)) {
+          throw error
+        }
+      }
+    }
+  }
+}
+
+function normalizeLaunchResult(value: unknown): unknown {
+  if (value && typeof value === 'object' && 'pid' in value) {
+    const pid = (value as { pid?: unknown }).pid
+    return { launched: true, ...(typeof pid === 'number' ? { pid } : {}) }
+  }
+  return value
+}
+
+function isRetryable(error: unknown): boolean {
+  return isDevboxError(error) ? error.retryable : false
+}
+
+function isDevboxError(error: unknown): error is DevboxError {
+  return typeof error === 'object' && error !== null && 'code' in error && 'retryable' in error
+}
+
+function findOnPath(command: string, pathValue = process.env.PATH): string | undefined {
+  for (const directory of (pathValue ?? '').split(delimiter)) {
+    if (!directory) {
+      continue
+    }
+    const candidate = join(directory, command)
+    try {
+      const resolved = realpathSync(candidate)
+      if (resolved) {
+        return resolved
+      }
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  return undefined
+}
+

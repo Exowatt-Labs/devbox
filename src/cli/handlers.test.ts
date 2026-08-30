@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CliArgumentError } from './args'
+import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
+import type { DevboxServiceLike } from './operations'
+
+function fixture() {
+  const calls: string[] = []
+  const service: DevboxServiceLike = {
+    start: vi.fn(async (id) => { calls.push(`start:${id}`); return { state: 'ready', profileId: id } }),
+    status: vi.fn((id) => { calls.push(`status:${id}`); return { state: 'ready', profileId: id } }),
+    disable: vi.fn(async (id) => { calls.push(`disable:${id}`); return { state: 'stopped', profileId: id } }),
+    launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
+    launchPhi: vi.fn(async () => ({ handle: 'phi' })),
+    runConsistent: vi.fn(async (_id, job) => ({ job, attached: false })),
+    openPort: vi.fn(async () => ({ localPort: 4000, remotePort: 3000 })),
+    jobStatus: vi.fn(async () => null),
+    cancelJob: vi.fn(async () => null),
+    tailJobLog: vi.fn(async () => ({ jobId: 'job-1', text: 'secret' })),
+    createProfile: vi.fn(async () => ({ profile: {} as never, fingerprints: [], knownHostsFile: '' })),
+    preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
+  }
+  return { service, calls }
+}
+
+function context(service: DevboxServiceLike, flags: Record<string, string | boolean>, rawArgs: string[] = []): HandlerContext {
+  return { service, flags: new Map(Object.entries(flags)), cwd: '/workspace', json: true, rawArgs }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  process.exitCode = undefined
+})
+
+describe('standalone Devbox handlers', () => {
+  it('maps lifecycle, shell, git, jobs, and ports to the service surface', async () => {
+    const { service, calls } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS.pair(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.status(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.disable(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.sync(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', path: '/workspace' }, ['bash']))
+    await DEVBOX_HANDLERS.git(context(service, { profile: 'p1', path: '/workspace' }, ['status']))
+    await DEVBOX_HANDLERS['jobs status'](context(service, { profile: 'p1', 'job-id': 'j1' }))
+    await DEVBOX_HANDLERS['jobs cancel'](context(service, { profile: 'p1', 'job-id': 'j1' }))
+    await DEVBOX_HANDLERS['jobs log'](context(service, { profile: 'p1', 'job-id': 'j1' }))
+    await DEVBOX_HANDLERS['ports open'](context(service, { profile: 'p1', 'remote-port': '3000' }))
+    expect(calls).toEqual(['start:p1', 'status:p1', 'disable:p1', 'start:p1', 'terminal:terminal', 'terminal:terminal'])
+    expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])
+  })
+
+  it('requires typed takeover confirmation and never lets yes bypass it', async () => {
+    const { service } = fixture()
+    await expect(DEVBOX_HANDLERS.pair(context(service, { profile: 'p1', force: true, yes: true }))).rejects.toBeInstanceOf(CliArgumentError)
+    expect(service.start).not.toHaveBeenCalled()
+  })
+
+  it('validates run arguments with the shared IPC validator', async () => {
+    const { service } = fixture()
+    await expect(DEVBOX_HANDLERS.run(context(service, { profile: 'p1', id: 'j1', cwd: '/workspace', consistent: true }))).rejects.toMatchObject({ code: 'invalid_argument' })
+    expect(service.runConsistent).not.toHaveBeenCalled()
+  })
+
+  it('does not invoke a service operation for blocked commands', async () => {
+    const { service } = fixture()
+    await expect(DEVBOX_HANDLERS.support(context(service, { profile: 'p1' }))).rejects.toMatchObject({ code: 'devbox_operation_blocked' })
+    expect(service.start).not.toHaveBeenCalled()
+  })
+})

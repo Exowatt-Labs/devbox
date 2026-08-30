@@ -1,0 +1,296 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  DevboxPreflight,
+  type DevboxExec,
+  type DevboxExecRequest,
+  type DevboxExecResult
+} from './devbox-preflight'
+import type { DevboxProfileV1 } from '../shared/devbox-types'
+
+const identity = {
+  host: 'devbox.example',
+  port: 22,
+  username: 'felipe',
+  hostKeyFingerprint: 'SHA256:trusted'
+}
+const profile: DevboxProfileV1 = {
+  schemaVersion: 1,
+  id: 'main',
+  displayName: 'Main',
+  sshTarget: { targetId: 'main', identity },
+  roots: { localRoot: '/Users/felipe/exowatt', remoteRoot: '/home/felipe/exowatt' },
+  pathMap: [],
+  toolchain: { lockId: 'lock', lockSha256: 'a'.repeat(64) },
+  sync: {
+    classes: [
+      {
+        id: 'working',
+        kind: 'portable-working',
+        backend: 'rsync-fallback',
+        mode: 'two-way-safe',
+        excludes: []
+      }
+    ],
+    defaultClassId: 'working',
+    excludes: []
+  },
+  credentials: [],
+  defaultAuthority: 'remote',
+  projectDefaults: { remoteTerminals: true, remoteAgents: true, remoteAutomations: true },
+  featureDefaults: { detachedJobs: true, closedSessionHistory: true },
+  slo: {
+    syncLagTargetMs: 5_000,
+    reconnectTargetMs: 15_000,
+    operationRecoveryTargetMs: 30_000,
+    offlineEdits: 'warn'
+  }
+}
+const localEntries = [{ path: '/Users/felipe/exowatt/readme.md', kind: 'file' as const }]
+const remoteEntries = [{ path: '/home/felipe/exowatt/readme.md', kind: 'file' as const }]
+
+type FakeOptions = {
+  os?: string
+  sudo?: number
+  rsyncVersion?: string
+  identity?: typeof identity
+  freeBytes?: number
+  freeInodes?: number
+  local?: typeof localEntries
+  remote?: typeof remoteEntries
+}
+function fakeExecs(options: FakeOptions = {}): {
+  remote: DevboxExec
+  local: DevboxExec
+  requests: DevboxExecRequest[]
+} {
+  const requests: DevboxExecRequest[] = []
+  const remote: DevboxExec = async (request) => {
+    requests.push(request)
+    const { command, args } = request
+    if (command === 'printf') {
+      return result('devbox-preflight-reachable', 0, options.identity ?? identity)
+    }
+    if (command === 'cat') {
+      return result(options.os ?? 'ID=ubuntu\nVERSION_ID="22.04"\n')
+    }
+    if (command === 'uname') {
+      return result('x86_64')
+    }
+    if (command === 'sudo') {
+      return result('', options.sudo ?? 0)
+    }
+    if (command === 'systemctl') {
+      return result('running')
+    }
+    if (command === 'loginctl') {
+      return result('yes')
+    }
+    if (command === 'bash' && args[0] === '--version') {
+      return result('GNU bash')
+    }
+    if (command === 'bash') {
+      return result('unlimited\n4096\n')
+    }
+    if (command === 'python3' && args[0] === '--version') {
+      return result('Python 3.12')
+    }
+    if (command === 'python3') {
+      return { ...result(''), entries: options.remote ?? remoteEntries }
+    }
+    if (command === 'df' && args.includes('--output=avail')) {
+      return result(`${options.freeBytes ?? 90_000_000_000}\n`)
+    }
+    if (command === 'df') {
+      return result(`${options.freeInodes ?? 1_000_000}\n`)
+    }
+    if (command === 'rsync' && args[0] === '--version') {
+      return result(options.rsyncVersion ?? 'rsync version 3.2.7\nCompression: zstd lz4 zlib')
+    }
+    if (command === 'rsync') {
+      return result('')
+    }
+    return result('', 127)
+  }
+  const local: DevboxExec = async (request) => {
+    requests.push(request)
+    if (request.command === 'python3') {
+      return { ...result(''), entries: options.local ?? localEntries }
+    }
+    return result('', 127)
+  }
+  return { remote, local, requests }
+}
+function result(
+  stdout: string,
+  exitCode = 0,
+  observedIdentity?: typeof identity
+): DevboxExecResult {
+  return {
+    stdout,
+    stderr: '',
+    exitCode,
+    ...(observedIdentity ? { identity: observedIdentity } : {})
+  }
+}
+function make(
+  options: FakeOptions = {},
+  clock = () => 100
+): { preflight: DevboxPreflight; requests: DevboxExecRequest[] } {
+  const fakes = fakeExecs(options)
+  return {
+    preflight: new DevboxPreflight(profile, {
+      remoteExec: fakes.remote,
+      localExec: fakes.local,
+      clock
+    }),
+    requests: fakes.requests
+  }
+}
+const capacity = {
+  leanSeedBytes: 1,
+  trackedRestoreBytes: 2,
+  syncStagingBytes: 3,
+  runtimeGenerationBytes: 4,
+  consistentWorkspaceBytes: 5,
+  blockReserveBytes: 6,
+  inodeReserve: 7
+}
+
+async function run(options: FakeOptions = {}, capacityOverride = capacity) {
+  const fixture = make(options)
+  return {
+    result: await fixture.preflight.run({ operationId: 'op-1', capacity: capacityOverride }),
+    requests: fixture.requests
+  }
+}
+
+describe('DevboxPreflight', () => {
+  it('performs only read-only probes and emits the mutation preview', async () => {
+    const { result: assessment, requests } = await run()
+    expect(assessment.status).toBe('ready')
+    expect(
+      requests.filter(
+        ({ command, args }) =>
+          /^(mkdir|write|rm|touch)$/.test(command) ||
+          (command === 'rsync' && args[0] !== '--version' && !args.includes('--dry-run'))
+      )
+    ).toHaveLength(0)
+    expect(assessment.preview.privilegedCommands.map(({ command }) => command)).toEqual([
+      'sudo',
+      'loginctl',
+      'sudo'
+    ])
+    expect(assessment.preview.downloads).toHaveLength(1)
+    expect(assessment.preview.writes.map(({ path }) => path)).toContain(
+      '/home/felipe/.local/state/forca-devbox/main'
+    )
+  })
+
+  it('stops on an unsupported OS with an exact reason', async () => {
+    const { result: assessment } = await run({ os: 'ID=debian\nVERSION_ID="12"\n' })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.blockedReason).toBe('unsupported-os')
+    expect(assessment.checks.find(({ id }) => id === 'os-distro-arch')).toMatchObject({
+      status: 'fail',
+      remediation: expect.stringContaining('Ubuntu 22.04 or 24.04')
+    })
+  })
+
+  it.each([
+    [{ sudo: 1 }, 'missing-sudo', 'non-interactive sudo'],
+    [
+      { rsyncVersion: 'rsync version 3.2.7\nCompression: zlib' },
+      'insufficient-rsync',
+      '--compress-choice=zstd'
+    ],
+    [{ freeBytes: 1 }, 'byte-deficit', 'byte or inode deficit'],
+    [{ freeInodes: 1 }, 'inode-deficit', 'byte or inode deficit']
+  ])('blocks actionable preflight failures %#', async (options, reason, text) => {
+    const { result: assessment } = await run(options)
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.blockedReason).toBe(reason)
+    expect(assessment.blockers.some(({ remediation }) => remediation.includes(text))).toBe(true)
+  })
+
+  it('fails closed on a changed endpoint or host key', async () => {
+    const { result: assessment } = await run({
+      identity: { ...identity, hostKeyFingerprint: 'SHA256:changed' }
+    })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.blockedReason).toBe('ssh-identity-mismatch')
+    expect(assessment.checks.find(({ id }) => id === 'host-identity')?.error?.code).toBe(
+      'ssh_identity_mismatch'
+    )
+  })
+
+  it('reports case and Unicode collision candidates through the path mapper', async () => {
+    const { result: assessment } = await run({
+      local: [
+        { path: '/Users/felipe/exowatt/Foo', kind: 'file' },
+        { path: '/Users/felipe/exowatt/foo', kind: 'file' }
+      ]
+    })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.pathIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'case-or-unicode-collision',
+          candidates: expect.arrayContaining([
+            '/Users/felipe/exowatt/Foo',
+            '/Users/felipe/exowatt/foo'
+          ])
+        })
+      ])
+    )
+  })
+
+  it('preserves NFC/NFD collision detection in the preflight path stage', async () => {
+    const decomposed = '/Users/felipe/exowatt/cafe\u0301.txt'
+    const composed = '/Users/felipe/exowatt/caf\u00e9.txt'
+    const { result: assessment } = await run({
+      local: [
+        { path: decomposed, kind: 'file' },
+        { path: composed, kind: 'file' }
+      ]
+    })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.pathIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'case-or-unicode-collision',
+          candidates: expect.arrayContaining([decomposed, composed])
+        })
+      ])
+    )
+  })
+
+  it('returns a resumable stage list after cancellation mid-stage', async () => {
+    const controller = new AbortController()
+    let release: (() => void) | undefined
+    const remote: DevboxExec = async (request) => {
+      await new Promise<void>((resolve, reject) => {
+        release = resolve
+        request.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+          once: true
+        })
+      })
+      return result('')
+    }
+    const local: DevboxExec = vi.fn(async () => result(''))
+    const preflight = new DevboxPreflight(profile, {
+      remoteExec: remote,
+      localExec: local,
+      clock: () => 100
+    })
+    const pending = preflight.run({ operationId: 'cancelled', signal: controller.signal })
+    controller.abort()
+    release?.()
+    const assessment = await pending
+    expect(assessment.status).toBe('cancelled')
+    expect(assessment.operation.phase).toBe('cancelled')
+    expect(
+      assessment.stages.some(({ status, resumable }) => status === 'cancelled' && resumable)
+    ).toBe(true)
+    expect(assessment.stages.some(({ status }) => status === 'pending')).toBe(true)
+  })
+})

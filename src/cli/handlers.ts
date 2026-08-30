@@ -1,0 +1,250 @@
+import { validateDevboxRunArgs, type DevboxRunArgs } from '../shared/devbox-ipc'
+import { CliArgumentError } from './args'
+import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
+import type { DevboxServiceLike, ProfileCreateInput } from './operations'
+import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './operations'
+import { formatDevboxStage, printDevboxResult } from './format'
+
+export type HandlerContext = {
+  flags: Map<string, string | boolean>
+  service: DevboxServiceLike
+  cwd: string
+  json: boolean
+  rawArgs?: string[]
+}
+export type CommandHandler = (ctx: HandlerContext) => Promise<void>
+
+export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
+  pair: async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    assertNoTakeover(flags, profileId)
+    const value = await service.start(profileId)
+    printResult('pair', 'pair', value, flags, json)
+  },
+  status: async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const value = await service.status(profileId)
+    printResult('status', 'status', value, flags, json)
+  },
+  disable: async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const value = await service.disable(profileId)
+    printResult('disable', 'disable', value, flags, json)
+  },
+  sync: async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const value = await service.start(profileId)
+    printResult('sync', 'sync', value, flags, json)
+  },
+  shell: async ({ flags, service, cwd, rawArgs, json }) => {
+    const profileId = profile(flags)
+    const localPath = getOptionalStringFlag(flags, 'path') ?? cwd
+    const kind = getOptionalStringFlag(flags, 'kind') ?? 'terminal'
+    if (kind !== 'terminal' && kind !== 'agent') {
+      throw new CliArgumentError('--kind must be terminal or agent.')
+    }
+    const command = commandArg(rawArgs, flags)
+    const value = await service.launchTerminal(profileId, localPath, kind, command)
+    printResult('shell', 'shell', value, flags, json)
+  },
+  phi: async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const args = {
+      localPath: getRequiredStringFlag(flags, 'path'),
+      sessionId: getRequiredStringFlag(flags, 'session-id'),
+      relayEpoch: getRequiredStringFlag(flags, 'relay-epoch')
+    }
+    const value = await service.launchPhi(profileId, args.localPath, args.sessionId, args.relayEpoch)
+    printResult('phi', 'phi', value, flags, json)
+  },
+  run: async ({ flags, service, rawArgs, json }) => {
+    if (flags.get('consistent') !== true) {
+      throw new CliArgumentError("devbox run requires '--consistent'.")
+    }
+    const profileId = profile(flags)
+    const job = {
+      id: getRequiredStringFlag(flags, 'id'),
+      command: commandArg(rawArgs, flags) ?? [],
+      cwd: getRequiredStringFlag(flags, 'cwd'),
+      environment: parseEnvironment(flags),
+      detached: true as const
+    }
+    const validation = validateDevboxRunArgs({ profileId, job })
+    if (!validation.ok) {
+      throw new CliArgumentError(`Invalid devbox run argument: ${validation.field}`)
+    }
+    let existing: unknown = null
+    try {
+      existing = await service.jobStatus(profileId, job.id)
+    } catch {
+      // A missing job record means this invocation owns the launch.
+    }
+    const value = existing
+      ? { job: existing, attached: true }
+      : await runWithCancellation(service, profileId, validation.value.job)
+    let status: unknown = null
+    try {
+      status = await service.status(profileId)
+    } catch {
+      // The detached result remains authoritative if the follow-up status races shutdown.
+    }
+    const statusRecord = asRecord(status)
+    const result = {
+      ...asRecord(value),
+      ...(typeof statusRecord.generationId === 'string' ? { generationId: statusRecord.generationId } : {})
+    }
+    printResult('run', 'run', result, flags, json)
+  },
+  git: async ({ flags, service, rawArgs, json }) => {
+    const argv = rawArgs ?? []
+    if (argv.length === 0) {
+      throw new CliArgumentError('devbox git requires argv after --.')
+    }
+    const localPath = getOptionalStringFlag(flags, 'path')
+    if (!localPath) {
+      throw new CliArgumentError('devbox git requires --path; refusing an ambiguous or unmapped root.')
+    }
+    const value = await service.launchTerminal(profile(flags), localPath, 'terminal', ['git', ...argv])
+    printResult('git', 'git', value, flags, json)
+  },
+  'jobs status': async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const value = await service.jobStatus(profileId, getRequiredStringFlag(flags, 'job-id'))
+    printResult('jobs status', 'jobs.status', value, flags, json)
+  },
+  'jobs cancel': async ({ flags, service, json }) => {
+    const profileId = profile(flags)
+    const value = await service.cancelJob(profileId, getRequiredStringFlag(flags, 'job-id'))
+    printResult('jobs cancel', 'jobs.cancel', value, flags, json)
+  },
+  'jobs log': async ({ flags, service, json }) => {
+    const value = await service.tailJobLog(
+      profile(flags),
+      getRequiredStringFlag(flags, 'job-id'),
+      getOptionalNonNegativeIntegerFlag(flags, 'offset'),
+      getOptionalNonNegativeIntegerFlag(flags, 'limit')
+    )
+    printResult('jobs log', 'jobs.log', value, flags, json)
+  },
+  'ports open': async ({ flags, service, json }) => {
+    const remotePort = getRequiredPortFlag(flags, 'remote-port')
+    const value = await service.openPort(
+      profile(flags),
+      remotePort,
+      flags.get('public') === true,
+      getOptionalStringFlag(flags, 'label')
+    )
+    printResult('ports open', 'ports.open', value, flags, json)
+  },
+  'profile create': async ({ flags, service, json }) => {
+    const input: ProfileCreateInput = {
+      profileId: getRequiredStringFlag(flags, 'profile'),
+      host: getRequiredStringFlag(flags, 'host'),
+      port: getOptionalNumberFlag(flags, 'port') ?? 22,
+      username: getRequiredStringFlag(flags, 'user'),
+      localRoot: getRequiredStringFlag(flags, 'local-root'),
+      remoteRoot: getRequiredStringFlag(flags, 'remote-root'),
+      fingerprint: getOptionalStringFlag(flags, 'fingerprint'),
+      yes: flags.get('yes') === true,
+      force: flags.get('force') === true
+    }
+    if (!Number.isSafeInteger(input.port) || input.port < 1 || input.port > 65535) {
+      throw new CliArgumentError('--port must be an integer between 1 and 65535.')
+    }
+    const value = await service.createProfile(input)
+    printResult('profile create', 'profile.create', value, flags, json)
+  },
+  preflight: async ({ flags, service, json }) => {
+    const value = await service.preflight(profile(flags))
+    printDevboxPreflight(value, json)
+    if (value.status !== 'ready') {
+      process.exitCode = 1
+    }
+  },
+  ...blockedHandlers()
+}
+
+function printResult(command: string, operation: string, value: unknown, flags: Map<string, string | boolean>, json: boolean): void {
+  printDevboxResult(command, operation, value, operationKey(operation, value, getOptionalStringFlag(flags, 'operation-key')), json, formatDevboxStage)
+}
+
+function printDevboxPreflight(value: unknown, json: boolean): void {
+  if (json) {
+    console.log(JSON.stringify(value, null, 2))
+    return
+  }
+  const result = value as { status?: string; blockedReason?: string; blockers?: readonly { id: string; remediation: string }[] }
+  console.log(`status: ${result.status ?? 'unknown'}`)
+  if (result.blockedReason) {console.log(`blockedReason: ${result.blockedReason}`)}
+  for (const blocker of result.blockers ?? []) {console.log(`blocker: ${blocker.id} — ${blocker.remediation}`)}
+}
+
+function blockedHandlers(): Record<string, CommandHandler> {
+  return Object.fromEntries(DEVBOX_BLOCKED_OPERATIONS.map((operation) => [
+    operation.command,
+    async () => { throw new DevboxBlockedError(operation) }
+  ]))
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
+function profile(flags: Map<string, string | boolean>): string {
+  return getRequiredStringFlag(flags, 'profile')
+}
+
+function commandArg(rawArgs: readonly string[] | undefined, flags: Map<string, string | boolean>): string[] | undefined {
+  if (rawArgs && rawArgs.length > 0) {return [...rawArgs]}
+  const command = getOptionalStringFlag(flags, 'command')
+  return command === undefined ? undefined : [command]
+}
+
+function parseEnvironment(flags: Map<string, string | boolean>): Record<string, string> | undefined {
+  const entries = getRepeatedStringFlag(flags, 'env')
+  if (entries.length === 0) {return undefined}
+  const environment: Record<string, string> = {}
+  for (const entry of entries) {
+    const separator = entry.indexOf('=')
+    if (separator <= 0) {throw new CliArgumentError('--env values must use KEY=VALUE.')}
+    environment[entry.slice(0, separator)] = entry.slice(separator + 1)
+  }
+  return environment
+}
+
+function assertNoTakeover(flags: Map<string, string | boolean>, profileId: string): void {
+  const force = flags.get('force') === true
+  const yes = flags.get('yes') === true
+  const confirmation = getOptionalStringFlag(flags, 'confirm')
+  if (!force && !yes && confirmation === undefined) {return}
+  if (!force || confirmation !== `TAKE OVER ${profileId}`) {
+    throw new CliArgumentError(`A force takeover requires --confirm "TAKE OVER ${profileId}"; --yes never bypasses typed confirmation.`)
+  }
+  throw new CliArgumentError('Force takeover is unavailable in the frozen T-006 IPC; no takeover authority was invoked.')
+}
+
+async function runWithCancellation(service: DevboxServiceLike, profileId: string, job: DevboxRunArgs['job']): Promise<unknown> {
+  let interrupted = false
+  let cancellation: Promise<unknown> | undefined
+  let resolveSignal: (() => void) | undefined
+  const onInterrupt = (): void => {
+    interrupted = true
+    resolveSignal?.()
+    cancellation ??= service.cancelJob(profileId, job.id).catch(() => undefined)
+  }
+  const signal = new Promise<void>((resolve) => {
+    resolveSignal = resolve
+    process.once('SIGINT', onInterrupt)
+  })
+  try {
+    const operation = service.runConsistent(profileId, job)
+    const value = await Promise.race([operation, signal.then(() => ({ interrupted: true }))])
+    if (cancellation) {await cancellation}
+    if (interrupted) {process.exitCode = 130}
+    return value
+  } finally {
+    process.removeListener('SIGINT', onInterrupt)
+  }
+}

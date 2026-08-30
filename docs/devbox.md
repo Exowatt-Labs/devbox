@@ -1,0 +1,368 @@
+# Devbox operator reference
+
+A Devbox profile makes one trusted SSH host the execution host for a workspace while the
+standalone Devbox CLI/runtime remains the control surface. Terminals, Phi, agents,
+detached jobs, ports, and browser/OAuth forwarding stay under the Devbox/Forca
+interop boundary. The profile describes the host, the workspace mapping, the sync
+policy, and references to credential capabilities. It does not contain secret values.
+
+This page documents the checked-in Devbox runtime and CLI surface. The plan describes
+additional future operator surfaces. A command is not available merely because its
+name appears in the plan: the blocked commands and their current limitations are listed
+below.
+
+## Feature gate
+
+Devbox profiles are **off by default**. The feature gate is:
+
+```text
+ORCA_FEATURE_DEVBOX_PROFILES
+```
+
+The exact evaluation is:
+
+- unset: disabled;
+- empty or whitespace-only: disabled;
+- `0`, after trimming: disabled;
+- any other non-empty value: enabled. In particular, `false` enables the feature; use
+  `1` for an unambiguous operator setting.
+
+Enable it by exporting the variable before starting both the Forca app/runtime and the
+CLI process that will call it, then restart both:
+
+```bash
+export ORCA_FEATURE_DEVBOX_PROFILES=1
+```
+
+After the app has been started with that environment, run the CLI from the same
+exported environment. Unset the variable and restart both processes to turn the
+feature off. The CLI refuses `devbox` commands while the caller's variable is disabled;
+the runtime also refuses to construct Devbox IPC handlers while its own variable is
+disabled. No SSH, profile, sync, or job work should occur while the gate is off.
+
+## Local state, remote state, and installation
+
+The standalone CLI keeps its local state under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`. The root contains these app-owned subdirectories:
+
+- `profiles/` — validated profiles, journals, and profile-local durable state;
+- `generations/` — isolated workspace generations and recovery checkpoints; and
+- `mutagen/` — the app-private Mutagen data directory.
+
+The remote job/witness root remains `$HOME/.local/state/forca-devbox/<profile>`. Do not
+replace it with a global or unrelated Mutagen namespace. Mutagen v0.18.1 is an external,
+managed binary and is not bundled in Devbox.
+
+Install a published binary with the private-release installer:
+
+```bash
+curl --fail --location --proto '=https' --tlsv1.2 \
+  https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+```
+
+Authenticate to the private GitHub repository first with `gh auth login`, or export a
+`GH_TOKEN` with permission to read releases. The installer also accepts that token as an
+Authorization bearer header when it downloads the archive and checksum file. For a
+manual install, download the target archive and `SHA256SUMS`, verify the archive before
+extracting it, and place the resulting `devbox` executable on `PATH`.
+
+## What a profile contains
+
+The current profile schema is `DevboxProfileV1` (schema version `1`). A valid profile
+contains:
+
+- an opaque profile `id` and display name;
+- an SSH target ID and exact identity: host, port, username, and host-key fingerprint;
+- a local root and remote root, plus explicit local-to-remote path-map entries;
+- an immutable toolchain-lock reference and SHA-256 digest;
+- sync classes and exclusions;
+- value-free credential declarations;
+- the default stateful authority, `local` or `remote`;
+- defaults for remote terminals, agents, automations, detached jobs, and closed-session
+  history; and
+- sync-lag, reconnect, operation-recovery, and offline-edit policy values.
+
+Profile persistence is validated and normalized. A malformed profile or a profile with a
+newer schema disables Devbox without changing ordinary Forca behavior. Secret-bearing
+fields such as `secret`, `token`, `password`, and `private` are rejected from the
+profile. Keep credentials in the credential plane described below.
+
+## Pairing and adoption
+
+Pairing means loading a saved profile into the running Forca runtime. `devbox pair`
+starts the profile, replays its operation journal, creates or restores the app-owned
+sync supervisor, and returns status. It is not a second SSH client: the CLI calls
+Forca's runtime bridge, and the runtime owns the SSH and sync work.
+
+The safe adoption model for a non-empty host is bilateral:
+
+1. preflight the exact SSH endpoint, host key, platform, capacity, paths, and tools;
+2. inventory and hash both roots before any transfer;
+3. classify local-only, remote-only, identical, type-conflicting, and
+   content-conflicting paths;
+4. preserve local-only and remote-only data;
+5. stop on divergent same-path data until an explicit choice and recoverable backup
+   exist; and
+6. commit a common baseline before allowing deletion propagation.
+
+That model is the safety contract for adoption. The currently exposed T-006 IPC/CLI
+has no profile-creation, preflight, dry-run, bilateral-adoption, or conflict-resolution
+command. The checked-in `devbox pair` handler starts an existing profile; it does not
+silently perform an unreviewed adoption. Do not treat a successful command dispatch as
+proof that a new non-empty host has been adopted.
+
+A normal pair requires a running Forca runtime and an existing profile ID:
+
+```bash
+devbox pair --profile <profile-id>
+```
+
+`--json` produces the machine-readable status envelope. `--operation-key <value>` can
+supply a stable explicit operation key. `--force`, `--yes`, and `--confirm <text>` are
+parsed for pairing, but force takeover is deliberately not implemented by the frozen
+IPC. The exact typed phrase is required before the handler reports that limitation; it
+never performs a takeover:
+
+```bash
+devbox pair --profile <profile-id> \
+  --force --confirm "TAKE OVER <profile-id>"
+```
+
+Do not use that command as a recovery action. It fails closed with “Force takeover is
+unavailable in the frozen T-006 IPC”. `--yes` never replaces the typed confirmation.
+
+## Sync and its safety model
+
+The profile separates state classes instead of treating the home directory as one
+replica:
+
+| Class                      | Current policy                                           |
+| -------------------------- | -------------------------------------------------------- |
+| Portable working files     | Mutagen `two-way-safe`, or degraded directional fallback |
+| Portable declarative files | Mutagen `two-way-safe`, or degraded directional fallback |
+| Git durable state          | rsync fallback, checkpoint-only                          |
+| Session durable state      | rsync fallback, authority-only                           |
+| Generated state            | rsync fallback, rebuild-on-host                          |
+| Credentials                | rsync fallback, broker-only                              |
+| Stateful services          | rsync fallback, host-local                               |
+| Unsupported data           | rsync fallback, excluded                                 |
+
+Only `portable-working` and `portable-declarative` classes are turned into hot sync
+requests by the current orchestrator. `.git`, active Phi sessions, credentials, OAuth
+state, databases, sockets, package stores, virtual environments, and generated/build
+outputs are excluded from the generic working-file channel. The shared exclusion policy
+also excludes common secret-like names and key material. Path-name detection is not a
+promise that an embedded secret in an ordinary-looking source file will be found.
+
+### Mutagen: the safe backend
+
+Mutagen is the intended hot backend for portable working and declarative files. Its
+session is configured as `two-way-safe`, with VCS ignored, neighboring staging, portable
+permissions/symlinks, a bounded entry count, and app-owned labels. A modify/modify,
+delete/modify, type, permission, case, or Unicode conflict must remain visible; the
+backend must not silently choose a last writer. The app-private Mutagen namespace is
+separate from unrelated user Mutagen sessions, and the SSH transport is bound to the
+profile's approved endpoint and host key.
+
+Mutagen is an **external, non-bundled dependency**. The current approved pin is
+v0.18.1, but the pinned download is pending operator approval and Mutagen is not
+installed on this machine. Forca does not ship or redistribute it. An operator must
+supply an approved absolute binary and the associated app-private data setup before
+claiming the two-way-safe hot-sync capability. There is no current `devbox` CLI command
+to download, approve, install, or upgrade Mutagen. Do not install or invoke an
+unapproved `mutagen` binary as a recovery shortcut.
+
+### rsync fallback: degraded-directional only
+
+When Mutagen is unavailable, unapproved, or fails during creation, the supervisor can
+select the rsync fallback if that backend is configured. It changes the request to
+`directional`; the default direction is local-to-remote. Its status is
+`degraded-directional`, its watch mode is `None`, and it does not provide a hot
+watch-loop SLO.
+
+This fallback is **not two-way-safe**. It is not equivalent to Mutagen and must never be
+reported as a safe bidirectional mirror. It can perform an explicit directional seed or
+repair using the shared exclusions and can retain conflict backups where the backend is
+configured to do so. A directional resolution may only select the configured direction
+as the winner. The current CLI does not expose the fallback's conflict listing,
+backup, or resolution calls, so an operator cannot safely resolve a fallback conflict
+from the CLI alone.
+
+`devbox sync` starts or resumes the profile's supervisor; it is not a promise that a
+one-shot rsync transfer has just completed. `devbox disable` flushes and pauses each
+app-owned backend before it stops supervision. If the flush, pause, or ownership check
+cannot complete, disable fails closed rather than leaving an unverified active session.
+
+## Authority and handoff
+
+Working-file sync and stateful authority are separate:
+
+- ordinary enrolled working files may be edited on both sides under the conflict-safe
+  Mutagen mode;
+- the stateful authority owns Git metadata mutation, active Phi session appends, and
+  destructive reconciliation; and
+- `.git`, live session files, credentials, and process state do not become ordinary hot
+  sync data merely because a profile is paired.
+
+The authority contract records an epoch with a monotonic sequence and an owner,
+`local` or `remote`, in two witnesses: host-local and peer-observed. Managed Forca
+writers carry the epoch and are rejected when it is stale. Epochs do not expire merely
+because a laptop slept or a network was down.
+
+A handoff is a state transition, not a toggle. The authority manager's sequence is:
+
+```text
+prepare -> quiesce -> checkpoint -> reconcile -> verify -> commit-epoch -> resume
+```
+
+It quiesces registered managed writers, checkpoints recoverable state, reconciles the
+stateful data, verifies the result, advances both witnesses, and resumes under the new
+epoch. A failed or interrupted transition stays on the old epoch or rolls back; it must
+not infer a committed handoff from elapsed time. A stale managed operation is rejected
+with a stale-epoch error.
+
+The fencing is **cooperative, not OS-enforced**. It applies to Forca/devbox-managed
+Git, Phi, job, and reconciliation operations. An arbitrary shell running as the same
+Unix user can still write files or run Git. Forca cannot prevent that write with an OS
+lock. It can detect the resulting out-of-band state change and block verification or
+handoff; it cannot claim that no external writer ran.
+
+The current CLI does not expose the authority manager's handoff, witness, or
+break-glass recovery channel. `devbox handoff` is registered but blocked, and force
+pairing is rejected. Until that surface is implemented, keep the known authority side,
+preserve checkpoints, and do not try to simulate a handoff by starting a second Forca
+process or by editing the witness files.
+
+## Credential and auth-health plane
+
+Credential declarations are references only. The broker classifies each capability as:
+
+- **forwarded-only**: uses a live Forca connection/agent-forwarding lease and becomes
+  blocked when that connection is disconnected;
+- **machine-enrolled**: delivered only after explicit enrollment on the trusted host;
+- **OAuth-per-host**: authorized separately for the specific host; or
+- **unavailable**: required, expired, revoked, blocked, or unsupported without a secret
+  being placed in the profile.
+
+Provider-auth declarations support GitHub, GitLab, Anthropic, OpenAI, Google, and
+custom providers with either local-browser or remote-enrollment delivery. MCP OAuth is
+represented as a remote-bridge capability. Secret writes use the broker's explicit
+boundary, restrictive permissions, and redacted audit data. Generic sync excludes the
+known auth files, OAuth caches/locks, SSH material, and other declared secret paths.
+Forca never copies the laptop's primary SSH private key as generic Devbox state.
+
+The broker checks profile trust, endpoint, username, port, and host-key fingerprint
+before delivery. A changed endpoint or host key blocks delivery until the exact target
+is re-verified. The broker has capability probes, enrollment, OAuth authorization, and
+machine-credential revocation internally, but the current IPC and `devbox` CLI expose
+none of those operations. There is therefore no supported CLI command to print auth
+health, enroll a machine credential, revoke it, or repair an expired provider token.
+
+An auth failure is narrower than a sync failure: only dependent capabilities should be
+unhealthy; ordinary file sync and terminal control should not be treated as proof that
+a provider token is healthy. Never copy an auth cache into the workspace or attempt to
+repair expiry by bypassing the credential broker.
+
+## CLI reference
+
+All Devbox commands require `--profile <id>` unless noted otherwise. The common Devbox
+flags are `--profile <id>`, `--operation-key <value>`, and the global flags
+`--help`, `--json`, `--pairing-code <value>`, and `--environment <value>`. `--json`
+returns a stable envelope with secret-shaped fields redacted. The CLI retries transient
+runtime failures up to two times; it does not retry a semantic safety refusal.
+
+### Lifecycle and status
+
+```bash
+devbox pair --profile <id> [--json]
+devbox status --profile <id> [--json]
+devbox disable --profile <id> [--json]
+devbox sync --profile <id> [--json]
+```
+
+`pair` and `sync` both call the runtime start operation. `status` is read-only.
+`disable` stops app-owned synchronization only after its flush/pause verification.
+
+### Remote execution
+
+```bash
+devbox shell --profile <id> --path <local-path> \
+  [--kind terminal|agent] [--command <command>] -- [argv...]
+devbox phi --profile <id> --path <local-path> \
+  --session-id <id> --relay-epoch <epoch> [--json]
+devbox run --profile <id> --id <job-id> --cwd <path> \
+  [--env KEY=VALUE ...] --consistent -- [argv...]
+devbox git --profile <id> --path <local-path> -- [git argv...]
+```
+
+`devbox shell` defaults to `--kind terminal`; `--kind agent` selects the agent launch
+path. `--command` is an alternate single-command input when argv is not supplied.
+`devbox phi` requires a caller-provided session ID and relay epoch for the existing
+bridge. `devbox run` requires `--consistent`, always creates a detached job, and
+requires argv after `--`. Repeat `--env KEY=VALUE` for multiple environment entries;
+each value must be `KEY=VALUE`. Job output is sensitive workload data and is not
+included in JSON output; JSON reports whether log text is available.
+
+`devbox git` requires `--path` and sends `git` plus the argv after `--` through the
+stateful project setup. It refuses an ambiguous or unmapped root. It does not intercept
+an unrelated `/usr/bin/git` invocation in an external shell.
+
+### Jobs and ports
+
+```bash
+devbox jobs status --profile <id> --job-id <id> [--json]
+devbox jobs cancel --profile <id> --job-id <id> [--json]
+devbox jobs log --profile <id> --job-id <id> \
+  [--offset <n>] [--limit <n>] [--json]
+devbox ports open --profile <id> --remote-port <port> \
+  [--public] [--label <text>] [--json]
+```
+
+Jobs are keyed by job ID and full command specification hash. If the remote registry
+already has that ID, `devbox run` attaches to it; it does not launch a second command.
+Use a new ID for a deliberate retry after a failed job. `jobs log` reads a bounded tail;
+`--offset` and `--limit` are non-negative integers. `ports open` uses the existing
+Forca SSH authority. The public-listener acknowledgement flag in this implementation
+is `--public`; `--allow-public-listener` is not a valid Devbox CLI flag.
+
+### Registered but blocked commands
+
+These names are real command specs, but each handler fails before contacting the
+runtime because its T-006 IPC channel is not implemented:
+
+```bash
+devbox doctor --profile <id> [--json]
+devbox repair --profile <id> [--json]
+devbox handoff --profile <id> [--json]
+devbox conflicts --profile <id> [--json]
+devbox support --profile <id> [--json]
+```
+
+They are not aliases for `status`, `sync`, or manual file operations. In particular,
+there is no current CLI path for doctor/repair, authority handoff, conflict listing or
+resolution, or support-bundle creation.
+
+## Status and error interpretation
+
+Use `--json` when recording an incident. Lifecycle results include the profile ID,
+state, generation ID when available, whether the journal was restored, and an observed
+time. Sync status can additionally report `running`, `paused`, `degraded`, or
+`unavailable`, its backend capability, watch mode, conflict count, lag observation, and
+fallback reason.
+
+Common Devbox error codes are:
+
+| Code                                                | Operator meaning                                                           |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `feature_disabled`                                  | The feature gate is off in the runtime.                                    |
+| `profile_not_found`                                 | The requested saved profile does not exist.                                |
+| `profile_malformed` / `profile_version_unsupported` | The profile was rejected; do not hand-edit it as a recovery.               |
+| `offline`                                           | The profile is not started or its SSH/runtime path is unavailable.         |
+| `operation_conflict`                                | A serialized operation or safety precondition blocked the request.         |
+| `ssh_identity_mismatch`                             | The endpoint or approved host key changed; stop and re-verify.             |
+| `auth_required`                                     | A dependent credential capability needs authorization.                     |
+| `disk_pressure`                                     | A capacity guard blocked the operation.                                    |
+| `journal_corrupt` / `journal_truncated`             | Explicit journal recovery is required; there is no CLI repair command yet. |
+
+Do not interpret a green-looking terminal as proof that the sync mirror, stateful
+authority, and credential capabilities are all healthy. Check those planes separately.
+For command-by-command recovery, use [`devbox-recovery.md`](devbox-recovery.md).

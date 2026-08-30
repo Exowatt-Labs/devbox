@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DevboxProfileStore, normalizeDevboxProfile } from './devbox-profile-store'
+import type { DevboxProfileV1 } from '../shared/devbox-types'
+
+const enabledEnv = { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+const profile: DevboxProfileV1 = {
+  schemaVersion: 1,
+  id: 'profile-1',
+  displayName: 'Remote devbox',
+  sshTarget: {
+    targetId: 'target-1',
+    identity: {
+      host: 'devbox.example.test',
+      port: 22,
+      username: 'felipe',
+      hostKeyFingerprint: 'SHA256:abc123'
+    }
+  },
+  roots: { localRoot: '/local/project', remoteRoot: '/remote/project' },
+  pathMap: [
+    { id: 'source', localRelativePath: 'src', remoteRelativePath: 'src', syncClassId: 'working' }
+  ],
+  toolchain: { lockId: 'lock-1', lockSha256: 'a'.repeat(64) },
+  sync: {
+    classes: [
+      {
+        id: 'working',
+        kind: 'portable-working',
+        backend: 'mutagen',
+        mode: 'two-way-safe',
+        excludes: []
+      }
+    ],
+    defaultClassId: 'working',
+    excludes: []
+  },
+  credentials: [
+    {
+      kind: 'provider-auth',
+      referenceId: 'github-ref',
+      provider: 'github',
+      delivery: 'remote-enrollment'
+    }
+  ],
+  defaultAuthority: 'remote',
+  projectDefaults: { remoteTerminals: true, remoteAgents: true, remoteAutomations: false },
+  featureDefaults: { detachedJobs: false, closedSessionHistory: true },
+  slo: {
+    syncLagTargetMs: 10_000,
+    reconnectTargetMs: 20_000,
+    operationRecoveryTargetMs: 30_000,
+    offlineEdits: 'warn'
+  }
+}
+
+function temporaryRoot(): string {
+  return mkdtempSync(join(tmpdir(), 'forca-devbox-profile-'))
+}
+
+describe('DevboxProfileStore', () => {
+  it('does no filesystem work while the feature is off', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const store = new DevboxProfileStore({ rootDir, env: {} })
+    expect(store.loadProfile('profile-1')).toMatchObject({
+      status: 'disabled',
+      reason: 'feature-disabled'
+    })
+    expect(existsSync(rootDir)).toBe(false)
+  })
+
+  it('leaves old unrelated stores untouched when no Devbox profile exists', () => {
+    const rootDir = temporaryRoot()
+    const legacyPath = join(rootDir, 'orca-data.json')
+    const legacyContents = '{"schemaVersion":42,"unrelated":true}\n'
+    writeFileSync(legacyPath, legacyContents)
+    const store = new DevboxProfileStore({
+      rootDir: join(rootDir, 'devbox', 'profiles'),
+      env: enabledEnv
+    })
+    expect(store.loadProfile('profile-1')).toEqual({ status: 'missing' })
+    expect(readFileSync(legacyPath, 'utf8')).toBe(legacyContents)
+  })
+
+  it('normalizes and atomically saves a valid profile', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const store = new DevboxProfileStore({ rootDir, env: enabledEnv })
+    const saved = store.saveProfile({ ...profile, displayName: '  Remote devbox  ' })
+    expect(saved).toMatchObject({ status: 'saved', profile: { displayName: 'Remote devbox' } })
+    const loaded = store.loadProfile('profile-1')
+    expect(loaded).toMatchObject({ status: 'loaded', profile: { id: 'profile-1' } })
+    expect(existsSync(join(rootDir, 'profile-1.json'))).toBe(true)
+  })
+
+  it('disables only Devbox and preserves malformed or newer profile bytes', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const path = join(rootDir, 'profile-1.json')
+    const malformed = JSON.stringify({ ...profile, secret: 'never' })
+    const newer = JSON.stringify({ ...profile, schemaVersion: 99 })
+    mkdirSync(rootDir, { recursive: true })
+    const store = new DevboxProfileStore({ rootDir, env: enabledEnv })
+    for (const raw of [malformed, newer]) {
+      writeFileSync(path, raw)
+      const result = store.loadProfile('profile-1')
+      expect(result.status).toBe('disabled')
+      expect(readFileSync(path, 'utf8')).toBe(raw)
+    }
+  })
+
+  it('normalizes path and collection ordering without adding secret-bearing fields', () => {
+    const result = normalizeDevboxProfile({
+      ...profile,
+      displayName: '  Remote devbox  ',
+      pathMap: profile.pathMap.toReversed(),
+      credentials: profile.credentials.toReversed()
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.profile.displayName).toBe('Remote devbox')
+      expect(result.profile.pathMap.map((entry) => entry.id)).toEqual(['source'])
+      expect(result.profile.credentials[0]?.referenceId).toBe('github-ref')
+    }
+  })
+
+  it('rejects a newer profile and secret-like credential fields', () => {
+    expect(normalizeDevboxProfile({ ...profile, schemaVersion: 2 })).toMatchObject({
+      ok: false,
+      reason: 'newer-version'
+    })
+    expect(
+      normalizeDevboxProfile({
+        ...profile,
+        credentials: [
+          {
+            kind: 'provider-auth',
+            referenceId: 'github-ref',
+            provider: 'github',
+            delivery: 'remote-enrollment',
+            secret: 'must-not-cross-the-contract'
+          }
+        ]
+      })
+    ).toMatchObject({ ok: false, reason: 'malformed' })
+  })
+})

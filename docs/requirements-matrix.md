@@ -1,0 +1,33 @@
+# Devbox release requirement matrix
+
+This is the standalone Devbox release audit for requirements R-001–R-014. The
+requirement names and owning plan tasks remain aligned with the Forca source matrix;
+evidence paths use this repository's extracted layout. Automated evidence must exist in
+this repository before a release is promoted. Manual pilot evidence is additive and does
+not turn a blocked external transport requirement into a local pass.
+
+| Requirement | Owning plan tasks | Evidence state | Concrete release evidence |
+|---|---|---|---|
+| R-001 pairing | T-002, T-006, T-007, T-008, T-010 | Fixtures + manual pilot | `src/core/devbox-rsync-seed.test.ts`; pilot: dry-run, conflict review, interrupted resume, and sentinel hashes. |
+| R-002 parity/drift | T-001, T-002 | Fixtures + manual pilot | `src/core/devbox-preflight.test.ts`; pilot: coverage report, unclassified candidates, and no-op second reconcile. |
+| R-003 safe sync | T-003, T-009 | Blocked on external transport | `src/sync/devbox-sync-backend.test.ts`; manual pilot: Mutagen v0.18.1, ProxyJump, daemon recovery, conflicts, lag, and resource evidence. |
+| R-004 authority/no loss | T-001, T-004, T-009 | Fixtures + manual pilot | `src/core/authority/devbox-authority-epoch.test.ts`; pilot: transition fault matrix and old/new epoch proofs. |
+| R-005 Git fidelity | T-004, T-009, T-010 | Fixtures + manual pilot | `src/core/authority/devbox-git-reconciler.test.ts`; pilot: read-only ~/exowatt inventory and handoff round trip. |
+| R-006 Phi context | T-002, T-004, T-006, T-010 | Fixtures + manual pilot | `src/core/authority/devbox-session-policy.test.ts`; pilot: remote Phi, PTY reattach, and closed-history fork. |
+| R-007 credentials | T-005, T-009, T-010 | Canaries + manual pilot | `src/core/devbox-credential-broker.test.ts`; pilot: provider enrollment/probes and diagnostics/support canary scan. |
+| R-008 persistent execution | T-006, T-007, T-009 | Fixtures + manual pilot | `src/core/devbox-job-supervisor.test.ts`; Ubuntu pilot: sleep, app kill, retention, systemd dedupe, and descendants. |
+| R-009 ports/OAuth | T-005, T-006, T-007, T-010 | Contract tests + manual pilot | `src/core/devbox-ports-adapter.test.ts`, `src/ssh/system-ssh-runner.ts`; pilot: loopback/wildcard, reuse, and OAuth after reconnect. |
+| R-010 diagnostics/recovery | T-001–T-009 | Journal tests + manual pilot | `src/core/devbox-operation-journal.test.ts`; pilot: final fault matrix and redacted recovery/support evidence. |
+| R-011 scale | T-003, T-006, T-009, T-010 | Manual pilot / load | `src/harness/scale/scale.test.ts` covers lifecycle; pilot measures 200 children, 24 workers, latency, and backpressure. |
+| R-012 UX/accessibility | T-007, T-008, T-009 | Components + CI/manual | `src/cli/format.ts`; CI/pilot: stable human and JSON output, keyboard-oriented CLI flows, and accessible recovery wording. |
+| R-013 compatibility | T-001, T-006, T-008, T-009 | Regression tests + manual pilot | `src/shared/devbox-types.test.ts`; pilot: standalone install, Forca interop smoke, and disable/downgrade with no workspace mutation. |
+| R-014 shipment | T-010 | Manual pilot / release evidence | `docs/RELEASE.md`; pilot: merged SHA, candidate checksum, private release assets, installation evidence, and rollback tag. |
+
+## Release interpretation
+
+No row is complete from this table alone: cited automated evidence must pass and every
+stated pilot step must have a durable report. R-003 remains blocked on external
+Mutagen/OpenSSH transport evidence and manual pilot results; local sync tests do not
+replace that proof. R-005, R-006, R-007, R-008, R-009, R-011, R-012, R-013, and R-014
+include real-host, CI, or operator evidence that cannot be honestly replaced by a local
+unit test.
