@@ -122,7 +122,6 @@ function supervisor(backend: PersistentSyncBackend): DevboxSyncSupervisor {
   return new DevboxSyncSupervisor({
     profileId: request.profileId,
     requests: [request],
-    enabled: true,
     backendFactory: () => backend,
     statusIntervalMs: 0
   })

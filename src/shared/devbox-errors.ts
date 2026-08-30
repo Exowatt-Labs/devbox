@@ -1,5 +1,4 @@
 export const DEVBOX_ERROR_CODES = [
-  'feature_disabled',
   'profile_not_found',
   'profile_malformed',
   'profile_version_unsupported',
@@ -25,7 +24,6 @@ export const DEVBOX_ERROR_CODES = [
 export type DevboxErrorCode = (typeof DEVBOX_ERROR_CODES)[number]
 
 export const DEVBOX_ERROR_MESSAGES: Readonly<Record<DevboxErrorCode, string>> = {
-  feature_disabled: 'Devbox is disabled in this build.',
   profile_not_found: 'The Devbox profile was not found.',
   profile_malformed: 'The Devbox profile is malformed and Devbox has been disabled.',
   profile_version_unsupported:
@@ -46,7 +44,7 @@ export const DEVBOX_ERROR_MESSAGES: Readonly<Record<DevboxErrorCode, string>> = 
   auth_required: 'Authorization is required for this Devbox capability.',
   disk_pressure: 'The Devbox host does not have enough free disk space.',
   cancelled: 'The Devbox operation was cancelled.',
-  unknown: 'The Devbox operation failed.'
+  unknown: 'Devbox encountered an unexpected failure.'
 }
 
 /** Values crossing the diagnostic/logging boundary must use this marker. */
@@ -91,11 +89,11 @@ export function getDevboxUserMessage(code: DevboxErrorCode): string {
 
 export function createDevboxError(
   code: DevboxErrorCode,
-  options: { retryable?: boolean; context?: DevboxSafeErrorContext } = {}
+  options: { message?: string; retryable?: boolean; context?: DevboxSafeErrorContext } = {}
 ): DevboxError {
   return {
     code,
-    message: getDevboxUserMessage(code),
+    message: options.message ?? getDevboxUserMessage(code),
     retryable: options.retryable ?? false,
     ...(options.context ? { context: options.context } : {})
   }

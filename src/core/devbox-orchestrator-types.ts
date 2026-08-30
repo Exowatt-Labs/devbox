@@ -14,7 +14,6 @@ import type {
 import type { DevboxBridgeCapabilityBroker } from './devbox-bridge-capability-broker'
 
 export type DevboxOrchestratorState =
-  | 'disabled'
   | 'stopped'
   | 'starting'
   | 'ready'

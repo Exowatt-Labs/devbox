@@ -4,11 +4,7 @@ import {
   REMOTE_MCP_OAUTH_PROTOCOL_VERSION,
   type RemoteMcpOAuthRequest
 } from './remote-mcp-oauth-contract'
-import {
-  isDevboxProfilesEnabled,
-  type DevboxAuthorityEpoch,
-  type DevboxSshIdentity
-} from './devbox-types'
+import type { DevboxAuthorityEpoch, DevboxSshIdentity } from './devbox-types'
 
 export const DEVBOX_BRIDGE_CAPABILITY_SCHEMA_VERSION = 1 as const
 export const DEVBOX_BRIDGE_MAX_TTL_MS = REMOTE_MCP_OAUTH_LEASE_TTL_MS
@@ -48,7 +44,7 @@ export type DevboxBridgeCapability = {
 
 export type DevboxBridgeCapabilityIssueResult =
   | { ok: true; capability: DevboxBridgeCapability }
-  | { ok: false; reason: 'feature-disabled' | 'detached-job' | 'invalid-session' }
+  | { ok: false; reason: 'detached-job' | 'invalid-session' }
 
 export type DevboxBridgeCapabilityUseResult =
   | { ok: true }
@@ -77,12 +73,8 @@ export function issueDevboxBridgeCapability(
     now: number
     ttlMs?: number
     operations?: readonly DevboxRemoteMcpOAuthOperation[]
-    env?: NodeJS.ProcessEnv
   }
 ): DevboxBridgeCapabilityIssueResult {
-  if (!isDevboxProfilesEnabled(options.env ?? process.env)) {
-    return { ok: false, reason: 'feature-disabled' }
-  }
   if (session.kind === 'detached-job') {
     return { ok: false, reason: 'detached-job' }
   }

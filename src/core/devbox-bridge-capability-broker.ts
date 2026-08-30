@@ -22,19 +22,16 @@ export type DevboxBridgeRequest = {
 }
 
 export type DevboxBridgeBrokerOptions = {
-  env?: NodeJS.ProcessEnv
   now?: () => number
   id?: () => string
 }
 
 export class DevboxBridgeCapabilityBroker {
-  private readonly env: NodeJS.ProcessEnv | undefined
   private readonly now: () => number
   private readonly id: () => string
   private readonly active = new Map<string, DevboxBridgeCapability>()
 
   constructor(options: DevboxBridgeBrokerOptions = {}) {
-    this.env = options.env
     this.now = options.now ?? Date.now
     this.id = options.id ?? randomUUID
   }
@@ -43,8 +40,7 @@ export class DevboxBridgeCapabilityBroker {
     const result = issueDevboxBridgeCapability(session, {
       capabilityId: this.id(),
       now: this.now(),
-      ttlMs,
-      env: this.env
+      ttlMs
     })
     if (!result.ok) {
       throw this.errorForIssue(result.reason)
@@ -106,11 +102,9 @@ export class DevboxBridgeCapabilityBroker {
   }
 
   private errorForIssue(
-    reason: 'feature-disabled' | 'detached-job' | 'invalid-session'
+    reason: 'detached-job' | 'invalid-session'
   ): DevboxError {
-    return createDevboxError(reason === 'feature-disabled' ? 'feature_disabled' : 'bridge_denied', {
-      context: { field: reason }
-    })
+    return createDevboxError('bridge_denied', { context: { field: reason } })
   }
 }
 

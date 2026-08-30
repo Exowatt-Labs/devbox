@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { DevboxProfileStore, normalizeDevboxProfile } from './devbox-profile-store'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 
-const enabledEnv = { DEVBOX_PROFILES: '1' }
 const profile: DevboxProfileV1 = {
   schemaVersion: 1,
   id: 'profile-1',
@@ -61,24 +60,13 @@ function temporaryRoot(): string {
 }
 
 describe('DevboxProfileStore', () => {
-  it('does no filesystem work while the feature is off', () => {
-    const rootDir = join(temporaryRoot(), 'profiles')
-    const store = new DevboxProfileStore({ rootDir, env: {} })
-    expect(store.loadProfile('profile-1')).toMatchObject({
-      status: 'disabled',
-      reason: 'feature-disabled'
-    })
-    expect(existsSync(rootDir)).toBe(false)
-  })
-
   it('leaves old unrelated stores untouched when no Devbox profile exists', () => {
     const rootDir = temporaryRoot()
     const legacyPath = join(rootDir, 'devbox-data.json')
     const legacyContents = '{"schemaVersion":42,"unrelated":true}\n'
     writeFileSync(legacyPath, legacyContents)
     const store = new DevboxProfileStore({
-      rootDir: join(rootDir, 'devbox', 'profiles'),
-      env: enabledEnv
+      rootDir: join(rootDir, 'devbox', 'profiles')
     })
     expect(store.loadProfile('profile-1')).toEqual({ status: 'missing' })
     expect(readFileSync(legacyPath, 'utf8')).toBe(legacyContents)
@@ -86,7 +74,7 @@ describe('DevboxProfileStore', () => {
 
   it('normalizes and atomically saves a valid profile', () => {
     const rootDir = join(temporaryRoot(), 'profiles')
-    const store = new DevboxProfileStore({ rootDir, env: enabledEnv })
+    const store = new DevboxProfileStore({ rootDir })
     const saved = store.saveProfile({ ...profile, displayName: '  Remote devbox  ' })
     expect(saved).toMatchObject({ status: 'saved', profile: { displayName: 'Remote devbox' } })
     const loaded = store.loadProfile('profile-1')
@@ -95,13 +83,13 @@ describe('DevboxProfileStore', () => {
     expect(store.listProfiles().map((item) => item.id)).toEqual(['profile-1'])
   })
 
-  it('disables only Devbox and preserves malformed or newer profile bytes', () => {
+  it('preserves malformed or newer profile bytes while reporting them as disabled', () => {
     const rootDir = join(temporaryRoot(), 'profiles')
     const path = join(rootDir, 'profile-1.json')
     const malformed = JSON.stringify({ ...profile, secret: 'never' })
     const newer = JSON.stringify({ ...profile, schemaVersion: 99 })
     mkdirSync(rootDir, { recursive: true })
-    const store = new DevboxProfileStore({ rootDir, env: enabledEnv })
+    const store = new DevboxProfileStore({ rootDir })
     for (const raw of [malformed, newer]) {
       writeFileSync(path, raw)
       const result = store.loadProfile('profile-1')

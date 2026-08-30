@@ -8,7 +8,7 @@ import {
 
 describe('Devbox errors and redaction boundary', () => {
   it('keeps stable codes mapped to user-safe messages', () => {
-    const codes: DevboxErrorCode[] = ['feature_disabled', 'journal_corrupt', 'bridge_denied']
+    const codes: DevboxErrorCode[] = ['journal_corrupt', 'bridge_denied']
     for (const code of codes) {
       const error = createDevboxError(code)
       expect(error.code).toBe(code)

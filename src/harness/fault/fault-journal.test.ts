@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DevboxOperationJournal } from '../../core/devbox-operation-journal'
-import { DEVBOX_ENABLED_ENV, operation } from './fault-roots'
+import { operation } from './fault-roots'
 
 const roots: string[] = []
 
@@ -22,8 +22,7 @@ function journalFixture() {
     journalPath,
     journal: new DevboxOperationJournal({
       journalPath,
-      checkpointPath: join(root, 'operations.checkpoint'),
-      env: DEVBOX_ENABLED_ENV
+      checkpointPath: join(root, 'operations.checkpoint')
     })
   }
 }

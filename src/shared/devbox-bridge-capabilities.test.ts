@@ -22,18 +22,11 @@ const session: DevboxManagedBridgeSession = {
 }
 
 describe('Devbox remote bridge capabilities', () => {
-  it('is default-deny and gives detached jobs no capability', () => {
-    expect(
-      issueDevboxBridgeCapability(session, {
-        capabilityId: 'cap-1',
-        now: 100,
-        env: {}
-      })
-    ).toEqual({ ok: false, reason: 'feature-disabled' })
+  it('gives detached jobs no capability', () => {
     expect(
       issueDevboxBridgeCapability(
         { kind: 'detached-job', profileId: 'profile-1', targetId: 'target-1' },
-        { capabilityId: 'cap-1', now: 100, env: { DEVBOX_PROFILES: '1' } }
+        { capabilityId: 'cap-1', now: 100 }
       )
     ).toEqual({ ok: false, reason: 'detached-job' })
   })
@@ -43,8 +36,7 @@ describe('Devbox remote bridge capabilities', () => {
       capabilityId: 'cap-1',
       now: 100,
       ttlMs: 1_000,
-      operations: ['prepare', 'open'],
-      env: { DEVBOX_PROFILES: '1' }
+      operations: ['prepare', 'open']
     })
     expect(result.ok).toBe(true)
     if (result.ok) {

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createProfile, type ScannedKey } from './profile-create'
 
-const env = { DEVBOX_PROFILES: '1' }
+const env = {}
 const key: ScannedKey = {
   type: 'ssh-ed25519',
   blob: Buffer.from('fixture-host-key'),

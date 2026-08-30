@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os'
 import { DevboxOperationJournal } from './devbox-operation-journal'
 import type { DevboxAuthorityEpoch, DevboxOperationEnvelope } from '../shared/devbox-types'
 
-const enabledEnv = { DEVBOX_PROFILES: '1' }
-
 function operation(operationId: string, updatedAt: number): DevboxOperationEnvelope {
   return {
     operationId,
@@ -41,8 +39,7 @@ function makeJournal() {
     root,
     journal: new DevboxOperationJournal({
       journalPath: join(root, 'operations.jsonl'),
-      checkpointPath: join(root, 'operations.checkpoint'),
-      env: enabledEnv
+      checkpointPath: join(root, 'operations.checkpoint')
     })
   }
 }
@@ -99,16 +96,4 @@ describe('DevboxOperationJournal', () => {
     })
   })
 
-  it('does no filesystem work while the feature is off', () => {
-    const { root } = makeJournal()
-    const journal = new DevboxOperationJournal({
-      journalPath: join(root, 'off.jsonl'),
-      env: {}
-    })
-    expect(journal.replay()).toMatchObject({ status: 'ok', checkpointStatus: 'missing' })
-    expect(journal.append(operation('op-1', 1), { recordId: 'record-1' })).toMatchObject({
-      status: 'disabled',
-      error: { code: 'feature_disabled' }
-    })
-  })
 })

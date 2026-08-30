@@ -1,4 +1,4 @@
-import { isDevboxProfilesEnabled, type DevboxProfileV1 } from '../shared/devbox-types'
+import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { createDevboxError } from '../shared/devbox-errors'
 import type { DevboxOperationJournal } from './devbox-operation-journal'
 import type { DevboxProfileStore } from './devbox-profile-store'
@@ -25,7 +25,6 @@ import type {
 export type * from './devbox-orchestrator-types'
 
 export class DevboxOrchestrator {
-  private readonly enabled: boolean
   private readonly profileStore: DevboxProfileStore
   private readonly journalRoot: string
   private readonly env: NodeJS.ProcessEnv | undefined
@@ -41,7 +40,6 @@ export class DevboxOrchestrator {
 
   constructor(options: DevboxOrchestratorOptions) {
     this.options = options
-    this.enabled = isDevboxProfilesEnabled(options.env ?? process.env)
     this.profileStore = options.profileStore
     this.journalRoot = options.journalRoot
     this.env = options.env
@@ -49,7 +47,7 @@ export class DevboxOrchestrator {
     this.statusValue = {
       schemaVersion: 1,
       profileId: options.profileId,
-      state: this.enabled ? 'stopped' : 'disabled',
+      state: 'stopped',
       operationId: null,
       sync: null,
       journalRestored: false,
@@ -59,9 +57,6 @@ export class DevboxOrchestrator {
   }
 
   start(): Promise<DevboxOrchestratorStatus> {
-    if (!this.enabled) {
-      return Promise.resolve(this.statusValue)
-    }
     return this.enqueue(async () => {
       this.setState('starting')
       await this.ensureRuntime()
@@ -87,9 +82,6 @@ export class DevboxOrchestrator {
   }
 
   statusLive(): Promise<DevboxOrchestratorStatus> {
-    if (!this.enabled) {
-      return Promise.resolve(this.statusValue)
-    }
     return this.enqueue(async () => {
       await this.ensureRuntime()
       if (!this.supervisor) {
@@ -122,9 +114,6 @@ export class DevboxOrchestrator {
   }
 
   disable(): Promise<DevboxOrchestratorStatus> {
-    if (!this.enabled) {
-      return Promise.resolve(this.statusValue)
-    }
     return this.enqueue(async () => {
       await this.ensureRuntime()
       if (!this.supervisor) {
@@ -189,7 +178,6 @@ export class DevboxOrchestrator {
 
   runConsistent(spec: DevboxJobSpec): Promise<DevboxJobLaunchResult> {
     return this.enqueue(async () => {
-      this.requireEnabled()
       const run = await runDevboxConsistent(spec, this.options.jobs, this.options.generation)
       this.statusValue = {
         ...this.statusValue,
@@ -248,14 +236,7 @@ export class DevboxOrchestrator {
     this.statusValue = { ...this.statusValue, journalRestored: runtime.journalRestored }
   }
 
-  private requireEnabled(): void {
-    if (!this.enabled) {
-      throw createDevboxError('feature_disabled')
-    }
-  }
-
   private requireJobs() {
-    this.requireEnabled()
     if (!this.options.jobs) {
       throw createDevboxError('operation_conflict', { context: { field: 'job-adapter' } })
     }
@@ -263,7 +244,6 @@ export class DevboxOrchestrator {
   }
 
   private requireProfile(): DevboxProfileV1 {
-    this.requireEnabled()
     if (!this.profile || !this.supervisor) {
       throw createDevboxError('offline')
     }
@@ -313,9 +293,7 @@ export class DevboxOrchestrator {
   private emit(): void {
     const now = this.now()
     const terminalState =
-      this.statusValue.state === 'ready' ||
-      this.statusValue.state === 'stopped' ||
-      this.statusValue.state === 'disabled'
+      this.statusValue.state === 'ready' || this.statusValue.state === 'stopped'
     if (!terminalState && now - this.lastStatusEventAt < 100) {
       return
     }

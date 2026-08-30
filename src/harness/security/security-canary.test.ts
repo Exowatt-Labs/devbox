@@ -161,8 +161,7 @@ describe('Devbox credential security harness', () => {
       },
       {
         capabilityId: 'security-capability',
-        now: 1000,
-        env: { DEVBOX_PROFILES: '1' }
+        now: 1000
       }
     )
     expect(issued.ok).toBe(true)
@@ -236,8 +235,7 @@ describe('Devbox credential security harness', () => {
     expect(config.parse(materialized.rendered, normalized.intent).sourcedPhiEnv).toBe(false)
 
     const journal = new DevboxOperationJournal({
-      journalPath: join(fixtureRoot, 'journal.jsonl'),
-      env: { DEVBOX_PROFILES: '1' }
+      journalPath: join(fixtureRoot, 'journal.jsonl')
     })
     const journalContext = {
       profile: { id: 'security-profile', defaultAuthority: 'remote' } as DevboxProfileV1,

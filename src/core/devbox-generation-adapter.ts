@@ -82,9 +82,7 @@ export class DevboxGenerationAdapter implements DevboxGenerationAdapterContract 
         : this.options.syncSupervisor ??
           DevboxSyncSupervisor.forProfile({
             profileId: loaded.profile.id,
-            requests: devboxSyncRequests(loaded.profile),
-            enabled: true,
-            env: this.options.env
+            requests: devboxSyncRequests(loaded.profile)
           })
     this.manager = new DevboxWorkspaceGenerationManager({
       sourceRoot: loaded.profile.roots.localRoot,

@@ -11,41 +11,12 @@ additional future operator surfaces. A command is not available merely because i
 name appears in the plan: the blocked commands and their current limitations are listed
 below.
 
-## Feature gate
+## Zero-environment contract
 
-Devbox profiles are **off by default**. The feature gate is:
-
-```text
-DEVBOX_PROFILES
-```
-
-The exact evaluation is:
-
-- unset: disabled;
-- empty or whitespace-only: disabled;
-- `0`, after trimming: disabled;
-- any other non-empty value: enabled. In particular, `false` enables the feature; use
-  `1` for an unambiguous operator setting.
-
-Enable it by exporting the variable before starting both the Devbox app/runtime and the
-CLI process that will call it, then restart both:
-
-```bash
-export DEVBOX_PROFILES=1
-```
-
-After the app has been started with that environment, run the CLI from the same
-exported environment. Unset the variable and restart both processes to turn the
-feature off. The CLI refuses `devbox` commands while the caller's variable is disabled;
-the runtime also refuses to construct Devbox IPC handlers while its own variable is
-disabled. No SSH, profile, sync, or job work should occur while the gate is off. An
-operational CLI command exits with status `2` while the gate is disabled:
-
-```bash
-env -u DEVBOX_PROFILES devbox status --profile <profile-id>
-# exit status: 2
-```
-
+Installing the Devbox binary is the opt-in. The standalone CLI operates with zero
+required environment variables; profile, sync, job, SSH, and shell commands are
+available immediately after installation. It uses the default state locations below
+and resolves its approved Mutagen dependency automatically.
 
 ## Local state, remote state, and installation
 
@@ -189,12 +160,14 @@ backend must not silently choose a last writer. The app-private Mutagen namespac
 separate from unrelated user Mutagen sessions, and the SSH transport is bound to the
 profile's approved endpoint and host key.
 
-Mutagen is an **external, non-bundled dependency**. The approved pin is v0.18.1.
-Devbox does not ship or redistribute it: an operator must supply the approved absolute
-binary through `DEVBOX_MUTAGEN_BINARY`. Devbox validates that path and uses the
-app-private `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace. There
-is no current `devbox` CLI command to download, approve, install, or upgrade Mutagen;
-do not substitute an unapproved binary or the user's global Mutagen namespace.
+Mutagen is an **external, non-bundled dependency** pinned to v0.18.1. Devbox resolves
+it in this order: an optional `DEVBOX_MUTAGEN_BINARY` override, the managed cache at
+`$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen`, a PATH binary whose
+`mutagen version` reports 0.18.x, Felipe's `$HOME/.local/opt/mutagen-*/extracted/mutagen`
+layout, and finally an official GitHub release download verified by a pinned SHA-256
+for the current supported platform. The downloaded executable is cached permanently.
+The app-private `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace
+remains separate from unrelated user Mutagen sessions.
 
 ### rsync fallback: degraded-directional only
 
@@ -412,7 +385,6 @@ Common Devbox error codes are:
 
 | Code                                                | Operator meaning                                                           |
 | --------------------------------------------------- | -------------------------------------------------------------------------- |
-| `feature_disabled`                                  | The feature gate is off in the runtime.                                    |
 | `profile_not_found`                                 | The requested saved profile does not exist.                                |
 | `profile_malformed` / `profile_version_unsupported` | The profile was rejected; do not hand-edit it as a recovery.               |
 | `offline`                                           | The profile is not started or its SSH/runtime path is unavailable.         |

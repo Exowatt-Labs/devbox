@@ -4,7 +4,7 @@ import { operationStatus } from './devbox-sync-supervisor-status'
 import type { SupervisorRuntime } from './devbox-sync-supervisor-runtime'
 
 export function record(runtime: SupervisorRuntime, phase: string): void {
-  if (!runtime.journal || !runtime.enabled) {
+  if (!runtime.journal) {
     return
   }
   const now = runtime.now()

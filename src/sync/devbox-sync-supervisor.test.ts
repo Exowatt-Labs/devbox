@@ -123,7 +123,6 @@ const options = (factory: (backend: FakeBackend) => void = () => undefined) => {
     options: {
       profileId: 'p1',
       requests: [request],
-      enabled: true,
       backendFactory: () => backend,
       statusIntervalMs: 0
     }
@@ -131,18 +130,6 @@ const options = (factory: (backend: FakeBackend) => void = () => undefined) => {
 }
 
 describe('DevboxSyncSupervisor', () => {
-  it('does no work while the feature is off', async () => {
-    const factory = vi.fn(() => new FakeBackend())
-    const supervisor = new DevboxSyncSupervisor({
-      ...options().options,
-      enabled: false,
-      backendFactory: factory
-    })
-    await expect(supervisor.start()).resolves.toMatchObject({ state: 'disabled' })
-    await supervisor.flush()
-    expect(factory).not.toHaveBeenCalled()
-  })
-
   it('serializes repeated starts and creates one session set', async () => {
     const backend = new FakeBackend()
     const factory = vi.fn(() => backend)
@@ -170,7 +157,6 @@ describe('DevboxSyncSupervisor', () => {
     const supervisor = new DevboxSyncSupervisor({
       profileId: 'p1',
       requests: [request],
-      enabled: true,
       mutagenAvailable: false,
       rsyncBackendFactory: (input) => {
         received = input

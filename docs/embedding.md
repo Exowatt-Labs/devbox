@@ -4,18 +4,12 @@ Devbox is a standalone CLI and runtime. Host applications may embed its
 orchestrator or launch the bundled CLI, but they must treat the contracts below
 as explicit boundaries rather than reaching into Devbox state directly.
 
-## Feature gate
+## Zero-environment contract
 
-Profile operations are disabled unless the embedding process sets:
-
-```text
-DEVBOX_PROFILES=1
-```
-
-Unset, empty, whitespace-only, and `0` values disable the feature. Any other
-non-empty value enables it. Gate evaluation happens before profile, filesystem,
-SSH, Mutagen, or job state is accessed. `--help` and `--version` remain
-available while the gate is off; operational commands exit with status `2`.
+Installing the standalone binary is the opt-in. Profile operations work with zero
+required environment variables. An embedding host may provide optional configuration
+such as `DEVBOX_STATE_ROOT` or the approved `DEVBOX_MUTAGEN_BINARY` override, but the
+CLI does not require either value.
 
 ## Bridge capability environment key
 

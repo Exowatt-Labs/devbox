@@ -221,8 +221,7 @@ describe('DevboxCredentialBroker', () => {
       },
       {
         capabilityId: 'capability-synthetic',
-        now: 1000,
-        env: { DEVBOX_PROFILES: '1' }
+        now: 1000
       }
     )
     expect(issued.ok).toBe(true)

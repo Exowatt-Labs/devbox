@@ -4,7 +4,7 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The current v0.1.3 IPC exposes profile creation, preflight, lifecycle, execution, job,
+The current v0.1.6 CLI exposes profile creation, preflight, lifecycle, execution, job,
 and port operations. It does not expose the plan's doctor, repair, handoff, conflict,
 auth, or support operations. Those gaps are called out explicitly below. A blocked
 command is not a recovery procedure.
@@ -12,8 +12,8 @@ command is not a recovery procedure.
 Devbox local recovery state is under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`
 with `profiles/`, `generations/`, and `mutagen/` subdirectories. The remote state root
 is `$HOME/.local/state/devbox/<profile>`. Mutagen v0.18.1 is an external,
-managed binary and is not bundled. Supply the approved absolute binary through
-`DEVBOX_MUTAGEN_BINARY` and use the app-private
+managed binary and is not bundled. Devbox resolves it automatically, or accepts the
+optional `DEVBOX_MUTAGEN_BINARY` absolute-path override, and uses the app-private
 `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace. Install the
 standalone executable with
 `https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh`
@@ -22,15 +22,11 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 
 ## Before any incident action
 
-Use the same feature-enabled environment for the Devbox app and CLI:
-
-```bash
-export DEVBOX_PROFILES=1
-```
-
-If the CLI says the runtime is unavailable, make sure the feature-enabled environment
-is present and retry `devbox pair` or `devbox sync`; there is no `devbox open` command in
-v0.1.3. Identify the profile ID from local Devbox state. Start with a read-only status
+Installing the binary is the only opt-in. The CLI needs zero required environment
+variables; it resolves its approved Mutagen binary and uses the default state paths.
+If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
+is no `devbox open` command in v0.1.6. Identify the profile ID from local Devbox state.
+Start with a read-only status
 check:
 
 ```bash
@@ -42,8 +38,7 @@ Record the `state`, `operationId`, `generationId`, `journalRestored`, `sync.stat
 sync observation fields when they are present. The human formatter intentionally shows
 only a compact subset; use JSON for incident evidence.
 
-If a command returns `feature_disabled`, stop and correct the environment. If it
-returns `offline`, retry `devbox pair` or `devbox sync` after SSH reachability is
+If a command returns `offline`, retry `devbox pair` or `devbox sync` after SSH reachability is
 restored, then repeat `status`. If it returns `ssh_identity_mismatch`, do not retry
 mutating commands: re-verify the exact SSH endpoint and host key in Devbox first.
 
@@ -57,7 +52,7 @@ mutating commands: re-verify the exact SSH endpoint and host key in Devbox first
   edit Devbox witness/journal files by hand.
 - Do not install or invoke an unapproved `mutagen` binary as a workaround. Mutagen is
   external and non-bundled; use the approved v0.18.1 binary through
-  `DEVBOX_MUTAGEN_BINARY` and the app-private data directory.
+  the optional `DEVBOX_MUTAGEN_BINARY` override and the app-private data directory.
 - When a recovery command is retried, use the same profile and job IDs unless this
   runbook explicitly says to choose a new job ID. The job registry is designed to
   attach to an already-created job rather than duplicate it.

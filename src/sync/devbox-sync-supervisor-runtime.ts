@@ -1,5 +1,4 @@
 import { createDevboxError } from '../shared/devbox-errors'
-import { isDevboxProfilesEnabled } from '../shared/devbox-types'
 import type { DevboxOperationJournal } from '../core/devbox-operation-journal'
 import type {
   DevboxSyncBackend,
@@ -28,7 +27,6 @@ import {
 export type SupervisorRuntime = {
   readonly profileId: string
   readonly requests: readonly DevboxSyncCreateRequest[]
-  readonly enabled: boolean
   readonly journal: DevboxOperationJournal | undefined
   readonly options: DevboxSyncSupervisorOptions
   readonly now: () => number
@@ -44,11 +42,9 @@ export type SupervisorRuntime = {
 
 export function createSupervisorRuntime(options: DevboxSyncSupervisorOptions): SupervisorRuntime {
   const now = options.now ?? Date.now
-  const enabled = options.enabled ?? isDevboxProfilesEnabled(options.env ?? process.env)
   return {
     profileId: options.profileId,
     requests: Object.freeze([...options.requests]),
-    enabled,
     journal: options.journal,
     options,
     now,
@@ -59,16 +55,13 @@ export function createSupervisorRuntime(options: DevboxSyncSupervisorOptions): S
     fallbackDegradation: undefined,
     statusValue: {
       ...emptyStatus(options.profileId, now()),
-      state: enabled ? 'stopped' : 'disabled'
+      state: 'stopped'
     },
     lastEmittedAt: 0,
     lastSignature: ''
   }
 }
 export function start(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorStatus> {
-  if (!runtime.enabled) {
-    return Promise.resolve(runtime.statusValue)
-  }
   return enqueue(runtime, async () => {
     if (runtime.started) {
       return runtime.statusValue
@@ -96,9 +89,6 @@ export function start(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorS
   })
 }
 export function status(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorStatus> {
-  if (!runtime.enabled) {
-    return Promise.resolve(runtime.statusValue)
-  }
   if (runtime.started) {
     return enqueue(runtime, () => refreshStatus(runtime, false))
   }
@@ -114,13 +104,13 @@ export function flush(runtime: SupervisorRuntime): Promise<void> {
   return bulk(runtime, async (backend) => backend.flush(), 'checkpointing')
 }
 export function verify(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorStatus> {
-  if (!runtime.enabled || !runtime.started) {
+  if (!runtime.started) {
     return Promise.resolve(runtime.statusValue)
   }
   return enqueue(runtime, () => refreshStatus(runtime, true))
 }
 export function listConflicts(runtime: SupervisorRuntime): Promise<readonly DevboxSyncConflict[]> {
-  if (!runtime.enabled || !runtime.started) {
+  if (!runtime.started) {
     return Promise.resolve([])
   }
   return enqueue(runtime, async () => {
@@ -132,9 +122,6 @@ export function listConflicts(runtime: SupervisorRuntime): Promise<readonly Devb
   })
 }
 export async function shutdownForDisable(runtime: SupervisorRuntime): Promise<void> {
-  if (!runtime.enabled) {
-    return
-  }
   await enqueue(runtime, async () => {
     runtime.statusValue = {
       ...runtime.statusValue,
@@ -250,7 +237,7 @@ function bulk(
   operation: (backend: DevboxSyncBackend) => Promise<void>,
   phase: string
 ): Promise<void> {
-  if (!runtime.enabled || !runtime.started) {
+  if (!runtime.started) {
     return Promise.resolve()
   }
   record(runtime, phase)

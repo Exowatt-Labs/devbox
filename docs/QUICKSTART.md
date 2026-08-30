@@ -7,7 +7,7 @@ profile can run consistent detached jobs under the remote user's `systemd --user
 job logs, and forward ports without copying credentials or treating Git metadata and
 runtime state as ordinary two-way files.
 
-## Install and enable the feature
+## Install and use with zero required environment variables
 
 Devbox releases are private GitHub releases. Authenticate first with GitHub CLI or give
 the installer a token that can read `Exowatt-Labs/devbox` releases:
@@ -27,25 +27,19 @@ The installer places the standalone binary on your `PATH` (Felipe's install is
 devbox --version
 ```
 
-Profiles are a hard, off-by-default gate. Put this exact managed block in the startup
-file read by your login shell (for zsh login shells, `~/.zprofile`):
+Installing the binary is the opt-in. No environment variables are required for
+normal use:
 
 ```sh
-# >>> devbox (managed) >>>
-export DEVBOX_PROFILES=1
-export DEVBOX_MUTAGEN_BINARY="$HOME/.local/opt/mutagen-0.18.1/extracted/mutagen"
-# <<< devbox (managed) <<<
+devbox --version
+devbox profile list
 ```
 
-Start a fresh login shell and check both the binary and the gate:
-
-```sh
-zsh -lc 'devbox --version && echo flag=$DEVBOX_PROFILES'
-```
-
-`DEVBOX_MUTAGEN_BINARY` must be an absolute path to the approved Mutagen v0.18.1
-binary. Devbox uses a private data directory; do not point it at the default global
-Mutagen namespace.
+Devbox automatically resolves and, when necessary, installs the pinned Mutagen v0.18.1
+binary under `$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen`. The optional
+`DEVBOX_MUTAGEN_BINARY` override may point to another approved absolute binary. Devbox
+always uses a private data directory; it never adopts the default global Mutagen
+namespace.
 
 ## Create and pair a profile
 
@@ -199,7 +193,7 @@ devbox ports open --remote-port 8080
 ```
 
 Use `--label "my service"` for an operator label. Add `--public` only when you have
-intentionally approved a non-loopback listener; it is the actual v0.1.5 acknowledgement
+intentionally approved a non-loopback listener; it is the actual v0.1.6 acknowledgement
 flag (`--allow-public-listener` is not valid).
 
 ## Inspect and disable safely
@@ -222,7 +216,7 @@ global `mutagen daemon stop`, or broad `rsync --delete`:
 devbox disable --json
 ```
 
-## State and the feature gate
+## State and automatic Mutagen resolution
 
 Local state defaults to `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`:
 
@@ -239,27 +233,16 @@ configured `remote-root` (for example `/home/felipe/roam`). To inspect only Devb
 Mutagen sessions:
 
 ```sh
-MUTAGEN_DATA_DIRECTORY="$HOME/.local/state/devbox/mutagen" \
-  "$DEVBOX_MUTAGEN_BINARY" sync list
+"$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen" sync list
 ```
 
-The feature gate is strict: unset, empty, whitespace, or `0` disables profiles. Any
-other non-empty value enables them; use `DEVBOX_PROFILES=1`. With the gate off, an
-operational CLI command refuses to run and exits with status **2**:
-
-```sh
-set +e
-env -u DEVBOX_PROFILES devbox status --profile "$PROFILE"
-printf 'exit=%s\n' "$?"  # exit=2
-set -e
-```
-
-Enable the variable in the environment of both the standalone CLI and any Devbox runtime
-before using the profile.
+The CLI uses the same resolver for every Mutagen operation: optional override, managed
+cache, a PATH binary reporting 0.18.x, Felipe's extracted opt layout, and then a
+SHA-256-verified official download. The downloaded executable is cached permanently.
 
 ## Uninstall and complete cleanup
 
-There is no `devbox uninstall` subcommand in v0.1.5. For a disposable profile, first
+There is no `devbox uninstall` subcommand in v0.1.6. For a disposable profile, first
 stop it and prove that the private Mutagen selector is empty. Only then remove the exact
 profile roots and profile state; inspect every path before running the destructive lines:
 
@@ -271,7 +254,7 @@ REMOTE_ROOT=/home/felipe/roam
 # Stop and verify ownership-scoped cleanup.
 devbox disable --profile "$PROFILE" --json
 MUTAGEN_DATA_DIRECTORY="$HOME/.local/state/devbox/mutagen" \
-  "$DEVBOX_MUTAGEN_BINARY" sync list
+  "$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen" sync list
 
 # Only if these exact roots are disposable and the list above has no Devbox sessions.
 rm -rf -- "$LOCAL_ROOT"
@@ -281,7 +264,7 @@ ssh felipe@100.115.247.85 'rm -rf -- \
   /home/felipe/roam \
   /home/felipe/.local/state/devbox/roam'
 
-# Remove the exact marked block from ~/.zprofile, then remove the installed CLI.
+# Remove any old Devbox-managed block from ~/.zprofile, then remove the installed CLI.
 rm -f -- "$HOME/.local/bin/devbox"
 ```
 

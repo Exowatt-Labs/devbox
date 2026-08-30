@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { isDevboxProfilesEnabled, DEVBOX_PROFILES_ENV } from '../shared/devbox-types'
 import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
@@ -46,15 +45,14 @@ export async function main(
     printHelp(helpPath)
     return
   }
-  if (!isDevboxProfilesEnabled()) {
-    console.error(
-      `Devbox profiles are disabled. Set ${DEVBOX_PROFILES_ENV}=1 and run the command again.`
-    )
-    process.exitCode = 2
-    return
-  }
   if (parsed.commandPath.length === 0) {
     printHelp([])
+    return
+  }
+  if (!findCommandSpec(COMMAND_SPECS, parsed.commandPath)) {
+    console.error(`Unknown command: ${parsed.commandPath.join(' ')}`)
+    printHelp([], console.error)
+    process.exitCode = 2
     return
   }
   const json = parsed.flags.get('json') === true
@@ -124,14 +122,14 @@ function waitForTerminationSignal(): Promise<void> {
   })
 }
 
-function printHelp(path: readonly string[]): void {
+function printHelp(path: readonly string[], write: (line: string) => void = console.log): void {
   const spec = findCommandSpec(COMMAND_SPECS, path)
   if (spec) {
-    console.log(`${spec.summary}\n\nUsage: ${spec.usage}`)
-    for (const note of spec.notes ?? []) {console.log(`\n${note}`)}
+    write(`${spec.summary}\n\nUsage: ${spec.usage}`)
+    for (const note of spec.notes ?? []) {write(`\n${note}`)}
     return
   }
-  console.log(`Devbox standalone CLI
+  write(`Devbox standalone CLI
 
 Usage: devbox <command> [flags]
 
@@ -144,9 +142,9 @@ Everyday commands (single profile: no --profile needed):
   devbox ports open --remote-port 8080
 `)
   for (const specItem of COMMAND_SPECS) {
-    console.log(`  ${specItem.usage.padEnd(92)} ${specItem.summary}`)
+    write(`  ${specItem.usage.padEnd(92)} ${specItem.summary}`)
   }
-  console.log('\nGlobal flags: --help --json --version')
+  write('\nGlobal flags: --help --json --version')
 }
 
 function profileScopedCommand(path: readonly string[]): boolean {

@@ -2,10 +2,8 @@ import { mkdtempSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
-import type { DevboxProfileStore } from './devbox-profile-store'
 import { DevboxJobLogStore } from './devbox-job-logs'
 import { createStandaloneDevboxAdapters } from './devbox-standalone-adapters'
-import { DevboxOrchestrator } from './devbox-orchestrator'
 import type { DevboxSyncBackend, DevboxSyncSessionIdentity } from '../sync/devbox-sync-backend'
 import { DevboxSyncSupervisor } from '../sync/devbox-sync-supervisor'
 
@@ -70,26 +68,6 @@ function withRemoteCliBridgeEnv(
 }
 
 describe('T-006 adversarial audit', () => {
-  it('proves feature-off orchestration does not touch profile or supervisor dependencies', async () => {
-    const profileStore = { loadProfile: vi.fn() } as unknown as DevboxProfileStore
-    const supervisorFactory = vi.fn()
-    const onStatus = vi.fn()
-    const orchestrator = new DevboxOrchestrator({
-      profileId: 'profile-1',
-      profileStore,
-      journalRoot: '/unused',
-      env: { DEVBOX_PROFILES: '0' },
-      supervisorFactory,
-      onStatus,
-      now: () => 1
-    })
-
-    await expect(orchestrator.start()).resolves.toMatchObject({ state: 'disabled' })
-    expect(profileStore.loadProfile).not.toHaveBeenCalled()
-    expect(supervisorFactory).not.toHaveBeenCalled()
-    expect(onStatus).not.toHaveBeenCalled()
-  })
-
   it('removes the unrestricted helper from scoped PATH while retaining OAuth relay access', () => {
     const helperDir = '/remote/.devbox-relay/bin'
     const environment = withRemoteCliBridgeEnv(
@@ -171,7 +149,6 @@ describe('T-006 adversarial audit', () => {
           mode: 'two-way-safe'
         }
       ],
-      enabled: true,
       statusIntervalMs: 0,
       backendFactory: async () => backend
     })

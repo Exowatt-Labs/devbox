@@ -13,8 +13,15 @@ import {
   type MutagenCreateSessionOptions
 } from './mutagen-cli-types'
 
-export const createMutagenCommandFailure = (profileId: string): DevboxError =>
-  createDevboxError('unknown', { retryable: true, context: { profileId, phase: 'sync' } })
+export const createMutagenCommandFailure = (
+  profileId: string,
+  detail = 'Mutagen command failed.'
+): DevboxError =>
+  createDevboxError('unknown', {
+    message: detail,
+    retryable: true,
+    context: { profileId, phase: 'sync' }
+  })
 
 export const createMutagenOperationConflict = (profileId: string, field: string): DevboxError =>
   createDevboxError('operation_conflict', { context: { profileId, field } })

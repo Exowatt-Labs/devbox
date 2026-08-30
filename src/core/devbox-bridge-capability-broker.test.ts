@@ -21,7 +21,6 @@ describe('DevboxBridgeCapabilityBroker', () => {
   it('issues only an OAuth-scoped short-lived capability', () => {
     let now = 100
     const broker = new DevboxBridgeCapabilityBroker({
-      env: { DEVBOX_PROFILES: '1' },
       now: () => now,
       id: () => 'cap-1'
     })
@@ -49,7 +48,6 @@ describe('DevboxBridgeCapabilityBroker', () => {
 
   it('does not issue a capability to detached jobs', () => {
     const broker = new DevboxBridgeCapabilityBroker({
-      env: { DEVBOX_PROFILES: '1' },
       id: () => 'cap-1'
     })
     expect(() => broker.issueForDetachedJob()).toThrow()

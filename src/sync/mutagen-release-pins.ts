@@ -25,9 +25,11 @@ type MutagenReleasePin = {
 const RELEASE_BASE_URL = 'https://github.com/mutagen-io/mutagen/releases/download/v0.18.1' as const
 
 /**
- * These values are copied from the upstream SHA256SUMS manifest.  The
- * detached SHA256SUMS.gpg signature is the release-verification source; the
- * signature key trust decision remains an explicit release-policy input.
+ * These values were derived on 2026-08-30 by downloading the official
+ * `https://github.com/mutagen-io/mutagen/releases/download/v0.18.1/SHA256SUMS`
+ * manifest and matching the three supported asset filenames. The detached
+ * SHA256SUMS.gpg signature is the release-verification source; the signature key
+ * trust decision remains an explicit release-policy input.
  */
 export const MUTAGEN_RELEASE_PINS: Readonly<Record<MutagenReleasePlatform, MutagenReleasePin>> =
   Object.freeze({

@@ -220,11 +220,18 @@ export class MutagenCli {
         env: { ...this.environment },
         signal
       })
-    } catch {
-      throw createMutagenCommandFailure(this.profileId)
+    } catch (error) {
+      throw createMutagenCommandFailure(
+        this.profileId,
+        error instanceof Error ? error.message : String(error)
+      )
     }
     if (result.exitCode !== 0) {
-      throw createMutagenCommandFailure(this.profileId)
+      const detail = result.stderr.trim()
+      throw createMutagenCommandFailure(
+        this.profileId,
+        detail || `Mutagen exited with status ${result.exitCode}.`
+      )
     }
     return result
   }

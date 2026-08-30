@@ -19,9 +19,9 @@ Or download a target archive (`devbox-darwin-arm64.tar.gz`,
 
 See [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the turnkey install, shell setup,
 fingerprint-pinned profile lifecycle, safe two-way sync, jobs, ports, disable guarantees,
-state locations, gate behavior, and cleanup recipe.
+state locations, zero-environment contract, automatic Mutagen resolution, and cleanup recipe.
 
-Everyday commands use the selected profile automatically:
+Installing the binary is the opt-in; everyday commands work with zero required environment variables and use the selected profile automatically:
 
 ```sh
 devbox profile list

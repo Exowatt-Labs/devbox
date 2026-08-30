@@ -16,7 +16,8 @@ import { makeSyncFactories } from './sync-factories'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
 import { cleanupRemoteAgents } from './remote-cleanup'
-import { findOnPath, normalizeLaunchResult } from './path-command'
+import { normalizeLaunchResult } from './path-command'
+import { resolveMutagenBinary } from '../sync/mutagen-resolver'
 import {
   listDevboxProfiles,
   useDevboxProfile,
@@ -122,15 +123,15 @@ export class DevboxService implements DevboxServiceLike {
   }
 
   async start(profileId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.start())
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.start())
   }
 
   status(profileId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.statusLive())
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.statusLive())
   }
 
   async disable(profileId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.disable())
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.disable())
   }
 
   async launchTerminal(
@@ -140,7 +141,7 @@ export class DevboxService implements DevboxServiceLike {
     command?: readonly string[]
   ): Promise<unknown> {
     await this.start(profileId)
-    const value = await this.withRetry(() => this.runtime(profileId).orchestrator.launchTerminal(localPath, kind, command))
+    const value = await this.withRetry(async () => (await this.runtime(profileId)).orchestrator.launchTerminal(localPath, kind, command))
     return normalizeLaunchResult(value)
   }
 
@@ -166,21 +167,23 @@ export class DevboxService implements DevboxServiceLike {
     relayEpoch: string
   ): Promise<unknown> {
     await this.start(profileId)
-    const value = await this.withRetry(() => this.runtime(profileId).orchestrator.launchPhi(
-      localPath,
-      sessionId,
-      relayEpoch as DevboxManagedBridgeSession['relayEpoch']
-    ))
+    const value = await this.withRetry(async () =>
+      (await this.runtime(profileId)).orchestrator.launchPhi(
+        localPath,
+        sessionId,
+        relayEpoch as DevboxManagedBridgeSession['relayEpoch']
+      )
+    )
     return normalizeLaunchResult(value)
   }
 
   async runConsistent(profileId: string, spec: DevboxRunArgs['job']): Promise<unknown> {
     await this.start(profileId)
-    return this.withRetry(() => this.runtime(profileId).orchestrator.runConsistent(spec))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.runConsistent(spec))
   }
 
   async waitForJob(profileId: string, jobId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.waitForJob(jobId))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.waitForJob(jobId))
   }
 
   async openPort(
@@ -190,19 +193,19 @@ export class DevboxService implements DevboxServiceLike {
     label?: string
   ): Promise<unknown> {
     await this.start(profileId)
-    return this.withRetry(() => this.runtime(profileId).orchestrator.openPort(remotePort, allowPublic, label))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.openPort(remotePort, allowPublic, label))
   }
 
   async jobStatus(profileId: string, jobId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.jobStatus(jobId))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.jobStatus(jobId))
   }
 
   async cancelJob(profileId: string, jobId: string): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.cancelJob(jobId))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.cancelJob(jobId))
   }
 
   async tailJobLog(profileId: string, jobId: string, offset?: number, limit?: number): Promise<unknown> {
-    return this.withRetry(() => this.runtime(profileId).orchestrator.tailJobLog(jobId, offset, limit))
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.tailJobLog(jobId, offset, limit))
   }
 
   async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> {
@@ -227,7 +230,7 @@ export class DevboxService implements DevboxServiceLike {
     await Promise.allSettled(runtimes.map((runtime) => runtime.dispose()))
   }
 
-  private runtime(profileId: string): ProfileRuntime {
+  private async runtime(profileId: string): Promise<ProfileRuntime> {
     const existing = this.profiles.get(profileId)
     if (existing) {
       return existing
@@ -236,7 +239,7 @@ export class DevboxService implements DevboxServiceLike {
     const target = this.sshTarget(profileId)
     const { profile, endpoint, ssh } = target
     const identity = profile.sshTarget.identity
-    const mutagen = this.createMutagen(profileId)
+    const mutagen = await this.createMutagen(profileId)
     let factories: ReturnType<typeof makeSyncFactories> | undefined
     const getFactories = (): ReturnType<typeof makeSyncFactories> => {
       factories ??= makeSyncFactories(identity, mutagen, undefined, this.env)
@@ -255,7 +258,7 @@ export class DevboxService implements DevboxServiceLike {
       },
       env: this.env
     })
-    const bridge = new DevboxBridgeCapabilityBroker({ env: this.env })
+    const bridge = new DevboxBridgeCapabilityBroker()
     const orchestrator = new DevboxOrchestrator({
       profileId,
       profileStore,
@@ -272,8 +275,6 @@ export class DevboxService implements DevboxServiceLike {
         supervisor = new DevboxSyncSupervisor({
           profileId: profile.id,
           requests: devboxSyncRequests(profile),
-          enabled: true,
-          env: this.env,
           journal,
           mutagenBackendFactory: getFactories().mutagenBackendFactory,
           rsyncBackendFactory: getFactories().rsyncBackendFactory,
@@ -301,11 +302,8 @@ export class DevboxService implements DevboxServiceLike {
     return new DevboxProfileStore({ rootDir: this.profileRoot, env: this.env })
   }
 
-  private createMutagen(profileId: string): MutagenCli {
-    const binaryPath = this.env.DEVBOX_MUTAGEN_BINARY ?? findOnPath('mutagen', this.env.PATH)
-    if (!binaryPath) {
-      throw createDevboxError('operation_conflict', { context: { field: 'mutagen-binary' } })
-    }
+  private async createMutagen(profileId: string): Promise<MutagenCli> {
+    const binaryPath = await resolveMutagenBinary({ env: this.env })
     return new MutagenCli({
       profileId,
       binaryPath,

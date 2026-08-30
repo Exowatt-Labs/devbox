@@ -28,9 +28,7 @@ export function createOrchestratorRuntime(input: {
   }
   const profile = loaded.profile
   const journal = new DevboxOperationJournal({
-    journalPath: join(input.journalRoot, profile.id, 'operations.jsonl'),
-    env: input.env,
-    enabled: true
+    journalPath: join(input.journalRoot, profile.id, 'operations.jsonl')
   })
   const replay = journal.replay()
   if (replay.status !== 'ok') {throw replay.error ?? createDevboxError('journal_corrupt')}
@@ -41,8 +39,6 @@ export function createOrchestratorRuntime(input: {
     : DevboxSyncSupervisor.forProfile({
         profileId: profile.id,
         requests,
-        enabled: true,
-        env: input.env,
         journal,
         onStatus: input.onStatus
       })

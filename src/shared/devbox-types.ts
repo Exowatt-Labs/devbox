@@ -1,18 +1,4 @@
-export const DEVBOX_PROFILES_ENV = 'DEVBOX_PROFILES' as const
 export const DEVBOX_PROFILE_SCHEMA_VERSION = 1 as const
-
-/** Disabled by default; any non-empty value other than "0" explicitly enables Devbox. */
-export function isDevboxProfilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env[DEVBOX_PROFILES_ENV]
-  if (raw === undefined) {
-    return false
-  }
-  const trimmed = raw.trim()
-  if (trimmed.length === 0 || trimmed === '0') {
-    return false
-  }
-  return true
-}
 
 export type DevboxAuthorityOwner = 'local' | 'remote'
 export type DevboxDefaultAuthority = DevboxAuthorityOwner

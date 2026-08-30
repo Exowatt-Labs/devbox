@@ -11,7 +11,7 @@ import {
 import { dirname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
-import { isDevboxProfilesEnabled, type DevboxOperationEnvelope } from '../shared/devbox-types'
+import type { DevboxOperationEnvelope } from '../shared/devbox-types'
 
 export const DEVBOX_OPERATION_JOURNAL_SCHEMA_VERSION = 1 as const
 export type DevboxOperationJournalRecord = {
@@ -123,29 +123,11 @@ function scan(raw: string): {
 export class DevboxOperationJournal {
   private readonly journalPath: string
   private readonly checkpointPath: string
-  private readonly enabled: boolean
-  constructor(options: {
-    journalPath: string
-    checkpointPath?: string
-    env?: NodeJS.ProcessEnv
-    enabled?: boolean
-  }) {
+  constructor(options: { journalPath: string; checkpointPath?: string }) {
     this.journalPath = options.journalPath
     this.checkpointPath = options.checkpointPath ?? `${options.journalPath}.checkpoint`
-    this.enabled = options.enabled ?? isDevboxProfilesEnabled(options.env ?? process.env)
   }
   replay(): DevboxJournalReplay {
-    if (!this.enabled) {
-      return {
-        status: 'ok',
-        checkpointStatus: 'missing',
-        operations: [],
-        recordsRead: 0,
-        recordsApplied: 0,
-        duplicateRecords: 0,
-        lastSequence: 0
-      }
-    }
     let checkpoint: DevboxOperationJournalCheckpoint | null = null
     let checkpointStatus: DevboxJournalReplay['checkpointStatus'] = 'missing'
     if (existsSync(this.checkpointPath)) {
@@ -222,9 +204,6 @@ export class DevboxOperationJournal {
     }
   }
   append(operation: DevboxOperationEnvelope, options: { recordId: string }) {
-    if (!this.enabled) {
-      return { status: 'disabled', error: createDevboxError('feature_disabled') }
-    }
     if (!text(operation.operationId) || !text(options.recordId)) {
       return { status: 'rejected', error: createDevboxError('journal_corrupt') }
     }
@@ -263,9 +242,6 @@ export class DevboxOperationJournal {
     return { status: 'written', record: entry }
   }
   checkpoint() {
-    if (!this.enabled) {
-      return { status: 'disabled', error: createDevboxError('feature_disabled') }
-    }
     const replay = this.replay()
     if (replay.status !== 'ok') {
       return {

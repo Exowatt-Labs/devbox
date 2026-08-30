@@ -26,7 +26,6 @@ export const DEVBOX_POLLING_SLO: DevboxSyncSloTarget = Object.freeze({
 })
 
 export type DevboxSyncSupervisorState =
-  | 'disabled'
   | 'stopped'
   | 'starting'
   | 'running'
@@ -56,8 +55,6 @@ type Toggle = boolean | (() => boolean | Promise<boolean>)
 export type DevboxSyncSupervisorOptions = {
   profileId: string
   requests: readonly DevboxSyncCreateRequest[]
-  enabled?: boolean
-  env?: NodeJS.ProcessEnv
   journal?: DevboxOperationJournal
   backendFactory?: BackendFactory
   mutagenBackendFactory?: BackendFactory

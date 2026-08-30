@@ -15,15 +15,13 @@ import {
   type DevboxError,
   type DevboxErrorCode
 } from '../shared/devbox-errors'
-import {
-  isDevboxProfilesEnabled,
-  type DevboxCredentialCapabilityDeclaration,
-  type DevboxProfileV1,
-  type DevboxSyncClassConfig
+import type {
+  DevboxCredentialCapabilityDeclaration,
+  DevboxProfileV1,
+  DevboxSyncClassConfig
 } from '../shared/devbox-types'
 
 export type DevboxProfileStoreDisabledReason =
-  | 'feature-disabled'
   | 'invalid-profile-id'
   | 'malformed-profile'
   | 'newer-profile-version'
@@ -232,14 +230,12 @@ const mapValidationFailure = (
     : disabled('malformed-profile', 'profile_malformed', { profileId })
 export class DevboxProfileStore {
   private readonly rootDir: string
-  private readonly enabled: boolean
 
-  constructor(options: { rootDir: string; env?: NodeJS.ProcessEnv; enabled?: boolean }) {
+  constructor(options: { rootDir: string; env?: NodeJS.ProcessEnv }) {
     this.rootDir = options.rootDir
-    this.enabled = options.enabled ?? isDevboxProfilesEnabled(options.env ?? process.env)
   }
   listProfiles(): readonly DevboxProfileV1[] {
-    if (!this.enabled || !existsSync(this.rootDir)) {return []}
+    if (!existsSync(this.rootDir)) {return []}
     try {
       return readdirSync(this.rootDir).filter((name) => name.endsWith('.json'))
         .sort((left, right) => left.localeCompare(right)).flatMap((name) => {
@@ -251,7 +247,6 @@ export class DevboxProfileStore {
     }
   }
   loadProfile(profileId: string): DevboxProfileStoreResult {
-    if (!this.enabled) {return disabled('feature-disabled', 'feature_disabled')}
     if (!safeId(profileId)) {
       return disabled('invalid-profile-id', 'profile_id_invalid')
     }
@@ -281,7 +276,6 @@ export class DevboxProfileStore {
   }
 
   saveProfile(input: unknown): DevboxProfileStoreResult {
-    if (!this.enabled) {return disabled('feature-disabled', 'feature_disabled')}
     const result = normalizeDevboxProfile(input)
     if (!result.ok) {return mapValidationFailure(result)}
     const profile = result.profile

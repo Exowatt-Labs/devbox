@@ -86,8 +86,7 @@ function fixture(overrides: { sudo?: boolean; failGeneration?: boolean } = {}) {
       sudoAuthorized: overrides.sudo ?? true
     },
     journal = new DevboxOperationJournal({
-      journalPath: join(root, 'journal.jsonl'),
-      env: { DEVBOX_PROFILES: '1' }
+      journalPath: join(root, 'journal.jsonl')
     })
   let failed = overrides.failGeneration ?? false
   const remote = async (request: DevboxProvisionExecRequest) => {

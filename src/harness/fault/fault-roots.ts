@@ -3,8 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DevboxAuthorityEpoch, DevboxOperationEnvelope } from '../../shared/devbox-types'
 
-export const DEVBOX_ENABLED_ENV = { DEVBOX_PROFILES: '1' }
-
 export type FaultRootFixture = {
   root: string
   sourceRoot: string

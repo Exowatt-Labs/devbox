@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
@@ -79,67 +79,6 @@ function fakeSupervisor(counters: {
 }
 
 describe('DevboxOrchestrator', () => {
-  it('is completely inert while the feature gate is off', async () => {
-    const load = vi.fn(() => {
-      throw new Error('profile load must not happen')
-    })
-    const factory = vi.fn()
-    const orchestrator = new DevboxOrchestrator({
-      profileId: 'profile-1',
-      profileStore: { loadProfile: load } as never,
-      journalRoot: root(),
-      env: {},
-      supervisorFactory: factory
-    })
-    await expect(orchestrator.start()).resolves.toMatchObject({ state: 'disabled' })
-    expect(load).not.toHaveBeenCalled()
-    expect(factory).not.toHaveBeenCalled()
-    expect(orchestrator.status().state).toBe('disabled')
-  })
-
-  it('rejects job operations without adapter or journal side effects while disabled', async () => {
-    const profileRoot = root()
-    const journalRoot = join(profileRoot, 'journals')
-    const jobs = {
-      launch: vi.fn(),
-      waitForCompletion: vi.fn(),
-      status: vi.fn(),
-      cancel: vi.fn(),
-      tailLog: vi.fn()
-    }
-    const generation = { createGeneration: vi.fn() }
-    const orchestrator = new DevboxOrchestrator({
-      profileId: profile.id,
-      profileStore: { loadProfile: vi.fn() } as never,
-      journalRoot,
-      env: {},
-      jobs: jobs as never,
-      generation: generation as never
-    })
-    const spec = { id: 'job-1', command: ['phi'], cwd: '/live', detached: true }
-
-    await expect(orchestrator.runConsistent(spec)).rejects.toMatchObject({
-      code: 'feature_disabled'
-    })
-    await expect(orchestrator.jobStatus('job-1')).rejects.toMatchObject({
-      code: 'feature_disabled'
-    })
-    await expect(orchestrator.cancelJob('job-1')).rejects.toMatchObject({
-      code: 'feature_disabled'
-    })
-    await expect(orchestrator.tailJobLog('job-1')).rejects.toMatchObject({
-      code: 'feature_disabled'
-    })
-
-    expect(generation.createGeneration).not.toHaveBeenCalled()
-    expect(jobs.launch).not.toHaveBeenCalled()
-    expect(jobs.waitForCompletion).not.toHaveBeenCalled()
-    expect(jobs.status).not.toHaveBeenCalled()
-    expect(jobs.cancel).not.toHaveBeenCalled()
-    expect(jobs.tailLog).not.toHaveBeenCalled()
-    expect(existsSync(journalRoot)).toBe(false)
-  })
-
   it('forwards enabled job inspection, cancellation, and log tails', async () => {
     const statusResult = {
       id: 'job-1',
@@ -164,7 +103,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: { loadProfile: vi.fn() } as never,
       journalRoot: root(),
-      env: { DEVBOX_PROFILES: '1' },
+      env: {},
       jobs: { status, cancel, tailLog } as never
     })
 
@@ -178,7 +117,7 @@ describe('DevboxOrchestrator', () => {
 
   it('serializes restart/reattach and bounds supervisors after repeated disable/start', async () => {
     const profileRoot = root()
-    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles'), enabled: true })
+    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles') })
     expect(store.saveProfile(profile).status).toBe('saved')
     const counters = { starts: 0, stops: 0, active: 0, max: 0, events: [] as string[] }
     const factory = vi.fn(() => fakeSupervisor(counters) as never)
@@ -187,7 +126,7 @@ describe('DevboxOrchestrator', () => {
         profileId: profile.id,
         profileStore: store,
         journalRoot: join(profileRoot, 'journals'),
-        env: { DEVBOX_PROFILES: '1' },
+        env: {},
         supervisorFactory: factory
       })
     const first = make()
@@ -206,7 +145,7 @@ describe('DevboxOrchestrator', () => {
 
   it('holds a verified generation lease until a consistent job launch returns', async () => {
     const profileRoot = root()
-    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles'), enabled: true })
+    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles') })
     expect(store.saveProfile(profile).status).toBe('saved')
     const supervisor = fakeSupervisor({ starts: 0, stops: 0, active: 0, max: 0, events: [] })
     const release = vi.fn(async () => undefined)
@@ -219,7 +158,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { DEVBOX_PROFILES: '1' },
+      env: {},
       supervisorFactory: () => supervisor as never,
       jobs: { launch, waitForCompletion } as never,
       generation: {
@@ -252,7 +191,7 @@ describe('DevboxOrchestrator', () => {
 
   it('refuses a consistent run when the remote generation was not materialized', async () => {
     const profileRoot = root()
-    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles'), enabled: true })
+    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles') })
     expect(store.saveProfile(profile).status).toBe('saved')
     const supervisor = fakeSupervisor({ starts: 0, stops: 0, active: 0, max: 0, events: [] })
     const launch = vi.fn()
@@ -260,7 +199,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { DEVBOX_PROFILES: '1' },
+      env: {},
       supervisorFactory: () => supervisor as never,
       jobs: { launch } as never,
       generation: {
@@ -282,7 +221,7 @@ describe('DevboxOrchestrator', () => {
 
   it('requires acknowledgement before forwarding a wildcard listener', async () => {
     const profileRoot = root()
-    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles'), enabled: true })
+    const store = new DevboxProfileStore({ rootDir: join(profileRoot, 'profiles') })
     expect(store.saveProfile(profile).status).toBe('saved')
     const supervisor = fakeSupervisor({ starts: 0, stops: 0, active: 0, max: 0, events: [] })
     const openForward = vi.fn()
@@ -290,7 +229,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { DEVBOX_PROFILES: '1' },
+      env: {},
       supervisorFactory: () => supervisor as never,
       ports: {
         inspectListener: async () => ({ address: '0.0.0.0', kind: 'wildcard' as const }),

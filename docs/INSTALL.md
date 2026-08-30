@@ -59,6 +59,8 @@ chmod +x "$HOME/.local/bin/devbox"
 "$HOME/.local/bin/devbox" --version
 ```
 
-`devbox --version` is intentionally available while
-`DEVBOX_PROFILES` is unset. Profile, sync, job, and SSH commands remain
-disabled until the feature gate is explicitly enabled.
+Installing the executable is the opt-in. All profile, sync, job, SSH, and shell
+commands operate with zero required environment variables. On first use Devbox resolves
+and, when needed, downloads Mutagen v0.18.1 into its managed cache, verifying the
+official asset against a pinned SHA-256. `DEVBOX_MUTAGEN_BINARY` remains available only
+as an optional absolute-path override.
