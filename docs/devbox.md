@@ -127,7 +127,7 @@ platform, prerequisites, capacity, and path safety. It must report `status: read
 no blockers before pairing:
 
 ```bash
-devbox preflight --profile <profile-id> [--json]
+devbox preflight [--profile <profile-id>] [--json]
 ```
 
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
@@ -135,11 +135,12 @@ starts the profile, replays its operation journal, creates or restores the app-o
 sync supervisor, and returns status. It is not a second SSH client: the CLI calls
 Devbox's runtime bridge, and the runtime owns the SSH and sync work.
 
-A normal pair requires a saved profile ID:
+With a configured default (or exactly one saved profile), pairing is bare:
 
 ```bash
-devbox pair --profile <profile-id>
+devbox pair
 ```
+Use `--profile <profile-id>` when selecting a different profile.
 
 `--json` produces the machine-readable status envelope. `--operation-key <value>` can
 supply a stable explicit operation key. `--force`, `--yes`, and `--confirm <text>` are
@@ -288,20 +289,31 @@ repair expiry by bypassing the credential broker.
 
 ## CLI reference
 
-All Devbox commands require `--profile <id>` unless noted otherwise. The common Devbox
-flags are `--profile <id>` and `--operation-key <value>`. The global flags exposed by the
-standalone CLI are `--help`, `--json`, and `--version`; `run` additionally accepts
-repeated `--env KEY=VALUE` entries for the remote job. `--json` returns a stable envelope
-with secret-shaped fields redacted. The CLI retries transient runtime failures up to two
-times; it does not retry a semantic safety refusal.
+Profile selection is optional for profile-scoped commands. Devbox resolves it in this
+order: explicit `--profile <id>`, `DEVBOX_PROFILE`, the configured default from
+`devbox profile use <id>`, and finally the only saved profile when exactly one exists.
+When selection is ambiguous, the error lists available IDs and shows both ways to set a
+default. The common Devbox flags are `--profile <id>` and `--operation-key <value>`.
+The global flags exposed by the standalone CLI are `--help`, `--json`, and `--version`;
+`run` additionally accepts repeated `--env KEY=VALUE` entries for the remote job.
+`--json` returns a stable envelope with secret-shaped fields redacted. The CLI retries
+transient runtime failures up to two times; it does not retry a semantic safety refusal.
+
+Manage the preference without editing state files:
+
+```bash
+devbox profile list
+devbox profile use <id>
+devbox profile use --clear
+```
 
 ### Lifecycle and status
 
 ```bash
-devbox pair --profile <id> [--json]
-devbox status --profile <id> [--json]
-devbox disable --profile <id> [--json]
-devbox sync --profile <id> [--json]
+devbox pair [--profile <id>] [--json]
+devbox status [--profile <id>] [--json]
+devbox disable [--profile <id>] [--json]
+devbox sync [--profile <id>] [--json]
 ```
 
 `pair` and `sync` both call the runtime start operation. A standalone-process `status` is
@@ -314,21 +326,23 @@ app-private Mutagen daemon.
 ### Remote execution
 
 ```bash
-devbox shell --profile <id> --path <local-path> \
+devbox shell [--profile <id>] --path <local-path> \
   [--kind terminal|agent] [--command <command>] -- [argv...]
-devbox phi --profile <id> --path <local-path> \
+devbox phi [--profile <id>] --path <local-path> \
   --session-id <id> --relay-epoch <epoch> [--json]
-devbox run --profile <id> --id <job-id> --cwd <path> \
-  [--env KEY=VALUE ...] --consistent -- [argv...]
-devbox git --profile <id> --path <local-path> -- [git argv...]
+devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \
+  [--env KEY=VALUE ...] [--consistent] -- [argv...]
+devbox git [--profile <id>] --path <local-path> -- [git argv...]
 ```
 
 `devbox shell` defaults to `--kind terminal`; `--kind agent` selects the agent launch
 path. `--command` is an alternate single-command input when argv is not supplied.
 `devbox phi` requires a caller-provided session ID and relay epoch for the existing
-bridge. `devbox run` requires `--consistent`, always creates a detached job, verifies that the
-remote generation workspace exists before launching systemd, and requires argv after
-`--`. Without `--attach` it returns once the job is registered and observed running;
+bridge. `devbox run` defaults to consistent mode, generates an ID when omitted, uses the
+profile's remote root as its cwd when omitted, always creates a detached job, verifies
+that the remote generation workspace exists before launching systemd, and requires argv
+after `--`. `--consistent` remains accepted for scripts as a no-op. Without `--attach` it
+returns once the job is registered and observed running;
 `--attach` keeps the command in the foreground until the job reaches a terminal state
 and Ctrl-C requests cancellation. Repeat `--env KEY=VALUE` for multiple environment entries;
 each value must be `KEY=VALUE`. Job output is sensitive workload data and is not
@@ -341,11 +355,11 @@ an unrelated `/usr/bin/git` invocation in an external shell.
 ### Jobs and ports
 
 ```bash
-devbox jobs status --profile <id> --job-id <id> [--json]
-devbox jobs cancel --profile <id> --job-id <id> [--json]
-devbox jobs log --profile <id> --job-id <id> \
+devbox jobs status [--profile <id>] --job-id <id> [--json]
+devbox jobs cancel [--profile <id>] --job-id <id> [--json]
+devbox jobs log [--profile <id>] --job-id <id> \
   [--offset <n>] [--limit <n>] [--json]
-devbox ports open --profile <id> --remote-port <port> \
+devbox ports open [--profile <id>] --remote-port <port> \
   [--public] [--label <text>] [--json]
 ```
 
@@ -364,11 +378,11 @@ These names are real command specs, but each handler fails before contacting the
 runtime because its T-006 IPC channel is not implemented:
 
 ```bash
-devbox doctor --profile <id> [--json]
-devbox repair --profile <id> [--json]
-devbox handoff --profile <id> [--json]
-devbox conflicts --profile <id> [--json]
-devbox support --profile <id> [--json]
+devbox doctor [--profile <id>] [--json]
+devbox repair [--profile <id>] [--json]
+devbox handoff [--profile <id>] [--json]
+devbox conflicts [--profile <id>] [--json]
+devbox support [--profile <id>] [--json]
 ```
 
 They are not aliases for `status`, `sync`, or manual file operations. In particular,

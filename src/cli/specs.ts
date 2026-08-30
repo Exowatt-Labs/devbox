@@ -7,76 +7,88 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['pair'],
     summary: 'Pair and start a Devbox profile',
-    usage: 'devbox pair --profile <id> [--json]',
+    usage: 'devbox pair [--profile <id>] [--json]',
     allowedFlags: [...COMMON, 'force', 'yes', 'confirm'],
     notes: ['Force takeover requires --confirm "TAKE OVER <profile>" and is unavailable.']
   },
   {
     path: ['status'],
     summary: 'Show a Devbox profile status',
-    usage: 'devbox status --profile <id> [--json]',
+    usage: 'devbox status [--profile <id>] [--json]',
     allowedFlags: JSON
   },
   {
     path: ['disable'],
     summary: 'Stop synchronization for a Devbox profile',
-    usage: 'devbox disable --profile <id> [--json]',
+    usage: 'devbox disable [--profile <id>] [--json]',
     allowedFlags: JSON
   },
   {
     path: ['sync'],
     summary: 'Start or resume synchronization for a Devbox profile',
-    usage: 'devbox sync --profile <id> [--json]',
+    usage: 'devbox sync [--profile <id>] [--json]',
     allowedFlags: JSON
   },
   {
     path: ['shell'],
     summary: 'Launch a terminal or agent through the Devbox host',
-    usage: 'devbox shell --profile <id> --path <local-path> [--kind terminal|agent] -- [argv...]',
+    usage: 'devbox shell [--profile <id>] --path <local-path> [--kind terminal|agent] -- [argv...]',
     allowedFlags: [...COMMON, 'path', 'kind', 'command']
   },
   {
     path: ['phi'],
     summary: 'Launch Phi through the Devbox host',
-    usage: 'devbox phi --profile <id> --path <local-path> --session-id <id> --relay-epoch <epoch>',
+    usage: 'devbox phi [--profile <id>] --path <local-path> --session-id <id> --relay-epoch <epoch>',
     allowedFlags: [...COMMON, 'path', 'session-id', 'relay-epoch']
   },
   {
     path: ['run'],
     summary: 'Run a detached command in a verified Devbox generation',
-    usage: 'devbox run --profile <id> --consistent --id <job-id> --cwd <path> [--attach] -- [argv...]',
+    usage: 'devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] [--consistent] [--attach] -- [argv...]',
     allowedFlags: [...COMMON, 'id', 'cwd', 'env', 'command', 'consistent', 'attach']
   },
   {
     path: ['git'],
     argumentMode: 'passthrough',
     summary: 'Run git argv through the Devbox stateful authority',
-    usage: 'devbox git --profile <id> --path <local-path> -- [git argv...]',
+    usage: 'devbox git [--profile <id>] --path <local-path> -- [git argv...]',
     allowedFlags: [...COMMON, 'path']
   },
   {
     path: ['jobs', 'status'],
     summary: 'Show a detached Devbox job',
-    usage: 'devbox jobs status --profile <id> --job-id <id> [--json]',
+    usage: 'devbox jobs status [--profile <id>] --job-id <id> [--json]',
     allowedFlags: [...COMMON, 'job-id']
   },
   {
     path: ['jobs', 'cancel'],
     summary: 'Cancel a detached Devbox job',
-    usage: 'devbox jobs cancel --profile <id> --job-id <id> [--json]',
+    usage: 'devbox jobs cancel [--profile <id>] --job-id <id> [--json]',
     allowedFlags: [...COMMON, 'job-id']
   },
   {
     path: ['jobs', 'log'],
     summary: 'Read a bounded Devbox job log tail',
-    usage: 'devbox jobs log --profile <id> --job-id <id> [--offset <n>] [--limit <n>]',
+    usage: 'devbox jobs log [--profile <id>] --job-id <id> [--offset <n>] [--limit <n>]',
     allowedFlags: [...COMMON, 'job-id', 'offset', 'limit']
   },
   {
     path: ['ports', 'open'],
     summary: 'Open a port through the Devbox SSH authority',
-    usage: 'devbox ports open --profile <id> --remote-port <port> [--public] [--label <text>] (foreground; Ctrl-C closes)',
+    usage: 'devbox ports open [--profile <id>] --remote-port <port> [--public] [--label <text>] (foreground; Ctrl-C closes)',
     allowedFlags: [...COMMON, 'remote-port', 'public', 'label']
+  },
+  {
+    path: ['profile', 'list'],
+    summary: 'List saved Devbox profiles and the default',
+    usage: 'devbox profile list [--json]',
+    allowedFlags: []
+  },
+  {
+    path: ['profile', 'use'],
+    summary: 'Set or clear the default Devbox profile',
+    usage: 'devbox profile use <id> | --clear',
+    allowedFlags: ['clear']
   },
   {
     path: ['profile', 'create'],
@@ -98,7 +110,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['preflight'],
     summary: 'Run read-only checks for a Devbox profile',
-    usage: 'devbox preflight --profile <id> [--json]',
+    usage: 'devbox preflight [--profile <id>] [--json]',
     allowedFlags: ['profile']
   },
   ...blockedSpec('doctor', 'Diagnose a Devbox profile'),
@@ -113,7 +125,7 @@ function blockedSpec(command: string, summary: string): CommandSpec[] {
     {
       path: [command],
       summary,
-      usage: `devbox ${command} --profile <id> [--json]`,
+      usage: `devbox ${command} [--profile <id>] [--json]`,
       allowedFlags: [...COMMON, 'force', 'yes', 'confirm'],
       notes: ['BLOCKED: T-006 has no runtime operation for this command.']
     }

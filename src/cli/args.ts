@@ -3,6 +3,7 @@ export type FlagValue = string | boolean
 export type ParsedArgs = {
   commandPath: string[]
   flags: Map<string, FlagValue>
+  positionalArgs?: string[]
   passthroughArgs?: string[]
 }
 
@@ -23,7 +24,8 @@ export const BOOLEAN_FLAGS = new Set([
   'json',
   'public',
   'yes',
-  'consistent'
+  'consistent',
+  'clear'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
@@ -40,6 +42,7 @@ function setFlag(flags: Map<string, FlagValue>, name: string, value: FlagValue):
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   const commandPath: string[] = []
+  const positionalArgs: string[] = []
   const flags = new Map<string, FlagValue>()
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]!
@@ -47,7 +50,11 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       return { commandPath, flags, passthroughArgs: argv.slice(index + 1) }
     }
     if (!token.startsWith('--')) {
-      commandPath.push(token)
+      if (commandPath[0] === 'profile' && commandPath[1] === 'use') {
+        positionalArgs.push(token)
+      } else {
+        commandPath.push(token)
+      }
       continue
     }
     const assignment = token.slice(2)
@@ -68,7 +75,11 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     setFlag(flags, assignment, next)
     index += 1
   }
-  return { commandPath, flags }
+  return {
+    commandPath,
+    flags,
+    ...(positionalArgs.length > 0 ? { positionalArgs } : {})
+  }
 }
 
 export function resolveHelpPath(parsed: ParsedArgs): string[] | null {

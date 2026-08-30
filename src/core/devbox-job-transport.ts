@@ -122,7 +122,7 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
     return current
   }
 
-  private async syncLog(id: string): Promise<void> {
+  async syncLog(id: string): Promise<void> {
     if (!this.logs) {
       return
     }

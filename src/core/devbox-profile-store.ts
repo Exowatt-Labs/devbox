@@ -5,6 +5,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   renameSync,
   writeFileSync
 } from 'node:fs'
@@ -35,10 +36,8 @@ export type DevboxProfileStoreResult =
   | { status: 'saved'; profile: DevboxProfileV1 }
 
 type RecordValue = Record<string, unknown>
-const object = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-const text = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim().length > 0 && !value.includes('\\u0000')
+const object = (value: unknown): value is RecordValue => typeof value === 'object' && value !== null && !Array.isArray(value)
+const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && !value.includes('\\u0000')
 const safeId = (value: unknown): value is string =>
   text(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.trim())
 const relative = (value: unknown): value is string =>
@@ -50,8 +49,7 @@ const relative = (value: unknown): value is string =>
     .some((part) => part === '..' || part.length === 0) &&
   !value.trim().startsWith('/') &&
   !/^[A-Za-z]:[\\\\/]/.test(value.trim())
-const integer = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const noSecrets = (value: unknown): boolean =>
   !/(?:"|')?(?:secret|token|password|private)(?:"|')?\s*:/i.test(JSON.stringify(value))
 const fingerprint = (value: unknown): value is string =>
@@ -216,7 +214,6 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     }
   }
 }
-
 const disabled = (
   reason: DevboxProfileStoreDisabledReason,
   code: DevboxErrorCode,
@@ -226,7 +223,6 @@ const disabled = (
   reason,
   error: createDevboxError(code, { context })
 })
-
 const mapValidationFailure = (
   failure: { ok: false; reason: 'malformed' | 'newer-version' },
   profileId?: string
@@ -234,7 +230,6 @@ const mapValidationFailure = (
   failure.reason === 'newer-version'
     ? disabled('newer-profile-version', 'profile_version_unsupported', { profileId })
     : disabled('malformed-profile', 'profile_malformed', { profileId })
-
 export class DevboxProfileStore {
   private readonly rootDir: string
   private readonly enabled: boolean
@@ -243,11 +238,20 @@ export class DevboxProfileStore {
     this.rootDir = options.rootDir
     this.enabled = options.enabled ?? isDevboxProfilesEnabled(options.env ?? process.env)
   }
-
-  loadProfile(profileId: string): DevboxProfileStoreResult {
-    if (!this.enabled) {
-      return disabled('feature-disabled', 'feature_disabled')
+  listProfiles(): readonly DevboxProfileV1[] {
+    if (!this.enabled || !existsSync(this.rootDir)) {return []}
+    try {
+      return readdirSync(this.rootDir).filter((name) => name.endsWith('.json'))
+        .sort((left, right) => left.localeCompare(right)).flatMap((name) => {
+          const loaded = this.loadProfile(name.slice(0, -'.json'.length))
+          return loaded.status === 'loaded' ? [loaded.profile] : []
+        })
+    } catch {
+      return []
     }
+  }
+  loadProfile(profileId: string): DevboxProfileStoreResult {
+    if (!this.enabled) {return disabled('feature-disabled', 'feature_disabled')}
     if (!safeId(profileId)) {
       return disabled('invalid-profile-id', 'profile_id_invalid')
     }
@@ -269,9 +273,7 @@ export class DevboxProfileStore {
       return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId })
     }
     const result = normalizeDevboxProfile(parsed)
-    if (!result.ok) {
-      return mapValidationFailure(result, normalizedId)
-    }
+    if (!result.ok) {return mapValidationFailure(result, normalizedId)}
     if (result.profile.id !== normalizedId) {
       return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId })
     }
@@ -279,17 +281,11 @@ export class DevboxProfileStore {
   }
 
   saveProfile(input: unknown): DevboxProfileStoreResult {
-    if (!this.enabled) {
-      return disabled('feature-disabled', 'feature_disabled')
-    }
+    if (!this.enabled) {return disabled('feature-disabled', 'feature_disabled')}
     const result = normalizeDevboxProfile(input)
-    if (!result.ok) {
-      return mapValidationFailure(result)
-    }
+    if (!result.ok) {return mapValidationFailure(result)}
     const profile = result.profile
-    if (!safeId(profile.id)) {
-      return disabled('invalid-profile-id', 'profile_id_invalid')
-    }
+    if (!safeId(profile.id)) {return disabled('invalid-profile-id', 'profile_id_invalid')}
     const path = join(this.rootDir, `${profile.id}.json`)
     const tmpPath = `${path}.${process.pid}.${Date.now()}.tmp`
     try {

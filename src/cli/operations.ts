@@ -19,11 +19,21 @@ export { operationKey } from './operation-key'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
 import { cleanupRemoteAgents } from './remote-cleanup'
 import { findOnPath, normalizeLaunchResult } from './path-command'
+import {
+  listDevboxProfiles,
+  useDevboxProfile,
+  type DevboxProfileListResult,
+  type DevboxProfileUseResult
+} from './profile-preferences'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 
 export const DEVBOX_RETRY_LIMIT = 2
 export type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
 export const DEVBOX_STATE_ROOT = 'DEVBOX_STATE_ROOT'
+
+export function resolveDevboxStateRoot(env: NodeJS.ProcessEnv = process.env, configuredRoot?: string): string {
+  return resolve(configuredRoot || env[DEVBOX_STATE_ROOT]?.trim() || join(homedir(), '.local/state/devbox'))
+}
 
 export type DevboxBlockedOperation = {
   command: 'doctor' | 'repair' | 'handoff' | 'conflicts' | 'support'
@@ -75,6 +85,8 @@ export type DevboxServiceLike = {
   cancelJob(profileId: string, jobId: string): Promise<unknown>
   tailJobLog(profileId: string, jobId: string, offset?: number, limit?: number): Promise<unknown>
   createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult>
+  listProfiles(): DevboxProfileListResult
+  useProfile(profileId: string | undefined): DevboxProfileUseResult
   preflight(profileId: string): Promise<DevboxPreflightResult>
   dispose?: () => Promise<void>
 }
@@ -95,7 +107,7 @@ export class DevboxService implements DevboxServiceLike {
   constructor(options: { env?: NodeJS.ProcessEnv; stateRoot?: string } = {}) {
     this.env = options.env ?? process.env
     const configuredRoot = options.stateRoot ?? this.env[DEVBOX_STATE_ROOT]?.trim()
-    this.stateRoot = resolve(configuredRoot || join(homedir(), '.local/state/devbox'))
+    this.stateRoot = resolveDevboxStateRoot(this.env, configuredRoot)
     this.profileRoot = join(this.stateRoot, 'profiles')
   }
 
@@ -170,6 +182,14 @@ export class DevboxService implements DevboxServiceLike {
 
   async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> {
     return createProfile(input, { profileRoot: this.profileRoot, env: this.env })
+  }
+
+  listProfiles(): DevboxProfileListResult {
+    return listDevboxProfiles(this.profileRoot, this.stateRoot, this.env)
+  }
+
+  useProfile(profileId: string | undefined): DevboxProfileUseResult {
+    return useDevboxProfile(this.profileRoot, this.stateRoot, this.env, profileId)
   }
 
   async preflight(profileId: string): Promise<DevboxPreflightResult> {

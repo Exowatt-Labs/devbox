@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { isDevboxProfilesEnabled, DEVBOX_PROFILES_ENV } from '../shared/devbox-types'
 import { realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
+import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags } from './args'
 import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
 import { devboxExitCode, printDevboxError } from './format'
-import { DevboxService } from './operations'
+import { DevboxService, resolveDevboxStateRoot } from './operations'
+import { resolveDevboxProfile } from './profile-resolution'
 import { COMMAND_SPECS } from './specs'
 import { DEVBOX_VERSION } from './version'
 
@@ -61,11 +64,28 @@ export async function main(
     if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
     const service = makeService()
     try {
+      const selection = profileScopedCommand(parsed.commandPath)
+        ? resolveDevboxProfile(parsed.flags, {
+            profiles: new DevboxProfileStore({
+              rootDir: join(resolveDevboxStateRoot(process.env), 'profiles'),
+              env: process.env
+            }).listProfiles(),
+            env: process.env,
+            configuredDefault: new DevboxProfileConfigStore(
+              join(resolveDevboxStateRoot(process.env), 'config.json')
+            ).getDefaultProfile()
+          })
+        : undefined
+      if (selection) {
+        parsed.flags.set('profile', selection.profileId)
+      }
       const context: HandlerContext = {
         flags: parsed.flags,
         service,
         cwd,
         json,
+        profile: selection?.profile,
+        positionalArgs: parsed.positionalArgs,
         rawArgs: parsed.passthroughArgs,
         holdForeground: parsed.commandPath.join(' ') === 'ports open' ? waitForTerminationSignal : undefined
       }
@@ -111,11 +131,25 @@ function printHelp(path: readonly string[]): void {
     for (const note of spec.notes ?? []) {console.log(`\n${note}`)}
     return
   }
-  console.log('Devbox standalone CLI\n\nUsage: devbox <command> [flags]\n')
+  console.log(`Devbox standalone CLI
+
+Usage: devbox <command> [flags]
+
+Everyday commands (single profile: no --profile needed):
+  devbox status
+  devbox pair
+  devbox run -- /bin/sh -c 'echo hello'
+  devbox jobs log --job-id <id>
+  devbox ports open --remote-port 8080
+`)
   for (const specItem of COMMAND_SPECS) {
     console.log(`  ${specItem.usage.padEnd(92)} ${specItem.summary}`)
   }
   console.log('\nGlobal flags: --help --json --version')
+}
+
+function profileScopedCommand(path: readonly string[]): boolean {
+  return path.length > 0 && !(path[0] === 'profile' && ['create', 'list', 'use'].includes(path[1] ?? ''))
 }
 
 if (isMainModule()) {void main()}

@@ -146,6 +146,12 @@ export class DevboxJobSupervisor {
     return this.logs.tail(id, offset, limit)
   }
 
+  async tailLogLive(id: string, offset = 0, limit = 64 * 1024): Promise<DevboxJobLogTail> {
+    const transport = this.transport as DevboxJobTransport & { syncLog?: (jobId: string) => Promise<void> }
+    await transport.syncLog?.(id)
+    return this.tailLog(id, offset, limit)
+  }
+
   logPath(id: string): string {
     return this.logs.pathFor(id)
   }

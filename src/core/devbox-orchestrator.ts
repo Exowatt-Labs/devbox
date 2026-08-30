@@ -213,7 +213,10 @@ export class DevboxOrchestrator {
   }
 
   tailJobLog(id: string, offset = 0, limit = 64 * 1024) {
-    return this.enqueue(async () => this.requireJobs().tailLog(id, offset, limit))
+    return this.enqueue(async () => {
+      const jobs = this.requireJobs()
+      return typeof jobs.tailLogLive === 'function' ? jobs.tailLogLive(id, offset, limit) : jobs.tailLog(id, offset, limit)
+    })
   }
 
   openPort(remotePort: number, allowPublicListener = false, label?: string) {

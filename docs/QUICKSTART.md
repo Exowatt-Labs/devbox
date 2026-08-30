@@ -100,11 +100,19 @@ If `--fingerprint` is omitted, the CLI can accept the first key returned by
 overwritten unless `--force` is explicitly passed; do not use `--force` as a routine
 recovery action.
 
-Run the read-only checks, then start the paired profile:
+Run the read-only checks, then start the paired profile. With one saved profile, Devbox
+resolves the profile automatically, so everyday commands stay short:
 
 ```sh
 devbox preflight --profile "$PROFILE" --json
-devbox pair --profile "$PROFILE" --json
+devbox profile use "$PROFILE"
+devbox pair --json
+devbox status --json
+```
+
+For a multi-profile machine, keep the explicit form when you need a different target:
+
+```sh
 devbox status --profile "$PROFILE" --json
 ```
 
@@ -115,8 +123,8 @@ manager, user linger, required tools, capacity, and path safety. Pairing returns
 to resume the supervisor after a reconnect:
 
 ```sh
-devbox sync --profile "$PROFILE" --json
-devbox status --profile "$PROFILE" --json
+devbox sync --json
+devbox status --json
 ```
 
 ## Sync behavior and safety
@@ -145,21 +153,21 @@ status before treating a profile as healthy.
 
 ## Run jobs and read logs
 
-A run always requires `--consistent`. That flag asks Devbox to verify and materialize a
-remote generation before launching the command, so the job does not run against an
-unverified workspace. Jobs are detached by default and return after registration and a
-running observation:
+Runs are consistent by default: Devbox verifies and materializes a remote generation
+before launching the command, so the job does not run against an unverified workspace.
+Jobs are detached by default, IDs are generated when omitted, and the profile's remote
+root is the default working directory:
 
 ```sh
-devbox run --profile "$PROFILE" \
-  --id build-1 \
-  --cwd "$REMOTE_ROOT" \
-  --consistent -- pnpm build
+devbox run -- pnpm build
+# prints the generated job ID prominently
 
-devbox jobs status --profile "$PROFILE" --job-id build-1 --json
-devbox jobs log --profile "$PROFILE" --job-id build-1 \
-  --offset 0 --limit 65536 --json
+devbox jobs status --job-id <job-id> --json
+devbox jobs log --job-id <job-id> --json
 ```
+
+Pass `--consistent` when scripting for clarity; it remains accepted as a no-op. Use
+`--profile`, `--id`, and `--cwd` when you need to override the defaults.
 
 Use a new job ID for a deliberate retry after a terminal failure. Reusing an ID attaches
 to the existing registry record and does not launch a duplicate command. Add
@@ -173,11 +181,11 @@ Port forwarding is foreground-only. The command prints the local binding and sta
 the foreground until `SIGINT`/`SIGTERM`; Ctrl-C closes the forward cleanly:
 
 ```sh
-devbox ports open --profile "$PROFILE" --remote-port 8080
+devbox ports open --remote-port 8080
 ```
 
 Use `--label "my service"` for an operator label. Add `--public` only when you have
-intentionally approved a non-loopback listener; it is the actual v0.1.3 acknowledgement
+intentionally approved a non-loopback listener; it is the actual v0.1.4 acknowledgement
 flag (`--allow-public-listener` is not valid).
 
 ## Inspect and disable safely
@@ -185,8 +193,8 @@ flag (`--allow-public-listener` is not valid).
 Use human output for a quick check and JSON when recording evidence:
 
 ```sh
-devbox status --profile "$PROFILE"
-devbox status --profile "$PROFILE" --json
+devbox status
+devbox status --json
 ```
 
 `devbox disable` is the cleanup boundary for a running profile. It flushes and pauses
@@ -197,7 +205,7 @@ step cannot be proven, disable fails closed; do not replace it with a global `pk
 global `mutagen daemon stop`, or broad `rsync --delete`:
 
 ```sh
-devbox disable --profile "$PROFILE" --json
+devbox disable --json
 ```
 
 ## State and the feature gate
@@ -237,7 +245,7 @@ before using the profile.
 
 ## Uninstall and complete cleanup
 
-There is no `devbox uninstall` subcommand in v0.1.3. For a disposable profile, first
+There is no `devbox uninstall` subcommand in v0.1.4. For a disposable profile, first
 stop it and prove that the private Mutagen selector is empty. Only then remove the exact
 profile roots and profile state; inspect every path before running the destructive lines:
 

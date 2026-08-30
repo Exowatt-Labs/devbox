@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { validateDevboxRunArgs, type DevboxRunArgs } from '../shared/devbox-ipc'
+import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { CliArgumentError } from './args'
 import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
 import type { DevboxServiceLike, ProfileCreateInput } from './operations'
@@ -10,6 +12,8 @@ export type HandlerContext = {
   service: DevboxServiceLike
   cwd: string
   json: boolean
+  profile?: DevboxProfileV1
+  positionalArgs?: string[]
   rawArgs?: string[]
   holdForeground?: () => Promise<void>
 }
@@ -58,15 +62,17 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = await service.launchPhi(profileId, args.localPath, args.sessionId, args.relayEpoch)
     printResult('phi', 'phi', value, flags, json)
   },
-  run: async ({ flags, service, rawArgs, json }) => {
-    if (flags.get('consistent') !== true) {
-      throw new CliArgumentError("devbox run requires '--consistent'.")
-    }
+  run: async ({ flags, service, profile: selectedProfile, rawArgs, json }) => {
     const profileId = profile(flags)
+    const id = getOptionalStringFlag(flags, 'id') ?? generateDevboxJobId()
+    const cwd = getOptionalStringFlag(flags, 'cwd') ?? selectedProfile?.roots.remoteRoot
+    if (!cwd) {
+      throw new CliArgumentError('devbox run could not determine a remote cwd; pass --cwd <path>.')
+    }
     const job = {
-      id: getRequiredStringFlag(flags, 'id'),
+      id,
       command: commandArg(rawArgs, flags) ?? [],
-      cwd: getRequiredStringFlag(flags, 'cwd'),
+      cwd,
       environment: parseEnvironment(flags),
       detached: true as const
     }
@@ -123,8 +129,8 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = await service.tailJobLog(
       profile(flags),
       getRequiredStringFlag(flags, 'job-id'),
-      getOptionalNonNegativeIntegerFlag(flags, 'offset'),
-      getOptionalNonNegativeIntegerFlag(flags, 'limit')
+      getOptionalNonNegativeIntegerFlag(flags, 'offset') ?? 0,
+      getOptionalNonNegativeIntegerFlag(flags, 'limit') ?? 64 * 1024
     )
     printResult('jobs log', 'jobs.log', value, flags, json)
   },
@@ -140,6 +146,21 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     if (holdForeground) {
       await holdForeground()
     }
+  },
+  'profile list': async ({ service, flags, json }) => {
+    printResult('profile list', 'profile.list', service.listProfiles(), flags, json)
+  },
+  'profile use': async ({ flags, service, positionalArgs, json }) => {
+    const requested = positionalArgs ?? []
+    const clear = flags.get('clear') === true
+    if (clear && requested.length > 0) {
+      throw new CliArgumentError('devbox profile use accepts either <id> or --clear, not both.')
+    }
+    if (!clear && requested.length !== 1) {
+      throw new CliArgumentError('Usage: devbox profile use <id> | --clear')
+    }
+    const value = service.useProfile(clear ? undefined : requested[0])
+    printResult('profile use', 'profile.use', value, flags, json)
   },
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
@@ -199,6 +220,15 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function profile(flags: Map<string, string | boolean>): string {
   return getRequiredStringFlag(flags, 'profile')
+}
+
+export function generateDevboxJobId(now = new Date(), random = randomBytes(2)): string {
+  const timestamp = `${now.getUTCFullYear().toString().padStart(4, '0')}${
+    (now.getUTCMonth() + 1).toString().padStart(2, '0')
+  }${now.getUTCDate().toString().padStart(2, '0')}-${now.getUTCHours().toString().padStart(2, '0')}${
+    now.getUTCMinutes().toString().padStart(2, '0')
+  }${now.getUTCSeconds().toString().padStart(2, '0')}`
+  return `job-${timestamp}-${random.toString('hex').slice(0, 4)}`
 }
 
 function commandArg(rawArgs: readonly string[] | undefined, flags: Map<string, string | boolean>): string[] | undefined {

@@ -21,6 +21,19 @@ See [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the turnkey install, shell se
 fingerprint-pinned profile lifecycle, safe two-way sync, jobs, ports, disable guarantees,
 state locations, gate behavior, and cleanup recipe.
 
+Everyday commands use the selected profile automatically:
+
+```sh
+devbox profile list
+devbox status
+devbox run -- /bin/sh -c 'echo hello'
+devbox jobs log --job-id <job-id>
+devbox ports open --remote-port 8080
+```
+
+Use `--profile <id>` when selecting a different profile on a multi-profile machine;
+`DEVBOX_PROFILE` and `devbox profile use <id>` also set the default.
+
 Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
 [`docs/embedding.md`](docs/embedding.md) (embedding contract), and

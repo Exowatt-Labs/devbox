@@ -92,6 +92,7 @@ describe('DevboxProfileStore', () => {
     const loaded = store.loadProfile('profile-1')
     expect(loaded).toMatchObject({ status: 'loaded', profile: { id: 'profile-1' } })
     expect(existsSync(join(rootDir, 'profile-1.json'))).toBe(true)
+    expect(store.listProfiles().map((item) => item.id)).toEqual(['profile-1'])
   })
 
   it('disables only Devbox and preserves malformed or newer profile bytes', () => {

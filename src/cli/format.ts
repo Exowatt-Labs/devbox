@@ -104,6 +104,18 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
   } else if (command === 'jobs log') {
     lines.push(`jobId: ${stringValue(record.jobId)}`)
     if (typeof record.text === 'string') {lines.push(record.text)}
+  } else if (command === 'profile list') {
+    lines.push(`default: ${stringValue(record.defaultProfile, 'none')}`)
+    const profiles = Array.isArray(record.profiles) ? record.profiles : []
+    for (const item of profiles) {
+      const profile = asRecord(item)
+      const marker = profile.id === record.defaultProfile ? '*' : ' '
+      lines.push(`${marker} ${stringValue(profile.id)} — ${stringValue(profile.username)}@${stringValue(profile.host)}`)
+      lines.push(`  local: ${stringValue(profile.localRoot)}`)
+      lines.push(`  remote: ${stringValue(profile.remoteRoot)}`)
+    }
+  } else if (command === 'profile use') {
+    lines.push(`default: ${stringValue(record.defaultProfile, 'none')}`)
   } else if (command === 'ports open') {
     lines.push(`localPort: ${stringValue(record.localPort)}`)
     lines.push(`remotePort: ${stringValue(record.remotePort)}`)

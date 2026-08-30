@@ -17,13 +17,27 @@ function fixture() {
     cancelJob: vi.fn(async () => null),
     tailJobLog: vi.fn(async () => ({ jobId: 'job-1', text: 'secret' })),
     createProfile: vi.fn(async () => ({ profile: {} as never, fingerprints: [], knownHostsFile: '' })),
+    listProfiles: vi.fn(() => ({ profiles: [] })),
+    useProfile: vi.fn((profileId) => ({ defaultProfile: profileId ?? null })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }
 }
 
-function context(service: DevboxServiceLike, flags: Record<string, string | boolean>, rawArgs: string[] = []): HandlerContext {
-  return { service, flags: new Map(Object.entries(flags)), cwd: '/workspace', json: true, rawArgs }
+function context(
+  service: DevboxServiceLike,
+  flags: Record<string, string | boolean>,
+  rawArgs: string[] = [],
+  selectedProfile?: HandlerContext['profile']
+): HandlerContext {
+  return {
+    service,
+    flags: new Map(Object.entries(flags)),
+    cwd: '/workspace',
+    json: true,
+    rawArgs,
+    profile: selectedProfile
+  }
 }
 
 afterEach(() => {
@@ -59,6 +73,39 @@ describe('standalone Devbox handlers', () => {
     const { service } = fixture()
     await expect(DEVBOX_HANDLERS.run(context(service, { profile: 'p1', id: 'j1', cwd: '/workspace', consistent: true }))).rejects.toMatchObject({ code: 'invalid_argument' })
     expect(service.runConsistent).not.toHaveBeenCalled()
+  })
+
+  it('defaults run to consistent mode, an auto ID, and the profile remote root', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS.run(
+      context(
+        service,
+        { profile: 'p1' },
+        ['/bin/sh', '-c', 'echo bare-run-ok'],
+        { roots: { remoteRoot: '/remote/project' } } as never
+      )
+    )
+    const run = vi.mocked(service.runConsistent).mock.calls[0]
+    expect(run?.[0]).toBe('p1')
+    expect(run?.[1]).toMatchObject({
+      id: expect.stringMatching(/^job-\d{8}-\d{6}-[0-9a-f]{4}$/),
+      cwd: '/remote/project',
+      detached: true
+    })
+    expect(run?.[1].command).toEqual(['/bin/sh', '-c', 'echo bare-run-ok'])
+  })
+
+  it('maps profile list and use to the preference service', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile use']({
+      ...context(service, {}),
+      positionalArgs: ['p1']
+    })
+    await DEVBOX_HANDLERS['profile list'](context(service, {}))
+    expect(service.useProfile).toHaveBeenCalledWith('p1')
+    expect(service.listProfiles).toHaveBeenCalledOnce()
   })
 
   it('does not invoke a service operation for blocked commands', async () => {
