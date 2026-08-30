@@ -145,6 +145,24 @@ directional and degraded; it is **not** a safe two-way mirror. Check `sync.capab
 `sync.state`, `sync.watchMode`, `sync.conflictCount`, and observation freshness in JSON
 status before treating a profile as healthy.
 
+### Git roaming (Phase 1)
+
+For an already-real pair of clone sets, use `--git-roaming --dry-run --json` before
+saving the profile, then pair only after the named repository preflight is clean. Git
+metadata stays private: the passive clone has `.git.devbox-parked`, while working files
+continue through the existing sync channel. Reads via `devbox git` work on either side;
+mutations require the cooperative whole-profile handoff:
+
+```sh
+devbox handoff --profile "$PROFILE" --to remote --json
+devbox status --profile "$PROFILE" --json
+devbox handoff --profile "$PROFILE" --to local --json
+```
+
+Handoff requires a clean named branch with a published HEAD at `origin`; an interrupted
+handoff is resumable. Do not rename metadata by hand. See `docs/devbox.md` and
+`docs/devbox-recovery.md` for fencing, crash recovery, and the Phase 2 exclusions.
+
 ## Run jobs and read logs
 
 Runs are consistent by default: Devbox verifies and materializes a remote generation

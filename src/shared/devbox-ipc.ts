@@ -7,6 +7,7 @@ export const DEVBOX_IPC_CHANNELS = [
   'devbox:getStatus',
   'devbox:start',
   'devbox:disable',
+  'devbox:handoff',
   'devbox:launchTerminal',
   'devbox:launchAgent',
   'devbox:launchPhi',
@@ -34,6 +35,9 @@ export type DevboxIpcResult<T> =
   | { schemaVersion: typeof DEVBOX_IPC_SCHEMA_VERSION; ok: false; error: DevboxError }
 
 export type DevboxProfileArgs = { profileId: string }
+export type DevboxHandoffArgs = DevboxProfileArgs & {
+  targetOwner: 'local' | 'remote'
+}
 export type DevboxTerminalArgs = DevboxProfileArgs & {
   localPath: string
   command?: readonly string[]

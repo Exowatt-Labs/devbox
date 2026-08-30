@@ -3,19 +3,13 @@ import { join, resolve } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import type { DevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
-import { DevboxBridgeCapabilityBroker } from '../core/devbox-bridge-capability-broker'
-import { DevboxOrchestrator } from '../core/devbox-orchestrator'
 import type { DevboxPreflightResult } from '../core/devbox-preflight'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
-import { createStandaloneDevboxAdapters } from '../core/devbox-standalone-adapters'
-import { DevboxSyncSupervisor } from '../sync/devbox-sync-supervisor'
 import { MutagenCli } from '../sync/mutagen-cli'
-import { devboxSyncRequests } from '../core/devbox-orchestrator-actions'
 import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from './profile-create'
-import { makeSyncFactories } from './sync-factories'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
-import { cleanupRemoteAgents } from './remote-cleanup'
+import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunInventory, type DevboxProfileRuntime } from './service-runtime'
 import { normalizeLaunchResult } from './path-command'
 import { resolveMutagenBinary } from '../sync/mutagen-resolver'
 import {
@@ -27,8 +21,8 @@ import {
   type DevboxProfileListResult,
   type DevboxProfileUseResult
 } from './profile-preferences'
-import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
+import type { DevboxAuthorityOwner } from '../shared/devbox-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
 import {
   attachDevboxShell,
@@ -51,7 +45,7 @@ export function resolveDevboxStateRoot(env: NodeJS.ProcessEnv = process.env, con
 }
 
 export type DevboxBlockedOperation = {
-  command: 'doctor' | 'repair' | 'handoff' | 'conflicts' | 'support'
+  command: 'doctor' | 'repair' | 'conflicts' | 'support'
   channel: string
   args: Record<string, string | boolean>
   response: string
@@ -60,7 +54,6 @@ export type DevboxBlockedOperation = {
 export const DEVBOX_BLOCKED_OPERATIONS: readonly DevboxBlockedOperation[] = [
   { command: 'doctor', channel: 'devbox:doctor', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ checks: readonly { name: string; state: string; detail?: string }[]; repairable: boolean }>' },
   { command: 'repair', channel: 'devbox:repair', args: { profileId: 'string', force: 'boolean', confirmation: 'string' }, response: 'DevboxIpcResult<DevboxIpcStatus>' },
-  { command: 'handoff', channel: 'devbox:handoff', args: { profileId: 'string', targetProfileId: 'string' }, response: 'DevboxIpcResult<{ handoffId: string; state: string }>' },
   { command: 'conflicts', channel: 'devbox:listConflicts', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ conflicts: readonly { path: string; side: "local" | "remote"; status: string }[] }>' },
   { command: 'support', channel: 'devbox:supportBundle', args: { profileId: 'string', includeLogs: 'boolean' }, response: 'DevboxIpcResult<{ bundleId: string; files: readonly string[] }>' }
 ]
@@ -87,6 +80,8 @@ export type DevboxServiceLike = {
     kind: 'terminal' | 'agent',
     command?: readonly string[]
   ): Promise<unknown>
+  handoff?(profileId: string, targetOwner: DevboxAuthorityOwner): Promise<unknown>
+  git?(profileId: string, path: string, argv: readonly string[]): Promise<unknown>
   shellAttach(profileId: string, target?: string): Promise<DevboxShellAttachResult>
   shellNew(profileId: string, name?: string): Promise<DevboxShellAttachResult>
   shellList(profileId: string): Promise<DevboxShellListResult>
@@ -113,18 +108,12 @@ export type DevboxServiceLike = {
   dispose?: () => Promise<void>
 }
 
-type ProfileRuntime = {
-  profileStore: DevboxProfileStore
-  ssh: DevboxSshRunner
-  orchestrator: DevboxOrchestrator
-  dispose: () => Promise<void>
-}
 
 export class DevboxService implements DevboxServiceLike {
   private readonly stateRoot: string
   private readonly profileRoot: string
   private readonly env: NodeJS.ProcessEnv
-  private readonly profiles = new Map<string, ProfileRuntime>()
+  private readonly profiles = new Map<string, DevboxProfileRuntime>()
 
   constructor(options: { env?: NodeJS.ProcessEnv; stateRoot?: string } = {}) {
     this.env = options.env ?? process.env
@@ -142,6 +131,21 @@ export class DevboxService implements DevboxServiceLike {
   }
 
   disable(profileId: string): Promise<unknown> { return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.disable()).finally(() => bestEffortRemoveDevboxCredentialEnv(profileId, () => this.sshTarget(profileId).ssh)) }
+
+  async handoff(profileId: string, targetOwner: DevboxAuthorityOwner): Promise<unknown> {
+    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.handoff(targetOwner))
+  }
+
+  async git(profileId: string, path: string, argv: readonly string[]): Promise<unknown> {
+    const target = this.sshTarget(profileId)
+    if (!target.profile.gitRoaming?.enabled) {
+      return this.launchTerminal(profileId, path, 'terminal', ['git', ...argv])
+    }
+    const runtime = await this.runtime(profileId)
+    const side = path === target.profile.roots.localRoot || path.startsWith(`${target.profile.roots.localRoot}/`) ? 'local' : path === target.profile.roots.remoteRoot || path.startsWith(`${target.profile.roots.remoteRoot}/`) ? 'remote' : undefined
+    if (!side) {throw createDevboxError('operation_conflict', { context: { field: 'git-path' } })}
+    return runtime.orchestrator.runGit(side, path, argv)
+  }
 
   async launchTerminal(
     profileId: string,
@@ -213,7 +217,7 @@ export class DevboxService implements DevboxServiceLike {
   }
 
   async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> {
-    return createProfile(input, { profileRoot: this.profileRoot, env: this.env })
+    return createProfile(input, { profileRoot: this.profileRoot, env: this.env, ...(input.dryRun && input.gitRoaming ? { roamingPreflight: (profile, keys) => runGitRoamingDryRunInventory(profile, keys) } : {}) })
   }
 
   listProfiles(): DevboxProfileListResult {
@@ -238,68 +242,15 @@ export class DevboxService implements DevboxServiceLike {
     await Promise.allSettled(runtimes.map((runtime) => runtime.dispose()))
   }
 
-  private async runtime(profileId: string): Promise<ProfileRuntime> {
+  private async runtime(profileId: string): Promise<DevboxProfileRuntime> {
     const existing = this.profiles.get(profileId)
-    if (existing) {
-      return existing
-    }
+    if (existing) { return existing }
     const profileStore = this.store()
     const target = this.sshTarget(profileId)
-    const { profile, endpoint, ssh } = target
-    const identity = profile.sshTarget.identity
     const mutagen = await this.createMutagen(profileId)
-    let factories: ReturnType<typeof makeSyncFactories> | undefined
-    const getFactories = (): ReturnType<typeof makeSyncFactories> => {
-      factories ??= makeSyncFactories(identity, mutagen, undefined, this.env)
-      return factories
-    }
-    let supervisor: DevboxSyncSupervisor | null = null
-    const adapters = createStandaloneDevboxAdapters({
-      profileId,
-      profileStore,
-      stateRoot: this.stateRoot,
-      endpoint,
-      sshRunner: ssh,
-      syncSupervisor: () => {
-        if (!supervisor) {throw createDevboxError('operation_conflict', { context: { field: 'sync-supervisor' } })}
-        return supervisor
-      },
-      env: this.env
-    })
-    const bridge = new DevboxBridgeCapabilityBroker()
-    const orchestrator = new DevboxOrchestrator({
-      profileId,
-      profileStore,
-      journalRoot: this.profileRoot,
-      env: this.env,
-      projectHost: adapters.projectHost,
-      terminal: adapters.terminal,
-      phi: adapters.phi,
-      jobs: adapters.jobs,
-      generation: adapters.generation,
-      ports: adapters.ports,
-      bridge,
-      supervisorFactory: ({ profile, journal, onStatus }) => {
-        supervisor = new DevboxSyncSupervisor({
-          profileId: profile.id,
-          requests: devboxSyncRequests(profile),
-          journal,
-          mutagenBackendFactory: getFactories().mutagenBackendFactory,
-          rsyncBackendFactory: getFactories().rsyncBackendFactory,
-          onStatus,
-          onDisableCleanup: () => cleanupRemoteAgents(ssh, profile)
-        })
-        return supervisor
-      }
-    })
-    const result = {
-      profileStore,
-      ssh,
-      orchestrator,
-      dispose: async () => orchestrator.dispose()
-    }
-    this.profiles.set(profileId, result)
-    return result
+    const runtime = await createProfileRuntime({ profileId, stateRoot: this.stateRoot, profileRoot: this.profileRoot, env: this.env, profileStore, target, mutagen, createGitRoaming: (profile, ssh) => createGitRoamingController(profile, ssh, this.stateRoot) })
+    this.profiles.set(profileId, runtime)
+    return runtime
   }
 
   private sshTarget(profileId: string): DevboxProfileSshTarget {

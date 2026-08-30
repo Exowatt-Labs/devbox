@@ -23,6 +23,15 @@ describe('profile create', () => {
     })
   })
 
+  it('dry-runs roaming inventory without writing profile or known_hosts state', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-dry-run-'))
+    const result = await createProfile({ profileId: 'roam', host: 'example.test', port: 22, username: 'dev', localRoot: '/workspace', remoteRoot: '/remote/workspace', yes: true, force: false, gitRoaming: true, dryRun: true }, { profileRoot: root, env, keyscan: async () => [key], roamingPreflight: async (profile, keys) => ({ status: 'ready', profileId: profile.id, keyCount: keys.length }) })
+    expect(result.dryRun).toBe(true)
+    expect(result.inventory).toEqual({ status: 'ready', profileId: 'roam', keyCount: 1 })
+    await expect(readFile(join(root, 'roam.json'), 'utf8')).rejects.toThrow()
+    await expect(stat(join(root, 'roam', 'known_hosts'))).rejects.toThrow()
+  })
+
   it('persists an accepted profile and pinned known_hosts with restrictive modes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'devbox-cli-'))
     const result = await createProfile({

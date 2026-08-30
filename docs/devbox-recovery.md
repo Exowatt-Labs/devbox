@@ -4,10 +4,9 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The current v0.1.6 CLI exposes profile creation, preflight, lifecycle, execution, job,
-and port operations. It does not expose the plan's doctor, repair, handoff, conflict,
-auth, or support operations. Those gaps are called out explicitly below. A blocked
-command is not a recovery procedure.
+The v0.2.0 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
+and Phase 1 whole-profile Git handoff operations. Doctor, repair, conflict, auth, and
+support remain blocked contracts. A blocked command is not a recovery procedure.
 
 Devbox local recovery state is under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`
 with `profiles/`, `generations/`, and `mutagen/` subdirectories. The remote state root
@@ -25,7 +24,7 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
 If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
-is no `devbox open` command in v0.1.6. Identify the profile ID from local Devbox state.
+is no `devbox open` command in v0.2.0. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
 
@@ -252,42 +251,34 @@ host only through an approved implementation of that missing surface.
 
 ### 6. Stale authority epoch or interrupted handoff
 
-The authority manager uses a monotonic epoch and two witnesses. Managed operations
-carrying an old epoch are rejected. A handoff must quiesce managed writers, checkpoint,
-reconcile, verify, commit the new epoch, and resume. An arbitrary same-user shell is
-not fenced by the epoch; its changes are detected as external drift and should block
-completion.
+Phase 1 uses a monotonic whole-profile epoch and a checksummed peer marker. A handoff
+must flush, verify freshness/conflicts, pause, refresh the passive origin, adopt the
+published branch, park/unpark metadata atomically, verify topology, commit the epoch,
+and resume. An arbitrary same-user shell is not fenced by the epoch; drift is detected
+and blocks completion.
 
-**Diagnose and stabilize:**
+**Diagnose:**
 
 ```bash
 devbox status --profile <profile-id> --json
-devbox disable --profile <profile-id> --json
+devbox handoff --profile <profile-id> --to remote --json
 ```
 
-The current lifecycle status does not expose the witness records or epoch. If the
-runtime reports a stale-epoch, split-witness, external-drift, or interrupted-transition
-failure, retain the old authority side and do not start a second writer.
+Status exposes `gitRoaming.owner`, `epoch`, `epochSequence`, `transition`,
+`witnesses`, topology, repository/dirty/unpublished counts, and passive refresh. A
+`candidate`, `quiesced`, or `reconciling` transition is a durable candidate, not proof
+that the target owns Git. A `committed` transition means the target topology and epoch
+are authoritative even if the process died before resume.
 
-The planned handoff command is registered but unavailable:
+**Recover:** do not delete, copy, reset, or manually rename either `.git` store. Run
+`status` once to replay topology recovery, then repeat the same `handoff --to` command.
+Before the epoch commit recovery restores the old owner; after the commit it completes
+the candidate owner. The operation is safe to retry and never terminates the sync daemon
+as a takeover mechanism. A missing or checksum-tampered witness fails closed; preserve
+the JSON error and escalate rather than editing marker files.
 
-```bash
-devbox handoff --profile <profile-id> --json
-```
-
-It fails with a blocked-operation response because no `devbox:handoff` IPC channel is
-registered. Do not simulate handoff with `devbox pair --force`, a second Devbox process,
-or edits to witness/journal files. Even the typed takeover form is intentionally
-rejected:
-
-```bash
-devbox pair --profile <profile-id> \
-  --force --confirm "TAKE OVER <profile-id>"
-```
-
-This is a fail-closed diagnostic of an unavailable feature, not a takeover command.
-The current implementation has no operator recovery for stale epochs or interrupted
-handoffs; keep the profile stopped and escalate with the old checkpoints and status.
+Phase 2 intentionally remains out of this runbook: per-repository authority, peer
+object/bundle fetch, dirty handoff, and conflict-resolution tooling are not implemented.
 
 ### 7. Failed or interrupted detached job
 

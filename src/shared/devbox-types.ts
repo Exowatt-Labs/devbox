@@ -1,5 +1,18 @@
-export const DEVBOX_PROFILE_SCHEMA_VERSION = 1 as const
+export const DEVBOX_PROFILE_SCHEMA_VERSION = 2 as const
+export type DevboxProfileSchemaVersion = 1 | typeof DEVBOX_PROFILE_SCHEMA_VERSION
 
+export type DevboxGitRoamingConfig = {
+  enabled: boolean
+  topology: 'working-tree-only'
+  authorityScope: 'profile'
+  parkedGitName: '.git.devbox-parked'
+  refreshStrategy: 'origin'
+  requireCleanHandoff: true
+  requirePublishedHead: true
+  excludeWorktrees: true
+}
+
+export { DEVBOX_GIT_ROAMING_EXCLUSIONS } from './devbox-git-roaming-exclusions'
 export type DevboxAuthorityOwner = 'local' | 'remote'
 export type DevboxDefaultAuthority = DevboxAuthorityOwner
 export type DevboxSshIdentity = {
@@ -102,7 +115,7 @@ export type DevboxSloPolicy = {
   offlineEdits: 'allow' | 'warn' | 'block'
 }
 export type DevboxProfileV1 = {
-  schemaVersion: typeof DEVBOX_PROFILE_SCHEMA_VERSION
+  schemaVersion: DevboxProfileSchemaVersion
   id: string
   displayName: string
   sshTarget: DevboxSshTargetReference
@@ -112,6 +125,8 @@ export type DevboxProfileV1 = {
   pathMap: readonly DevboxPathMapEntry[]
   toolchain: DevboxToolchainLockReference
   sync: DevboxSyncConfig
+  /** Version 1 profiles omit this field and are migrated to a disabled contract. */
+  gitRoaming?: DevboxGitRoamingConfig
   credentials: readonly DevboxCredentialCapabilityDeclaration[]
   defaultAuthority: DevboxDefaultAuthority
   projectDefaults: DevboxProjectDefaults

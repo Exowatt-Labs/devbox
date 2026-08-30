@@ -12,6 +12,8 @@ import type {
   DevboxJobLaunchResult
 } from './devbox-job-supervisor'
 import type { DevboxBridgeCapabilityBroker } from './devbox-bridge-capability-broker'
+import type { DevboxGitRoamingController } from './authority/devbox-git-roaming'
+import type { DevboxGitRoamingStatus } from './authority/devbox-git-roaming-types'
 
 export type DevboxOrchestratorState =
   | 'stopped'
@@ -30,6 +32,7 @@ export type DevboxOrchestratorStatus = {
   journalRestored: boolean
   generationId: string | null
   observedAt: number
+  gitRoaming?: DevboxGitRoamingStatus
 }
 
 export type DevboxProjectHostAdapter = {
@@ -102,6 +105,7 @@ export type DevboxOrchestratorOptions = {
   terminal?: DevboxTerminalAdapter
   phi?: DevboxPhiAdapter
   bridge?: DevboxBridgeCapabilityBroker
+  gitRoaming?: DevboxGitRoamingController
   jobs?: DevboxJobSupervisor
   generation?: DevboxGenerationAdapter | DevboxWorkspaceGenerationManager
   ports?: DevboxPortAdapter

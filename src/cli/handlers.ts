@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { validateDevboxRunArgs, type DevboxRunArgs } from '../shared/devbox-ipc'
+import { validateDevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { CliArgumentError } from './args'
 import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
@@ -8,6 +8,7 @@ import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './o
 import { formatDevboxStage, printDevboxResult } from './format'
 import { handleShell } from './shell-handler'
 import { resolveDevboxEnvFilePath } from './profile-preferences'
+import { runWithCancellation } from './run-cancellation'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -81,7 +82,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const attach = flags.get('attach') === true
     const value = existing
       ? { job: attach ? await waitForJob(service, profileId, job.id) : existing, attached: true }
-      : await runWithCancellation(service, profileId, validation.value.job, attach)
+      : await runWithCancellation(service, profileId, validation.value.job, attach, waitForJob, asRecord)
     let status: unknown = null
     try {
       status = await service.status(profileId)
@@ -104,7 +105,9 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     if (!localPath) {
       throw new CliArgumentError('devbox git requires --path; refusing an ambiguous or unmapped root.')
     }
-    const value = await service.launchTerminal(profile(flags), localPath, 'terminal', ['git', ...argv])
+    const value = service.git
+      ? await service.git(profile(flags), localPath, argv)
+      : await service.launchTerminal(profile(flags), localPath, 'terminal', ['git', ...argv])
     printResult('git', 'git', value, flags, json)
   },
   'jobs status': async ({ flags, service, json }) => {
@@ -179,13 +182,24 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
       remoteRoot: getRequiredStringFlag(flags, 'remote-root'),
       fingerprint: getOptionalStringFlag(flags, 'fingerprint'),
       yes: flags.get('yes') === true,
-      force: flags.get('force') === true
+      force: flags.get('force') === true,
+      gitRoaming: flags.get('git-roaming') === true,
+      dryRun: flags.get('dry-run') === true
     }
     if (!Number.isSafeInteger(input.port) || input.port < 1 || input.port > 65535) {
       throw new CliArgumentError('--port must be an integer between 1 and 65535.')
     }
     const value = await service.createProfile(input)
     printResult('profile create', 'profile.create', value, flags, json)
+  },
+  handoff: async ({ flags, service, json }) => {
+    const target = getRequiredStringFlag(flags, 'to')
+    if (target !== 'local' && target !== 'remote') {
+      throw new CliArgumentError('--to must be local or remote.')
+    }
+    if (!service.handoff) {throw new CliArgumentError('Git roaming handoff is unavailable in this service.')}
+    const value = await service.handoff(profile(flags), target)
+    printResult('handoff', 'handoff', value, flags, json)
   },
   preflight: async ({ flags, service, json }) => {
     const value = await service.preflight(profile(flags))
@@ -272,37 +286,4 @@ function assertNoTakeover(flags: Map<string, string | boolean>, profileId: strin
     throw new CliArgumentError(`A force takeover requires --confirm "TAKE OVER ${profileId}"; --yes never bypasses typed confirmation.`)
   }
   throw new CliArgumentError('Force takeover is unavailable in the frozen T-006 IPC; no takeover authority was invoked.')
-}
-
-async function runWithCancellation(
-  service: DevboxServiceLike,
-  profileId: string,
-  job: DevboxRunArgs['job'],
-  attach: boolean
-): Promise<unknown> {
-  let interrupted = false
-  let cancellation: Promise<unknown> | undefined
-  let resolveSignal: (() => void) | undefined
-  const onInterrupt = (): void => {
-    interrupted = true
-    resolveSignal?.()
-    cancellation ??= service.cancelJob(profileId, job.id).catch(() => undefined)
-  }
-  const signal = new Promise<void>((resolve) => {
-    resolveSignal = resolve
-    process.once('SIGINT', onInterrupt)
-  })
-  try {
-    const operation = service.runConsistent(profileId, job)
-    const value = await Promise.race([operation, signal.then(() => ({ interrupted: true }))])
-    if (cancellation) {await cancellation}
-    if (interrupted) {process.exitCode = 130}
-    if (attach && !interrupted) {
-      const completed = await waitForJob(service, profileId, job.id)
-      return { ...asRecord(value), job: completed }
-    }
-    return value
-  } finally {
-    process.removeListener('SIGINT', onInterrupt)
-  }
 }

@@ -89,10 +89,27 @@ rm -f /tmp/devbox-known-hosts
 
 `--fingerprint` must match one of the keys returned by `ssh-keyscan`. `--yes` accepts the
 scan without an interactive prompt; omitting `--fingerprint` with `--yes` selects the
-first scanned fingerprint. Profile creation does not transfer workspace data. The
-current CLI has no bilateral adoption or conflict-resolution command, so do not point a
-new profile at a non-empty local or remote root. For a new roaming workspace, create and
-verify both roots are empty before `profile create`.
+first scanned fingerprint. Profile creation does not transfer workspace data. For a Git-roaming profile, use the
+explicit read-only adoption gate before pairing:
+
+```bash
+devbox profile create --profile exowatt-roam \
+  --host <ssh-host> --port 22 --user <user> \
+  --local-root /Users/<user>/exowatt --remote-root /home/<user>/exowatt \
+  --fingerprint SHA256:<reviewed-host-key> --git-roaming --yes
+
+devbox profile create --profile exowatt-roam --host <ssh-host> --user <user> \
+  --local-root /Users/<user>/exowatt --remote-root /home/<user>/exowatt \
+  --fingerprint SHA256:<reviewed-host-key> --git-roaming --dry-run --json
+```
+
+`--git-roaming --dry-run` inventories both real clone sets without writing a profile,
+known-hosts file, marker, or workspace byte. A roaming profile is working-tree-only:
+`.git` and `.git.devbox-parked` remain private and excluded from Mutagen. Resolve every
+named preflight blocker (dirty/unpublished HEAD, detached work, linked worktree,
+uninitialized submodule, excluded tracked path, origin/object absence, or manifest
+mismatch) before pairing. Ordinary non-roaming profiles still require empty roots for
+adoption.
 
 `devbox preflight` is a read-only check of the exact endpoint and pinned host key,
 platform, prerequisites, capacity, and path safety. It must report `status: ready` and
@@ -225,11 +242,25 @@ Unix user can still write files or run Git. Devbox cannot prevent that write wit
 lock. It can detect the resulting out-of-band state change and block verification or
 handoff; it cannot claim that no external writer ran.
 
-The current CLI does not expose the authority manager's handoff, witness, or
-break-glass recovery channel. `devbox handoff` is registered but blocked, and force
-pairing is rejected. Until that surface is implemented, keep the known authority side,
-preserve checkpoints, and do not try to simulate a handoff by starting a second Devbox
-process or by editing the witness files.
+Phase 1 exposes whole-profile Git handoff for enabled roaming profiles:
+
+```bash
+devbox handoff --profile exowatt-roam --to remote --json
+devbox handoff --profile exowatt-roam --to local --json
+```
+
+The controller flushes and verifies the existing sync sessions, pauses them without
+terminating them, refreshes the passive clone from `origin`, adopts the published branch
+and index, atomically parks the old `.git` directories, unparks the target, verifies the
+manifest, commits the new epoch/witness marker, and resumes the same sessions. A clean
+named branch with a current HEAD published at `origin` is required; refusal is safer than
+selecting a winner. Fencing remains cooperative: a same-user process can explicitly
+address `.git.devbox-parked`, and later inventory detects the drift.
+
+An interrupted handoff is durable and resumable. Do not delete metadata or edit witness
+files; run `devbox status --profile <id> --json`, then repeat the handoff. Recovery rolls
+back before `commit-epoch` and preserves the candidate owner after `commit-epoch`. See
+`docs/devbox-recovery.md`. Force takeover remains unavailable.
 
 ## Credential and auth-health plane
 
@@ -379,9 +410,14 @@ and Ctrl-C requests cancellation. Repeat `--env KEY=VALUE` for multiple environm
 each value must be `KEY=VALUE`. Job output is sensitive workload data and is not
 included in JSON output; JSON reports whether log text is available.
 
-`devbox git` requires `--path` and sends `git` plus the argv after `--` through the
-stateful project setup. It refuses an ambiguous or unmapped root. It does not intercept
-an unrelated `/usr/bin/git` invocation in an external shell.
+`devbox git` requires `--path` and is authority-aware for roaming profiles. Reads work on
+either side; on a passive side the managed proxy points at `.git.devbox-parked`, disables
+optional Git locks, and filters the parked directory from status. Mutations,
+`--git-dir`/`-C`/`-c` overrides, shell escapes, and unknown or ambiguous commands fail
+before Git starts with a pointer to `devbox handoff --to <side>`. A plain raw Git command
+on a passive side intentionally fails as “not a git repository”. Non-roaming profiles
+retain the existing remote-terminal behavior. The command does not intercept an
+unrelated `/usr/bin/git` invocation in an external shell.
 
 ### Jobs and ports
 
@@ -411,14 +447,12 @@ runtime because its T-006 IPC channel is not implemented:
 ```bash
 devbox doctor [--profile <id>] [--json]
 devbox repair [--profile <id>] [--json]
-devbox handoff [--profile <id>] [--json]
 devbox conflicts [--profile <id>] [--json]
 devbox support [--profile <id>] [--json]
 ```
 
-They are not aliases for `status`, `sync`, or manual file operations. In particular,
-there is no current CLI path for doctor/repair, authority handoff, conflict listing or
-resolution, or support-bundle creation.
+`handoff` is implemented for enabled Phase 1 roaming profiles. It is not an alias for
+`status`, `sync`, or manual file operations.
 
 ## Status and error interpretation
 
@@ -426,7 +460,11 @@ Use `--json` when recording an incident. Lifecycle results include the profile I
 state, generation ID when available, whether the journal was restored, and an observed
 time. Sync status can additionally report `running`, `paused`, `degraded`, or
 `unavailable`, its backend capability, watch mode, conflict count, lag observation, and
-fallback reason.
+fallback reason. Enabled roaming profiles add `gitRoaming`: owner/epoch/transition,
+checksummed witness health, working-tree-only topology, repository count, dirty and
+unpublished counts, passive-refresh freshness, sync barrier, and explicit cooperative
+fencing. Human output says “private `.git` metadata; working-tree-only sync” so a green
+sync line is not mistaken for Git metadata replication.
 
 Common Devbox error codes are:
 

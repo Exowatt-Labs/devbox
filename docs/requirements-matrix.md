@@ -1,6 +1,6 @@
 # Devbox release requirement matrix
 
-This is the standalone Devbox release audit for requirements R-001–R-015. The
+This is the standalone Devbox release audit for requirements R-001–R-022. The
 requirement names and owning plan tasks remain aligned with the Devbox source matrix;
 evidence paths use this repository's extracted layout. Automated evidence must exist in
 this repository before a release is promoted. Manual pilot evidence is additive and does
@@ -23,6 +23,13 @@ not turn a blocked external transport requirement into a local pass.
 | R-013 zero-environment compatibility | T-006, T-008, T-009 | Regression tests + manual pilot | `src/cli/index.test.ts`, `src/sync/mutagen-resolver.test.ts`; pilot: standalone install, clean-environment profile/status/run and bare `shell ls` smoke, and disable/downgrade with no workspace mutation. |
 | R-014 shipment | T-010 | Manual pilot / release evidence | `docs/RELEASE.md`; pilot: merged SHA, candidate checksum, private release assets, installation evidence, and rollback tag. |
 | R-015 credential passthrough | T-011 | Fixtures + manual pilot | `src/core/devbox-credential-env.test.ts`, `src/core/devbox-job-transport.test.ts`, `src/cli/shell.test.ts`, `src/cli/format.test.ts`, `src/core/devbox-profile-store.test.ts`; pilot: fake-token tmpfs shell/run flow, tmpfs mode/filesystem proof, argv/log redaction audit, and real phi env rotation proof. |
+| R-016 roaming profile contract | T-012 | Fixtures + manual pilot | `src/core/devbox-profile-store.test.ts`, `src/cli/profile-create.test.ts`; pilot: `--git-roaming --dry-run --json`, v1 migration, absolute roots, and secret/argv audit. |
+| R-017 private Git metadata fencing | T-012, T-013 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming.test.ts`, `src/core/authority/devbox-git-roaming-inventory.ts`; pilot: `.git` remains private, passive raw Git fails, parked proxy reads succeed. |
+| R-018 authority handoff epochs | T-013, T-014 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming.test.ts`, `src/core/authority/devbox-authority-epoch.test.ts`; pilot: flush→verify→pause→park/unpark→commit→resume barrier trace and round trip. |
+| R-019 checksummed witness refresh | T-014 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming-remote.ts`; pilot: marker round trip, checksum tamper refusal, origin refresh freshness. |
+| R-020 roaming preflight | T-012, T-015 | Fixtures + manual pilot | `src/core/devbox-git-roaming-preflight.ts`; pilot: named dirty, detached, worktree, submodule, unpublished, and manifest blockers. |
+| R-021 crash recovery | T-014, T-016 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming.test.ts`, `docs/devbox-recovery.md`; pilot: SIGINT at each park stage and candidate/committed replay with no deleted metadata. |
+| R-022 release/live smoke | T-016 | Manual pilot / release evidence | `docs/design/git-roaming.md`, `docs/RELEASE.md`; pilot: throwaway two-machine fixture, teardown, v0.2.0 assets and both-machine reinstall verification. |
 
 ## Release interpretation
 

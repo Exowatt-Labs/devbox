@@ -10,6 +10,8 @@ import {
   type DevboxPreflightResult
 } from '../core/devbox-preflight'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
+import { createLocalGitRoamingHost, createSshGitRoamingHost } from '../core/authority/devbox-git-roaming-host'
+import { runGitRoamingPreflight } from '../core/devbox-git-roaming-preflight'
 
 export async function runPreflight(
   profileId: string,
@@ -48,11 +50,36 @@ export async function runPreflight(
       }
     }
   }
-  return new DevboxPreflight(loaded.profile, {
+  const base = await new DevboxPreflight(loaded.profile, {
     remoteExec,
     localExec,
     clock: Date.now
   }).run()
+  if (!loaded.profile.gitRoaming?.enabled || base.status === 'cancelled') {return base}
+  const roaming = await runGitRoamingPreflight(
+    loaded.profile,
+    createLocalGitRoamingHost(loaded.profile.roots.localRoot),
+    createSshGitRoamingHost(loaded.profile.roots.remoteRoot, ssh)
+  )
+  const check = {
+    id: 'git-roaming' as const,
+    status: roaming.status === 'ready' ? 'pass' as const : 'fail' as const,
+    remediation: roaming.status === 'ready' ? 'The two clone sets are ready for whole-profile Git roaming.' : roaming.blockers[0]?.message ?? 'Resolve Git roaming blockers before pairing.',
+    blocking: true,
+    details: {
+      repositories: roaming.local.repositories.length,
+      localManifest: roaming.local.manifestDigest,
+      remoteManifest: roaming.remote.manifestDigest,
+      blockers: roaming.blockers.map((item) => item.repository ? `${item.repository}: ${item.code}` : item.code)
+    }
+  }
+  return {
+    ...base,
+    status: roaming.status === 'ready' && base.status === 'ready' ? 'ready' as const : 'blocked' as const,
+    checks: [...base.checks, check],
+    blockers: roaming.status === 'ready' ? base.blockers : [...base.blockers, check],
+    ...(roaming.status === 'ready' ? {} : { blockedReason: 'git-roaming-blocked' as const })
+  }
 }
 
 export async function localExec(request: DevboxExecRequest): Promise<DevboxExecResult> {

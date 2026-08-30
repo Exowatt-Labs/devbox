@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createDevboxError } from '../shared/devbox-errors'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
-import type { DevboxProfileV1 } from '../shared/devbox-types'
+import { DEVBOX_GIT_ROAMING_EXCLUSIONS, type DevboxProfileV1 } from '../shared/devbox-types'
 import { DevboxPathMapper } from './devbox-path-mapper'
 import type {
   DevboxJobSpec,
@@ -28,7 +28,11 @@ export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRe
       localRoot: profile.roots.localRoot,
       remoteRoot: profile.roots.remoteRoot,
       mode: item.mode === 'two-way-safe' ? 'two-way-safe' : 'directional',
-      excludes: [...profile.sync.excludes, ...item.excludes]
+      excludes: [...new Set([
+        ...profile.sync.excludes,
+        ...item.excludes,
+        ...(profile.gitRoaming?.enabled ? DEVBOX_GIT_ROAMING_EXCLUSIONS : [])
+      ])]
     }))
 }
 

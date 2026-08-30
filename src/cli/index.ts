@@ -36,7 +36,7 @@ export async function main(
   options: MainOptions = {}
 ): Promise<void> {
   if (argv[0] === '--version' || argv[0] === '-v' || argv[0] === 'version') {
-    process.stdout.write(`devbox ${DEVBOX_VERSION}\n`)
+    process.stdout.write(`devbox ${DEVBOX_VERSION} (previously devbox 0.1.8)\n`)
     return
   }
   const parsed = parseArgs(argv)

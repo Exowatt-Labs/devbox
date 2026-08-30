@@ -63,12 +63,14 @@ export class DevboxOrchestrator {
       if (!this.supervisor) {
         throw createDevboxError('operation_conflict', { context: { field: 'sync-supervisor' } })
       }
+      await this.options.gitRoaming?.initialize()
       this.writeJournal('preparing', 'pair')
       const sync = await this.supervisor.start()
       this.statusValue = {
         ...this.statusValue,
         state: sync.state === 'degraded' ? 'degraded' : 'ready',
         sync,
+        ...(this.options.gitRoaming ? { gitRoaming: await this.options.gitRoaming.status() } : {}),
         observedAt: this.now()
       }
       this.writeJournal('ready', 'pair')
@@ -92,6 +94,7 @@ export class DevboxOrchestrator {
         ...this.statusValue,
         state: sync.state === 'degraded' ? 'degraded' : sync.state === 'running' || sync.sessions.length > 0 ? 'ready' : 'stopped',
         sync,
+        ...(this.options.gitRoaming ? { gitRoaming: await this.options.gitRoaming.status() } : {}),
         observedAt: this.now()
       }
       return this.statusValue
@@ -136,6 +139,28 @@ export class DevboxOrchestrator {
       }
       this.emit()
       return this.statusValue
+    })
+  }
+
+  handoff(targetOwner: 'local' | 'remote') {
+    return this.enqueue(async () => {
+      if (!this.options.gitRoaming) {throw createDevboxError('operation_conflict', { context: { field: 'git-roaming-disabled' } })}
+      const result = await this.options.gitRoaming.handoff(targetOwner, this.supervisor ? {
+        flush: () => this.supervisor!.flush(),
+        pause: () => this.supervisor!.pause(),
+        verify: async () => { const status = await this.supervisor!.verify(); return { conflictCount: status.conflictCount, fresh: status.sessions.every((session) => session.observation.freshness === 'fresh') } },
+        resume: () => this.supervisor!.resume(),
+        status: async () => { const status = await this.supervisor!.status(); return { state: status.state === 'paused' ? 'paused' : status.state === 'running' ? 'running' : 'stopped', conflictCount: status.conflictCount, fresh: status.sessions.every((session) => session.observation.freshness === 'fresh') } }
+      } : undefined)
+      this.statusValue = { ...this.statusValue, gitRoaming: await this.options.gitRoaming.status(), observedAt: this.now() }
+      return result
+    })
+  }
+
+  runGit(side: 'local' | 'remote', repositoryPath: string, argv: readonly string[]) {
+    return this.enqueue(async () => {
+      if (!this.options.gitRoaming) {throw createDevboxError('operation_conflict', { context: { field: 'git-roaming-disabled' } })}
+      return this.options.gitRoaming.runGit(side, repositoryPath, argv)
     })
   }
 
@@ -279,14 +304,7 @@ export class DevboxOrchestrator {
       return
     }
     const now = this.now()
-    const operationId = appendDevboxOperation(
-      this.journal,
-      this.profile,
-      this.statusValue,
-      phase,
-      kind,
-      now
-    )
+    const operationId = appendDevboxOperation(this.journal, this.profile, this.statusValue, phase, kind, now)
     this.statusValue = { ...this.statusValue, operationId, observedAt: now }
   }
 

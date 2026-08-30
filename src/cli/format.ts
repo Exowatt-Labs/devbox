@@ -15,6 +15,7 @@ export type DevboxJsonEnvelope = {
 }
 
 const SECRET_KEY = /auth|credential|password|private|secret|token|capability|cookie/i
+const PUBLIC_STATUS_KEYS = new Set(['authorityScope', 'defaultAuthority', 'topology', 'owner', 'epochSequence', 'transition', 'witnesses', 'manifest', 'localGit', 'remoteGit', 'repositories', 'dirtyRepositories', 'unpublishedRepositories', 'passiveRefresh', 'syncBarrier', 'fence', 'enabled', 'parkedGitName', 'refreshStrategy', 'requireCleanHandoff', 'requirePublishedHead', 'excludeWorktrees'])
 const ERROR_ENV_VALUE = /\b([A-Z_][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*\S+/gu
 
 export function printDevboxResult(
@@ -96,6 +97,19 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
     lines.push(`profile: ${stringValue(record.profileId)}`)
     lines.push(`state: ${stringValue(record.state)}`)
     lines.push(`generationId: ${stringValue(record.generationId, 'none')}`)
+    const roaming = asRecord(record.gitRoaming)
+    if (Object.keys(roaming).length > 0) {
+      lines.push(`git roaming: ${stringValue(roaming.owner)} authority, ${stringValue(roaming.transition)} (${stringValue(roaming.repositories)} repositories)`)
+      lines.push(`  topology: working-tree-only; local .git ${stringValue(roaming.localGit)}, remote .git ${stringValue(roaming.remoteGit)}`)
+      lines.push(`  dirty: ${stringValue(roaming.dirtyRepositories, '0')}; unpublished: ${stringValue(roaming.unpublishedRepositories, '0')}; witnesses: ${stringValue(roaming.witnesses)}`)
+      lines.push('  private .git metadata; working-tree-only sync; fencing: cooperative')
+    }
+  } else if (command === 'handoff') {
+    lines.push(`profile: ${stringValue(record.profileId)}`)
+    lines.push(`owner: ${stringValue(record.owner)}`)
+    lines.push(`target: ${stringValue(record.targetOwner)}`)
+    lines.push(`transition: ${stringValue(record.transition)}`)
+    lines.push(`elapsedMs: ${stringValue(record.elapsedMs)}`)
   } else if (command === 'run') {
     lines.push(`attached: ${String(record.attached === true)}`)
     lines.push(`jobId: ${stringValue(asRecord(record.job).id)}`)
@@ -190,7 +204,7 @@ function sanitizeResult(command: string, value: unknown): unknown {
 }
 
 function sanitize(value: unknown, key?: string): unknown {
-  if (key && SECRET_KEY.test(key)) {return '[REDACTED]'}
+  if (key && SECRET_KEY.test(key) && !PUBLIC_STATUS_KEYS.has(key)) {return '[REDACTED]'}
   if (Array.isArray(value)) {return value.map((item) => sanitize(item))}
   if (isRecord(value)) {return Object.fromEntries(Object.keys(value).sort().map((name) => [name, sanitize(value[name], name)]))}
   return value

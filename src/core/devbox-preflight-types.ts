@@ -80,6 +80,7 @@ export type DevboxPreflightCheckId =
   | 'ulimit'
   | 'path-safety'
   | 'capacity'
+  | 'git-roaming'
 
 export type DevboxPreflightBlockReason =
   | 'ssh-unreachable'
@@ -94,6 +95,7 @@ export type DevboxPreflightBlockReason =
   | 'byte-deficit'
   | 'inode-deficit'
   | 'path-conflict'
+  | 'git-roaming-blocked'
   | 'preflight-unknown'
 
 export type DevboxPreflightCheck = {

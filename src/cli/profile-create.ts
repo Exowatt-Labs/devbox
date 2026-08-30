@@ -3,7 +3,8 @@ import { chmod, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
-import type { DevboxProfileV1 } from '../shared/devbox-types'
+import { DEVBOX_GIT_ROAMING_EXCLUSIONS, DEVBOX_PROFILE_SCHEMA_VERSION, type DevboxProfileV1 } from '../shared/devbox-types'
+import { defaultDevboxGitRoamingConfig } from '../core/devbox-profile-store'
 import { fingerprintSshSha256 } from '../ssh/known-hosts'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 
@@ -17,12 +18,16 @@ export type ProfileCreateInput = {
   fingerprint?: string
   yes: boolean
   force: boolean
+  gitRoaming?: boolean
+  dryRun?: boolean
 }
 
 export type ProfileCreateResult = {
   profile: DevboxProfileV1
   fingerprints: readonly string[]
   knownHostsFile: string
+  dryRun?: boolean
+  inventory?: unknown
 }
 
 export type ScannedKey = { type: string; blob: Buffer; line: string }
@@ -33,6 +38,7 @@ export async function createProfile(
     profileRoot: string
     env: NodeJS.ProcessEnv
     keyscan?: (host: string, port: number) => Promise<readonly ScannedKey[]>
+    roamingPreflight?: (profile: DevboxProfileV1, keys: readonly ScannedKey[]) => Promise<unknown>
   }
 ): Promise<ProfileCreateResult> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(input.profileId)) {
@@ -64,9 +70,16 @@ export async function createProfile(
     throw cliDevboxError('ssh_identity_mismatch', 'host-key-scan-empty')
   }
   const selectedFingerprint = input.fingerprint ?? fingerprints[0]!
+  const profile = makeProfile(input, selectedFingerprint)
+  if (input.dryRun) {
+    // Dry-run is deliberately side-effect free: no profile directory, known-hosts
+    // file, marker, or workspace byte is created. Inventory is attached by the
+    // CLI/service preflight layer when the roots are available.
+    return { profile, fingerprints, knownHostsFile, dryRun: true, ...(input.gitRoaming && options.roamingPreflight ? { inventory: await options.roamingPreflight(profile, keys) } : {}) }
+  }
   mkdirSync(target, { recursive: true, mode: 0o700 })
   await writeKnownHosts(knownHostsFile, keys)
-  const saved = profileStore.saveProfile(makeProfile(input, selectedFingerprint))
+  const saved = profileStore.saveProfile(profile)
   if (saved.status !== 'saved') {
     throw 'error' in saved ? saved.error : createDevboxError('profile_malformed')
   }
@@ -94,7 +107,7 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
     ['unsupported', 'unsupported', 'rsync-fallback', 'excluded']
   ].map(([id, kind, backend, mode]) => ({ id, kind, backend, mode, excludes: [] })) as DevboxProfileV1['sync']['classes']
   return {
-    schemaVersion: 1,
+    schemaVersion: DEVBOX_PROFILE_SCHEMA_VERSION,
     id: input.profileId,
     displayName: input.profileId,
     sshTarget: {
@@ -109,7 +122,17 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
     roots: { localRoot: input.localRoot, remoteRoot: input.remoteRoot },
     pathMap: [{ id: 'workspace', localRelativePath: '.', remoteRelativePath: '.', syncClassId: 'portable-working' }],
     toolchain: { lockId: 'devbox-default', lockSha256: '0'.repeat(64) },
-    sync: { classes, defaultClassId: 'portable-working', excludes: [] },
+    sync: {
+      classes: classes.map((item) => item.id === 'portable-working' && input.gitRoaming
+        ? { ...item, excludes: [...DEVBOX_GIT_ROAMING_EXCLUSIONS] }
+        : item),
+      defaultClassId: 'portable-working',
+      excludes: input.gitRoaming ? [...DEVBOX_GIT_ROAMING_EXCLUSIONS] : []
+    },
+    gitRoaming: input.gitRoaming ? {
+      ...defaultDevboxGitRoamingConfig(),
+      enabled: true
+    } : defaultDevboxGitRoamingConfig(),
     credentials: [{
       kind: 'ssh-transport', referenceId: 'ssh-transport',
       targetId: `devbox-${input.profileId}`, delivery: 'devbox-managed'

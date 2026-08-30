@@ -129,7 +129,9 @@ export const COMMAND_SPECS: CommandSpec[] = [
       'remote-root',
       'fingerprint',
       'yes',
-      'force'
+      'force',
+      'git-roaming',
+      'dry-run'
     ]
   },
   {
@@ -140,7 +142,13 @@ export const COMMAND_SPECS: CommandSpec[] = [
   },
   ...blockedSpec('doctor', 'Diagnose a Devbox profile'),
   ...blockedSpec('repair', 'Repair a Devbox profile'),
-  ...blockedSpec('handoff', 'Handoff a Devbox authority'),
+  {
+    path: ['handoff'],
+    summary: 'Hand off whole-profile Git authority',
+    usage: 'devbox handoff [--profile <id>] --to local|remote [--json]',
+    allowedFlags: [...JSON, 'to'],
+    notes: ['Phase 1 uses cooperative whole-profile fencing; --force is unavailable.']
+  },
   ...blockedSpec('conflicts', 'List Devbox synchronization conflicts'),
   ...blockedSpec('support', 'Create a Devbox support bundle')
 ]

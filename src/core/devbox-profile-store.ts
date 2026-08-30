@@ -15,8 +15,10 @@ import {
   type DevboxError,
   type DevboxErrorCode
 } from '../shared/devbox-errors'
+import { DEVBOX_PROFILE_SCHEMA_VERSION } from '../shared/devbox-types'
 import type {
   DevboxCredentialCapabilityDeclaration,
+  DevboxGitRoamingConfig,
   DevboxProfileV1,
   DevboxSyncClassConfig
 } from '../shared/devbox-types'
@@ -38,15 +40,11 @@ const object = (value: unknown): value is RecordValue => typeof value === 'objec
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && !value.includes('\\u0000')
 const safeId = (value: unknown): value is string =>
   text(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.trim())
-const relative = (value: unknown): value is string =>
-  text(value) &&
-  !value
-    .trim()
-    .replaceAll('\\\\', '/')
-    .split('/')
-    .some((part) => part === '..' || part.length === 0) &&
-  !value.trim().startsWith('/') &&
-  !/^[A-Za-z]:[\\\\/]/.test(value.trim())
+const relative = (value: unknown): value is string => {
+  if (!text(value)) {return false}
+  const normalized = value.trim().replaceAll('\\', '/').replace(/\/+$/u, '')
+  return normalized.length > 0 && !normalized.split('/').some((part) => part === '..' || part.length === 0) && !normalized.startsWith('/') && !/^[A-Za-z]:[\\\\/]/.test(normalized)
+}
 const absolutePath = (value: unknown): value is string =>
   text(value) && isAbsolute(value.trim()) && !value.includes('\u0000')
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -55,6 +53,31 @@ const noSecrets = (value: unknown): boolean =>
 const fingerprint = (value: unknown): value is string =>
   typeof value === 'string' &&
   (/^SHA256:[A-Za-z0-9+/]+={0,2}$/.test(value) || /^([0-9a-f]{2}:){15}[0-9a-f]{2}$/i.test(value))
+export const defaultDevboxGitRoamingConfig = (): DevboxGitRoamingConfig => ({
+  enabled: false,
+  topology: 'working-tree-only',
+  authorityScope: 'profile',
+  parkedGitName: '.git.devbox-parked',
+  refreshStrategy: 'origin',
+  requireCleanHandoff: true,
+  requirePublishedHead: true,
+  excludeWorktrees: true
+})
+
+function validGitRoaming(value: unknown): value is DevboxGitRoamingConfig {
+  return (
+    object(value) &&
+    typeof value.enabled === 'boolean' &&
+    value.topology === 'working-tree-only' &&
+    value.authorityScope === 'profile' &&
+    value.parkedGitName === '.git.devbox-parked' &&
+    value.refreshStrategy === 'origin' &&
+    value.requireCleanHandoff === true &&
+    value.requirePublishedHead === true &&
+    value.excludeWorktrees === true
+  )
+}
+
 const syncPairs = new Set([
   'portable-working:mutagen:two-way-safe',
   'portable-working:mutagen:directional',
@@ -111,15 +134,17 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   if (!object(input)) {
     return { ok: false, reason: 'malformed', message: 'Devbox profile must be an object.' }
   }
-  if (input.schemaVersion !== 1) {
+  if (input.schemaVersion !== 1 && input.schemaVersion !== DEVBOX_PROFILE_SCHEMA_VERSION) {
     return {
       ok: false,
-      reason:
-        typeof input.schemaVersion === 'number' && input.schemaVersion > 1
-          ? 'newer-version'
-          : 'malformed',
+      reason: typeof input.schemaVersion === 'number' && input.schemaVersion > DEVBOX_PROFILE_SCHEMA_VERSION ? 'newer-version' : 'malformed',
       message: 'Devbox profile version is unsupported.'
     }
+  }
+  // A v2 profile is intentionally explicit. This also keeps an old test/fixture
+  // which merely changes the version number from looking like a valid migration.
+  if (input.schemaVersion === DEVBOX_PROFILE_SCHEMA_VERSION && !Object.hasOwn(input, 'gitRoaming')) {
+    return { ok: false, reason: 'newer-version', message: 'Devbox profile is missing its v2 contract.' }
   }
   if (!noSecrets(input)) {
     return {
@@ -170,8 +195,8 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     text(identity.username) &&
     fingerprint(identity.hostKeyFingerprint) &&
     object(roots) &&
-    text(roots.localRoot) &&
-    text(roots.remoteRoot) &&
+    absolutePath(roots.localRoot) &&
+    absolutePath(roots.remoteRoot) &&
     validMap &&
     Array.isArray(input.credentials) &&
     input.credentials.every(validCredential) &&
@@ -180,6 +205,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     typeof toolchain.lockSha256 === 'string' &&
     /^[0-9a-f]{64}$/i.test(toolchain.lockSha256) &&
     validSync &&
+    validGitRoaming(input.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : input.gitRoaming) &&
     (input.defaultAuthority === 'local' || input.defaultAuthority === 'remote') &&
     object(projects) &&
     typeof projects.remoteTerminals === 'boolean' &&
@@ -201,6 +227,8 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     ok: true,
     profile: {
       ...profile,
+      schemaVersion: DEVBOX_PROFILE_SCHEMA_VERSION,
+      gitRoaming: profile.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : profile.gitRoaming,
       id: profile.id.trim(),
       displayName: profile.displayName.trim(),
       ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),
@@ -216,49 +244,21 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     }
   }
 }
-const disabled = (
-  reason: DevboxProfileStoreDisabledReason,
-  code: DevboxErrorCode,
-  context?: { profileId?: string }
-): DevboxProfileStoreResult => ({
-  status: 'disabled',
-  reason,
-  error: createDevboxError(code, { context })
-})
-const mapValidationFailure = (
-  failure: { ok: false; reason: 'malformed' | 'newer-version' },
-  profileId?: string
-): DevboxProfileStoreResult =>
-  failure.reason === 'newer-version'
-    ? disabled('newer-profile-version', 'profile_version_unsupported', { profileId })
-    : disabled('malformed-profile', 'profile_malformed', { profileId })
+const disabled = (reason: DevboxProfileStoreDisabledReason, code: DevboxErrorCode, context?: { profileId?: string }): DevboxProfileStoreResult => ({ status: 'disabled', reason, error: createDevboxError(code, { context }) })
+const mapValidationFailure = (failure: { ok: false; reason: 'malformed' | 'newer-version' }, profileId?: string): DevboxProfileStoreResult => failure.reason === 'newer-version' ? disabled('newer-profile-version', 'profile_version_unsupported', { profileId }) : disabled('malformed-profile', 'profile_malformed', { profileId })
 export class DevboxProfileStore {
   private readonly rootDir: string
 
-  constructor(options: { rootDir: string; env?: NodeJS.ProcessEnv }) {
-    this.rootDir = options.rootDir
-  }
+  constructor(options: { rootDir: string; env?: NodeJS.ProcessEnv }) { this.rootDir = options.rootDir }
   listProfiles(): readonly DevboxProfileV1[] {
-    if (!existsSync(this.rootDir)) {return []}
-    try {
-      return readdirSync(this.rootDir).filter((name) => name.endsWith('.json'))
-        .sort((left, right) => left.localeCompare(right)).flatMap((name) => {
-          const loaded = this.loadProfile(name.slice(0, -'.json'.length))
-          return loaded.status === 'loaded' ? [loaded.profile] : []
-        })
-    } catch {
-      return []
-    }
+    if (!existsSync(this.rootDir)) { return [] }
+    try { return readdirSync(this.rootDir).filter((name) => name.endsWith('.json')).sort((left, right) => left.localeCompare(right)).flatMap((name) => { const loaded = this.loadProfile(name.slice(0, -'.json'.length)); return loaded.status === 'loaded' ? [loaded.profile] : [] }) } catch { return [] }
   }
   loadProfile(profileId: string): DevboxProfileStoreResult {
-    if (!safeId(profileId)) {
-      return disabled('invalid-profile-id', 'profile_id_invalid')
-    }
+    if (!safeId(profileId)) { return disabled('invalid-profile-id', 'profile_id_invalid') }
     const normalizedId = profileId.trim()
     const path = join(this.rootDir, `${normalizedId}.json`)
-    if (!existsSync(path)) {
-      return { status: 'missing' }
-    }
+    if (!existsSync(path)) { return { status: 'missing' } }
     let raw: string
     try {
       raw = readFileSync(path, 'utf8')
@@ -273,9 +273,7 @@ export class DevboxProfileStore {
     }
     const result = normalizeDevboxProfile(parsed)
     if (!result.ok) {return mapValidationFailure(result, normalizedId)}
-    if (result.profile.id !== normalizedId) {
-      return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId })
-    }
+    if (result.profile.id !== normalizedId) { return disabled('malformed-profile', 'profile_malformed', { profileId: normalizedId }) }
     return { status: 'loaded', profile: result.profile }
   }
 
