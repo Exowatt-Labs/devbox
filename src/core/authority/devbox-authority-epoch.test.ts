@@ -14,7 +14,7 @@ import { DevboxAuthorityWitness } from './devbox-authority-witness'
 import { DevboxOperationJournal } from '../devbox-operation-journal'
 import type { DevboxAuthorityEpoch, DevboxAuthorityEpochRecord } from '../../shared/devbox-types'
 
-const enabled = { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+const enabled = { DEVBOX_PROFILES: '1' }
 const profileId = 'authority-test'
 const initialEpoch: DevboxAuthorityEpochRecord = {
   epoch: 'epoch-0' as DevboxAuthorityEpoch,
@@ -25,7 +25,7 @@ const initialEpoch: DevboxAuthorityEpochRecord = {
 }
 
 function fixture(options: Partial<DevboxAuthorityEpochManagerOptions> = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'forca-authority-'))
+  const root = mkdtempSync(join(tmpdir(), 'devbox-authority-'))
   const journal = new DevboxOperationJournal({
     journalPath: join(root, 'operations.jsonl'),
     env: enabled

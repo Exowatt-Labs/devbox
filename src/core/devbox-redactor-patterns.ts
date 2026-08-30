@@ -17,8 +17,8 @@ export const VALUE_SHAPE_PATTERN =
 
 export const JWT_PATTERN = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g
 export const URL_USERINFO_PATTERN = /(https?:\/\/)[^/@\s]+@/gi
-export const FORCA_REDACTION_TAG_PATTERN = /\[redacted(?::[^\]]+)?\]/gi
-export const LIKELY_FORCA_HELPER_INPUT =
+export const DEVBOX_REDACTION_TAG_PATTERN = /\[redacted(?::[^\]]+)?\]/gi
+export const LIKELY_DEVBOX_HELPER_INPUT =
   /(?:api[-_. ]?key|access[-_. ]?key|token|secret|password|credential|authorization|bearer|private[-_. ]?key)\s*[:=]|sk-ant-|sk-(?:proj-)?|gh[pousr]_|AKIA[0-9A-Z]{16}|xox[baprsoe]-|eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN [A-Z0-9 ]+-----|https?:\/\/[^/@\s]+@|\b[A-Z_][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|AUTH|CREDENTIAL)[A-Z0-9_]*\s*=/i
 
 export const ARGV_SECRET_FLAG_PATTERN =

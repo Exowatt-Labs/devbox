@@ -57,7 +57,7 @@ export class DevboxGitShadow {
     const checkpoint: DevboxGitShadowCheckpoint = {
       checkpointId,
       shadowPath: input.shadowPath,
-      refPrefix: `refs/forca/checkpoints/${checkpointId}/`,
+      refPrefix: `refs/devbox/checkpoints/${checkpointId}/`,
       reflogPath: input.reflogPath,
       refs: input.refs,
       detachedRefs,

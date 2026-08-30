@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { DevboxProfileStore, normalizeDevboxProfile } from './devbox-profile-store'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 
-const enabledEnv = { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+const enabledEnv = { DEVBOX_PROFILES: '1' }
 const profile: DevboxProfileV1 = {
   schemaVersion: 1,
   id: 'profile-1',
@@ -57,7 +57,7 @@ const profile: DevboxProfileV1 = {
 }
 
 function temporaryRoot(): string {
-  return mkdtempSync(join(tmpdir(), 'forca-devbox-profile-'))
+  return mkdtempSync(join(tmpdir(), 'devbox-profile-'))
 }
 
 describe('DevboxProfileStore', () => {
@@ -73,7 +73,7 @@ describe('DevboxProfileStore', () => {
 
   it('leaves old unrelated stores untouched when no Devbox profile exists', () => {
     const rootDir = temporaryRoot()
-    const legacyPath = join(rootDir, 'orca-data.json')
+    const legacyPath = join(rootDir, 'devbox-data.json')
     const legacyContents = '{"schemaVersion":42,"unrelated":true}\n'
     writeFileSync(legacyPath, legacyContents)
     const store = new DevboxProfileStore({

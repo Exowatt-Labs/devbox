@@ -60,5 +60,5 @@ chmod +x "$HOME/.local/bin/devbox"
 ```
 
 `devbox --version` is intentionally available while
-`ORCA_FEATURE_DEVBOX_PROFILES` is unset. Profile, sync, job, and SSH commands remain
+`DEVBOX_PROFILES` is unset. Profile, sync, job, and SSH commands remain
 disabled until the feature gate is explicitly enabled.

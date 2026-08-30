@@ -7,7 +7,7 @@ const profile: DevboxProfileV1 = {
   id: 'main',
   displayName: 'Main',
   sshTarget: {
-    targetId: 'main-felipe-forca',
+    targetId: 'main-felipe-devbox',
     identity: {
       host: 'devbox.example',
       port: 22,

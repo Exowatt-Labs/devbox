@@ -5,10 +5,10 @@ const baseSession = {
   identifier: 'session-true-model',
   name: 'devbox {working} "quoted"',
   labels: {
-    'forca-devbox-profile': 'profile-one',
-    'forca-devbox-session': 'session-one',
-    'forca-devbox-root-class': 'working',
-    'forca-devbox-backend': 'mutagen',
+    'devbox-profile': 'profile-one',
+    'devbox-session': 'session-one',
+    'devbox-root-class': 'working',
+    'devbox-backend': 'mutagen',
     note: 'braces {inside} and an escaped \\"quote\\"'
   },
   paused: false,

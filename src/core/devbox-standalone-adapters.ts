@@ -78,8 +78,8 @@ export type DevboxStandaloneAdapterOptions = {
 
 /**
  * Compose the standalone adapter set consumed by DevboxOrchestrator. This is
- * intentionally free of Electron, forca Store, or runtime services: all
- * remote work goes through system OpenSSH and all local state is below stateRoot.
+ * intentionally free of Electron or host-runtime services: all remote work
+ * goes through system OpenSSH and all local state is below stateRoot.
  */
 export function createStandaloneDevboxAdapters(
   options: DevboxStandaloneAdapterOptions
@@ -259,7 +259,7 @@ function spawnInteractiveSsh(
   const env = { ...environment }
   if (capability !== undefined) {
     env[DEVBOX_BRIDGE_CAPABILITY_ENV] = JSON.stringify(capability)
-    delete env.ORCA_REMOTE_CLI_BIN_DIR
+    delete env.DEVBOX_REMOTE_CLI_BIN_DIR
   }
   return spawn(
     'ssh',

@@ -8,7 +8,7 @@ import { DevboxJobLogStore } from './devbox-job-logs'
 const roots: string[] = []
 
 function root(): string {
-  const value = mkdtempSync(join(tmpdir(), 'forca-devbox-job-logs-'))
+  const value = mkdtempSync(join(tmpdir(), 'devbox-job-logs-'))
   roots.push(value)
   return value
 }
@@ -48,7 +48,7 @@ describe('DevboxJobLogStore quotas', () => {
     const input = 'b'.repeat(200)
     const result = logs.append('job-2', input)
     const current = readFileSync(logs.pathFor('job-2'), 'utf8')
-    const markerStart = current.indexOf('[forca-devbox dropped ')
+    const markerStart = current.indexOf('[devbox dropped ')
     const prefix = current.slice(0, markerStart)
     const reported = Number(current.match(/dropped (\d+) bytes/)?.[1])
 
@@ -100,7 +100,7 @@ describe('default diagnostics workload exclusion', () => {
       platform: 'test',
       arch: 'test',
       osRelease: 'test',
-      orcaChannel: 'dev'
+      devboxChannel: 'dev'
     })
 
     expect(bundle.payload).toContain('keep-me')

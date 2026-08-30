@@ -23,10 +23,10 @@ const session: DevboxSyncSessionIdentity = {
   backend: 'mutagen',
   name: 'working',
   labels: {
-    'forca-devbox-profile': 'p1',
-    'forca-devbox-session': 's1',
-    'forca-devbox-root-class': 'working',
-    'forca-devbox-backend': 'mutagen'
+    'devbox-profile': 'p1',
+    'devbox-session': 's1',
+    'devbox-root-class': 'working',
+    'devbox-backend': 'mutagen'
   }
 }
 const status = (overrides: Partial<DevboxSyncStatus> = {}): DevboxSyncStatus => ({
@@ -71,7 +71,7 @@ class FakeBackend implements DevboxSyncBackend {
     return {
       ...session,
       backend: this.kind,
-      labels: { ...session.labels, 'forca-devbox-backend': this.kind }
+      labels: { ...session.labels, 'devbox-backend': this.kind }
     }
   }
   async pause(): Promise<void> {
@@ -206,8 +206,8 @@ describe('DevboxSyncSupervisor', () => {
       name: 'cache',
       labels: {
         ...session.labels,
-        'forca-devbox-session': 's2',
-        'forca-devbox-root-class': 'cache'
+        'devbox-session': 's2',
+        'devbox-root-class': 'cache'
       }
     }
     const foreign: DevboxSyncSessionIdentity = {
@@ -217,8 +217,8 @@ describe('DevboxSyncSupervisor', () => {
       name: 'foreign',
       labels: {
         ...session.labels,
-        'forca-devbox-profile': 'foreign-profile',
-        'forca-devbox-session': 'foreign-session'
+        'devbox-profile': 'foreign-profile',
+        'devbox-session': 'foreign-session'
       }
     }
     const backend = new FakeBackend('mutagen', [session, secondOwned, foreign])

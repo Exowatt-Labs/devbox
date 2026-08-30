@@ -42,7 +42,7 @@ const machineCapability: DevboxCredentialCapability = {
 }
 
 function makeHarness() {
-  const root = mkdtempSync(join(tmpdir(), 'forca-devbox-credentials-'))
+  const root = mkdtempSync(join(tmpdir(), 'devbox-credentials-'))
   const writes: DevboxCredentialAtomicWriteRequest[] = []
   const removals: string[] = []
   const audit: unknown[] = []
@@ -222,7 +222,7 @@ describe('DevboxCredentialBroker', () => {
       {
         capabilityId: 'capability-synthetic',
         now: 1000,
-        env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+        env: { DEVBOX_PROFILES: '1' }
       }
     )
     expect(issued.ok).toBe(true)

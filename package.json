@@ -1,8 +1,8 @@
 {
   "name": "devbox",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
-  "description": "Exowatt Devbox — resilient roaming dev workspaces: pair, sync, consistent jobs, and ports over SSH + Mutagen. Standalone CLI; interops with forca.",
+  "description": "Standalone Devbox: resilient roaming dev workspaces (pair/sync/jobs/ports over SSH + Mutagen). Own CLI + binaries.",
   "type": "module",
   "bin": {
     "devbox": "./dist/cli/index.mjs"

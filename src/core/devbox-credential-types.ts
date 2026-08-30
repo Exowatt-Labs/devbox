@@ -96,7 +96,7 @@ type DevboxCredentialCapabilityBase = {
 export type DevboxCredentialCapability =
   | (DevboxCredentialCapabilityBase & {
       readonly class: 'forwarded-only'
-      /** Reference to the Forca connection/agent-forwarding lease. */
+      /** Reference to the Devbox connection/agent-forwarding lease. */
       readonly connectionRef: DevboxCredentialHostReference
     })
   | (DevboxCredentialCapabilityBase & {

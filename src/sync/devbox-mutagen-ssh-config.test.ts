@@ -87,7 +87,7 @@ function expectIdentityMismatch(action: () => unknown): void {
 
 describe('DevboxMutagenSshConfig', () => {
   it('accepts a real RSA key and writes strict app-private config', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-ssh-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-ssh-'))
     try {
       const material = new DevboxMutagenSshConfig({
         stateDirectory: resolve(root, 'state'),
@@ -107,7 +107,7 @@ describe('DevboxMutagenSshConfig', () => {
       expect(statSync(material.knownHostsPath).mode & 0o777).toBe(0o600)
       expect(statSync(join(material.wrapperDirectory, 'ssh')).mode & 0o777).toBe(0o700)
       expect(material.remoteEndpoint('/remote/project')).toBe(
-        'felipe@forca-mutagen-profile-1:/remote/project'
+        'felipe@devbox-mutagen-profile-1:/remote/project'
       )
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -115,7 +115,7 @@ describe('DevboxMutagenSshConfig', () => {
   })
 
   it('rejects a well-formed key whose bytes do not match the claimed fingerprint', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-ssh-mismatch-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-ssh-mismatch-'))
     try {
       const attackerKey = rsaKeyMaterial()
       expect(attackerKey.fingerprint).not.toBe(approvedHostKey.fingerprint)
@@ -142,7 +142,7 @@ describe('DevboxMutagenSshConfig', () => {
       'wrong algorithm identifier'
     ]
   ])('rejects malformed publicKey (%s)', (publicKey) => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-ssh-malformed-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-ssh-malformed-'))
     try {
       expectIdentityMismatch(() =>
         new DevboxMutagenSshConfig({ stateDirectory: resolve(root, 'state') }).materialize(
@@ -155,7 +155,7 @@ describe('DevboxMutagenSshConfig', () => {
   })
 
   it('invalidates material on endpoint or fingerprint changes', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-ssh-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-ssh-'))
     try {
       const material = new DevboxMutagenSshConfig({
         stateDirectory: resolve(root, 'state')
@@ -200,7 +200,7 @@ describe('DevboxMutagenSshConfig', () => {
   })
 
   it('requires every ProxyJump endpoint to carry its matching approved key', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-proxy-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-proxy-'))
     try {
       const jumpKeyMaterial = rsaKeyMaterial()
       const jump: DevboxSshIdentity = {

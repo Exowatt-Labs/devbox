@@ -32,7 +32,7 @@ function input(transitionId: string): DevboxAuthorityWitnessObservation {
 
 describe('DevboxAuthorityWitness', () => {
   it('writes a checksummed host-local record and reloads it', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-witness-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-witness-'))
     const path = join(root, 'host-local.json')
     const witness = new DevboxAuthorityWitness({
       profileId,
@@ -56,7 +56,7 @@ describe('DevboxAuthorityWitness', () => {
   })
 
   it('detects checksum corruption instead of trusting the record', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-witness-corrupt-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-witness-corrupt-'))
     const path = join(root, 'peer.json')
     const witness = new DevboxAuthorityWitness({
       profileId,

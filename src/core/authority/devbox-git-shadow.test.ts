@@ -32,7 +32,7 @@ class GitFake {
         stdout:
           `${prefix}heads/main ${oid}\n` +
           `${prefix}notes/review ${oid}\n` +
-          `${prefix}forca/recovery/profile-repo-operation/${detached.slice(0, 16)} ${detached}\n`
+          `${prefix}devbox/recovery/profile-repo-operation/${detached.slice(0, 16)} ${detached}\n`
       }
     }
     return { exitCode: 0 }

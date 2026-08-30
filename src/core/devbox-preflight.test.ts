@@ -182,7 +182,7 @@ describe('DevboxPreflight', () => {
     ])
     expect(assessment.preview.downloads).toHaveLength(1)
     expect(assessment.preview.writes.map(({ path }) => path)).toContain(
-      '/home/felipe/.local/state/forca-devbox/main'
+      '/home/felipe/.local/state/devbox/main'
     )
   })
 

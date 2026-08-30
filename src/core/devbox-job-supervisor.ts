@@ -66,7 +66,7 @@ function hashSpec(spec: DevboxJobSpec): string {
 }
 
 function unitName(id: string, specHash: string): string {
-  return `forca-devbox-${id}-${specHash.slice(0, 16)}.service`
+  return `devbox-${id}-${specHash.slice(0, 16)}.service`
 }
 
 function invalidJob(field: string): DevboxError {

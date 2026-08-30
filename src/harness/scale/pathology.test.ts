@@ -21,7 +21,7 @@ const pathologicalNames = (root: string): readonly string[] => [
 
 describe('Devbox pathological path fixtures', () => {
   it('refuses local case and Unicode collisions while retaining unusual names', async () => {
-    const fixture = await createScaleRoots('forca-devbox-pathology-')
+    const fixture = await createScaleRoots('devbox-pathology-')
     try {
       const profile = scaleProfile(fixture.local, fixture.remote)
       const mapper = new DevboxPathMapper(profile)
@@ -54,7 +54,7 @@ describe('Devbox pathological path fixtures', () => {
   })
 
   it('maps emoji, RTL, long components, and paths near the POSIX limit', async () => {
-    const fixture = await createScaleRoots('forca-devbox-path-length-')
+    const fixture = await createScaleRoots('devbox-path-length-')
     try {
       const mapper = new DevboxPathMapper(scaleProfile(fixture.local, fixture.remote))
       const nearLimit = join(
@@ -82,7 +82,7 @@ describe('Devbox pathological path fixtures', () => {
   })
 
   it('refuses absolute links outside the enrolled root', async () => {
-    const fixture = await createScaleRoots('forca-devbox-absolute-link-')
+    const fixture = await createScaleRoots('devbox-absolute-link-')
     try {
       const mapper = new DevboxPathMapper(scaleProfile(fixture.local, fixture.remote))
       expect(mapper.relocateSymlinkTarget('/etc/passwd', 'local-to-remote')).toMatchObject({
@@ -97,7 +97,7 @@ describe('Devbox pathological path fixtures', () => {
   })
 
   it('refuses relative links that resolve outside the sync root', async () => {
-    const fixture = await createScaleRoots('forca-devbox-relative-link-')
+    const fixture = await createScaleRoots('devbox-relative-link-')
     try {
       await mkdir(join(fixture.local, 'links'), { recursive: true })
       await writeFile(fixture.outside, 'must never be followed')
@@ -118,7 +118,7 @@ describe('Devbox pathological path fixtures', () => {
   })
 
   it('accepts nested relative links that stay inside the enrolled root', async () => {
-    const fixture = await createScaleRoots('forca-devbox-relative-nested-')
+    const fixture = await createScaleRoots('devbox-relative-nested-')
     try {
       const link = join(fixture.local, 'a', 'b', 'link')
       await mkdir(join(fixture.local, 'a', 'b'), { recursive: true })
@@ -138,7 +138,7 @@ describe('Devbox pathological path fixtures', () => {
   })
 
   it('refuses the explicit nested ../../../../etc/passwd relative-link shape', async () => {
-    const fixture = await createScaleRoots('forca-devbox-relative-etc-')
+    const fixture = await createScaleRoots('devbox-relative-etc-')
     try {
       const link = join(fixture.local, 'a', 'b', 'link')
       await mkdir(join(fixture.local, 'a', 'b'), { recursive: true })

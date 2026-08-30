@@ -3,7 +3,7 @@ import { main, scheduleExitGuard } from './index'
 
 afterEach(() => {
   vi.restoreAllMocks()
-  delete process.env.ORCA_FEATURE_DEVBOX_PROFILES
+  delete process.env.DEVBOX_PROFILES
   process.exitCode = undefined
   vi.useRealTimers()
 })
@@ -15,7 +15,7 @@ describe('standalone CLI entry', () => {
     await main(['status', '--profile', 'p1'], '/tmp', makeService)
     expect(makeService).not.toHaveBeenCalled()
     expect(process.exitCode).toBe(2)
-    expect(error.mock.calls[0]?.[0]).toContain('ORCA_FEATURE_DEVBOX_PROFILES')
+    expect(error.mock.calls[0]?.[0]).toContain('DEVBOX_PROFILES')
   })
 
   it('exposes a short unref exit guard seam for CLI teardown', () => {
@@ -34,6 +34,6 @@ describe('standalone CLI entry', () => {
     await main(['--help'])
     await main(['--version'])
     expect(output.mock.calls.map(([line]) => String(line)).join('\n')).toContain('Devbox standalone CLI')
-    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.2')
+    expect(stdout.mock.calls.map(([line]) => String(line)).join('\n')).toContain('devbox 0.1.3')
   })
 })

@@ -89,7 +89,7 @@ const copyTree = async (
 }
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'forca-rsync-seed-')),
+  const root = await mkdtemp(join(tmpdir(), 'devbox-rsync-seed-')),
     local = join(root, 'local'),
     remote = join(root, 'remote')
   await Promise.all([mkdir(local, { recursive: true }), mkdir(remote, { recursive: true })])
@@ -315,7 +315,7 @@ describe('RsyncSeedAndRepair', () => {
       expect(f.requests[0]!.args).toEqual(
         expect.arrayContaining(['--partial', '--partial-dir=.rsync-partial', '--protect-args'])
       )
-      await expect(readFile(join(f.remote, '.forca-devbox-baseline.json'))).rejects.toMatchObject({
+      await expect(readFile(join(f.remote, '.devbox-baseline.json'))).rejects.toMatchObject({
         code: 'ENOENT'
       })
       const second = await f.seeder.seed({ operationId: 'resume' })

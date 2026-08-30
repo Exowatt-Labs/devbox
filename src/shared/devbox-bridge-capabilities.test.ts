@@ -33,7 +33,7 @@ describe('Devbox remote bridge capabilities', () => {
     expect(
       issueDevboxBridgeCapability(
         { kind: 'detached-job', profileId: 'profile-1', targetId: 'target-1' },
-        { capabilityId: 'cap-1', now: 100, env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' } }
+        { capabilityId: 'cap-1', now: 100, env: { DEVBOX_PROFILES: '1' } }
       )
     ).toEqual({ ok: false, reason: 'detached-job' })
   })
@@ -44,7 +44,7 @@ describe('Devbox remote bridge capabilities', () => {
       now: 100,
       ttlMs: 1_000,
       operations: ['prepare', 'open'],
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+      env: { DEVBOX_PROFILES: '1' }
     })
     expect(result.ok).toBe(true)
     if (result.ok) {

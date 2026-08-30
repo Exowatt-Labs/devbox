@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEVBOX_RSYNC_HASH_CHUNK_BYTES, inventory, sha } from './devbox-rsync-inventory'
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'forca-devbox-inventory-'))
+  const root = await mkdtemp(join(tmpdir(), 'devbox-inventory-'))
   return { root, cleanup: () => rm(root, { force: true, recursive: true }) }
 }
 

@@ -1,9 +1,9 @@
-export const ORCA_FEATURE_DEVBOX_PROFILES_ENV = 'ORCA_FEATURE_DEVBOX_PROFILES' as const
+export const DEVBOX_PROFILES_ENV = 'DEVBOX_PROFILES' as const
 export const DEVBOX_PROFILE_SCHEMA_VERSION = 1 as const
 
 /** Disabled by default; any non-empty value other than "0" explicitly enables Devbox. */
 export function isDevboxProfilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env[ORCA_FEATURE_DEVBOX_PROFILES_ENV]
+  const raw = env[DEVBOX_PROFILES_ENV]
   if (raw === undefined) {
     return false
   }
@@ -95,7 +95,7 @@ export type DevboxSyncConfig = {
 }
 export type DevboxToolchainLockReference = { lockId: string; lockSha256: string }
 export type DevboxCredentialCapabilityDeclaration =
-  | { kind: 'ssh-transport'; referenceId: string; targetId: string; delivery: 'forca-managed' }
+  | { kind: 'ssh-transport'; referenceId: string; targetId: string; delivery: 'devbox-managed' }
   | {
       kind: 'provider-auth'
       referenceId: string

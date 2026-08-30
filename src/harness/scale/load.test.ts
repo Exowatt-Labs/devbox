@@ -15,7 +15,7 @@ const CONTROL_P99_SLO_MS = 15_000
 
 describe('Devbox synthetic process and worker load', () => {
   it('keeps control operations responsive behind bounded worker backpressure', async () => {
-    const fixture = await createScaleRoots('forca-devbox-load-')
+    const fixture = await createScaleRoots('devbox-load-')
     try {
       const transport = new SyntheticJobTransport()
       const supervisor = new DevboxJobSupervisor({

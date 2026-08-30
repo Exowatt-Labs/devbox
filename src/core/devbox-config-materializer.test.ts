@@ -17,7 +17,7 @@ const roots = {
   remoteHome: '/home/felipe'
 }
 const overlay = {
-  hostId: 'main-felipe-forca',
+  hostId: 'main-felipe-devbox',
   values: {
     '${DEVBOX_LOCAL_ROOT}': '/Users/felipe/exowatt',
     '${DEVBOX_REMOTE_ROOT}': '/home/felipe/exowatt',

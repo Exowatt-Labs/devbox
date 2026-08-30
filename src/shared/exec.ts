@@ -1,10 +1,8 @@
 import { execFile } from 'node:child_process'
 
 /**
- * Minimal external-command execution used across Devbox (Mutagen, git, ssh
- * helpers). API-compatible with the subset of forca's
- * `commandExecFileAsync` that Devbox consumed, without the WSL/Windows shim
- * machinery. Arguments are always argv arrays — never shell-interpolated.
+ * Minimal external-command execution used across Devbox (Mutagen, git, and
+ * SSH helpers). Arguments are always argv arrays — never shell-interpolated.
  */
 export type CommandExecOptions = {
   cwd?: string

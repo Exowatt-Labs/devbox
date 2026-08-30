@@ -92,7 +92,7 @@ function validCredential(value: unknown): value is DevboxCredentialCapabilityDec
     return false
   }
   if (value.kind === 'ssh-transport') {
-    return safeId(value.targetId) && value.delivery === 'forca-managed'
+    return safeId(value.targetId) && value.delivery === 'devbox-managed'
   }
   if (value.kind === 'mcp-oauth') {
     return text(value.serverName) && value.delivery === 'remote-bridge'

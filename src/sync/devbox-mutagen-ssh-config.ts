@@ -150,7 +150,7 @@ function renderHostBlock(
 }
 
 function renderKnownHostLine(approved: DevboxMutagenApprovedHostKey): string {
-  return `${hostToken(approved.endpoint)} ${approved.algorithm} ${approved.publicKey} forca-approved ${approved.fingerprint}`
+  return `${hostToken(approved.endpoint)} ${approved.algorithm} ${approved.publicKey} devbox-approved ${approved.fingerprint}`
 }
 
 function renderWrapper(binary: string, configPath: string, knownHostsPath: string): string {
@@ -221,7 +221,7 @@ export class DevboxMutagenSshConfig {
       approvedKeys.push(hop.approvedHostKey)
     }
 
-    const alias = `forca-mutagen-${profileName}`
+    const alias = `devbox-mutagen-${profileName}`
     const configPath = join(this.stateDirectory, 'ssh', `${profileName}.config`)
     const knownHostsPath = join(this.stateDirectory, 'ssh', `${profileName}.known_hosts`)
     const wrapperDirectory = join(this.stateDirectory, 'ssh', `${profileName}-bin`)
@@ -231,7 +231,7 @@ export class DevboxMutagenSshConfig {
         renderHostBlock(proxyAliases[index], hop.identity, knownHostsPath, proxyAliases[index + 1])
       ),
       renderHostBlock(alias, request.identity, knownHostsPath, proxyAliases[0]),
-      '# Forca owns this config; it is not merged with the user SSH config.',
+      '# Devbox owns this config; it is not merged with the user SSH config.',
       ''
     ].join('\n')
     const knownHosts = `${approvedKeys.map(renderKnownHostLine).join('\n')}\n`

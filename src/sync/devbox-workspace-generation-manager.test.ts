@@ -27,7 +27,7 @@ class FakeSync implements Pick<DevboxSyncBackend, 'flush' | 'pause' | 'resume' |
 }
 const roots: string[] = []
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'forca-generation-'))
+  const root = await mkdtemp(join(tmpdir(), 'devbox-generation-'))
   roots.push(root)
   const source = join(root, 'live')
   const generations = join(root, 'generations')

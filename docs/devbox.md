@@ -2,9 +2,9 @@
 
 A Devbox profile makes one trusted SSH host the execution host for a workspace while the
 standalone Devbox CLI/runtime remains the control surface. Terminals, Phi, agents,
-detached jobs, ports, and browser/OAuth forwarding stay under the Devbox/Forca
-interop boundary. The profile describes the host, the workspace mapping, the sync
-policy, and references to credential capabilities. It does not contain secret values.
+detached jobs, ports, and browser/OAuth forwarding stay within the standalone Devbox
+boundary. The profile describes the host, the workspace mapping, the sync policy, and
+references to credential capabilities. It does not contain secret values.
 
 This page documents the checked-in Devbox runtime and CLI surface. The plan describes
 additional future operator surfaces. A command is not available merely because its
@@ -16,7 +16,7 @@ below.
 Devbox profiles are **off by default**. The feature gate is:
 
 ```text
-ORCA_FEATURE_DEVBOX_PROFILES
+DEVBOX_PROFILES
 ```
 
 The exact evaluation is:
@@ -27,11 +27,11 @@ The exact evaluation is:
 - any other non-empty value: enabled. In particular, `false` enables the feature; use
   `1` for an unambiguous operator setting.
 
-Enable it by exporting the variable before starting both the Forca app/runtime and the
+Enable it by exporting the variable before starting both the Devbox app/runtime and the
 CLI process that will call it, then restart both:
 
 ```bash
-export ORCA_FEATURE_DEVBOX_PROFILES=1
+export DEVBOX_PROFILES=1
 ```
 
 After the app has been started with that environment, run the CLI from the same
@@ -48,7 +48,7 @@ The standalone CLI keeps its local state under `${DEVBOX_STATE_ROOT:-$HOME/.loca
 - `generations/` — isolated workspace generations and recovery checkpoints; and
 - `mutagen/` — the app-private Mutagen data directory.
 
-The remote job/witness root remains `$HOME/.local/state/forca-devbox/<profile>`. Do not
+The remote job/witness root is `$HOME/.local/state/devbox/<profile>`. Do not
 replace it with a global or unrelated Mutagen namespace. Mutagen v0.18.1 is an external,
 managed binary and is not bundled in Devbox.
 
@@ -82,16 +82,16 @@ contains:
 - sync-lag, reconnect, operation-recovery, and offline-edit policy values.
 
 Profile persistence is validated and normalized. A malformed profile or a profile with a
-newer schema disables Devbox without changing ordinary Forca behavior. Secret-bearing
+newer schema disables Devbox without changing ordinary Devbox behavior. Secret-bearing
 fields such as `secret`, `token`, `password`, and `private` are rejected from the
 profile. Keep credentials in the credential plane described below.
 
 ## Pairing and adoption
 
-Pairing means loading a saved profile into the running Forca runtime. `devbox pair`
+Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned
 sync supervisor, and returns status. It is not a second SSH client: the CLI calls
-Forca's runtime bridge, and the runtime owns the SSH and sync work.
+Devbox's runtime bridge, and the runtime owns the SSH and sync work.
 
 The safe adoption model for a non-empty host is bilateral:
 
@@ -110,7 +110,7 @@ command. The checked-in `devbox pair` handler starts an existing profile; it doe
 silently perform an unreviewed adoption. Do not treat a successful command dispatch as
 proof that a new non-empty host has been adopted.
 
-A normal pair requires a running Forca runtime and an existing profile ID:
+A normal pair requires a running Devbox runtime and an existing profile ID:
 
 ```bash
 devbox pair --profile <profile-id>
@@ -165,7 +165,7 @@ profile's approved endpoint and host key.
 
 Mutagen is an **external, non-bundled dependency**. The current approved pin is
 v0.18.1, but the pinned download is pending operator approval and Mutagen is not
-installed on this machine. Forca does not ship or redistribute it. An operator must
+installed on this machine. Devbox does not ship or redistribute it. An operator must
 supply an approved absolute binary and the associated app-private data setup before
 claiming the two-way-safe hot-sync capability. There is no current `devbox` CLI command
 to download, approve, install, or upgrade Mutagen. Do not install or invoke an
@@ -204,7 +204,7 @@ Working-file sync and stateful authority are separate:
   sync data merely because a profile is paired.
 
 The authority contract records an epoch with a monotonic sequence and an owner,
-`local` or `remote`, in two witnesses: host-local and peer-observed. Managed Forca
+`local` or `remote`, in two witnesses: host-local and peer-observed. Managed Devbox
 writers carry the epoch and are rejected when it is stale. Epochs do not expire merely
 because a laptop slept or a network was down.
 
@@ -220,23 +220,23 @@ epoch. A failed or interrupted transition stays on the old epoch or rolls back; 
 not infer a committed handoff from elapsed time. A stale managed operation is rejected
 with a stale-epoch error.
 
-The fencing is **cooperative, not OS-enforced**. It applies to Forca/devbox-managed
-Git, Phi, job, and reconciliation operations. An arbitrary shell running as the same
-Unix user can still write files or run Git. Forca cannot prevent that write with an OS
+The fencing is **cooperative, not OS-enforced**. It applies to Devbox-managed Git,
+Phi, job, and reconciliation operations. An arbitrary shell running as the same
+Unix user can still write files or run Git. Devbox cannot prevent that write with an OS
 lock. It can detect the resulting out-of-band state change and block verification or
 handoff; it cannot claim that no external writer ran.
 
 The current CLI does not expose the authority manager's handoff, witness, or
 break-glass recovery channel. `devbox handoff` is registered but blocked, and force
 pairing is rejected. Until that surface is implemented, keep the known authority side,
-preserve checkpoints, and do not try to simulate a handoff by starting a second Forca
+preserve checkpoints, and do not try to simulate a handoff by starting a second Devbox
 process or by editing the witness files.
 
 ## Credential and auth-health plane
 
 Credential declarations are references only. The broker classifies each capability as:
 
-- **forwarded-only**: uses a live Forca connection/agent-forwarding lease and becomes
+- **forwarded-only**: uses a live Devbox connection/agent-forwarding lease and becomes
   blocked when that connection is disconnected;
 - **machine-enrolled**: delivered only after explicit enrollment on the trusted host;
 - **OAuth-per-host**: authorized separately for the specific host; or
@@ -248,7 +248,7 @@ custom providers with either local-browser or remote-enrollment delivery. MCP OA
 represented as a remote-bridge capability. Secret writes use the broker's explicit
 boundary, restrictive permissions, and redacted audit data. Generic sync excludes the
 known auth files, OAuth caches/locks, SSH material, and other declared secret paths.
-Forca never copies the laptop's primary SSH private key as generic Devbox state.
+Devbox never copies the laptop's primary SSH private key as generic Devbox state.
 
 The broker checks profile trust, endpoint, username, port, and host-key fingerprint
 before delivery. A changed endpoint or host key blocks delivery until the exact target

@@ -83,8 +83,8 @@ export type DevboxGitShadowDependencies = {
   maxTransientRetries?: number
 }
 
-export const CHECKPOINT_PREFIX = 'refs/forca/checkpoints/'
-export const RECOVERY_PREFIX = 'refs/forca/recovery/'
+export const CHECKPOINT_PREFIX = 'refs/devbox/checkpoints/'
+export const RECOVERY_PREFIX = 'refs/devbox/recovery/'
 const hex = /^[0-9a-f]{40,64}$/i
 
 export function shadowFailure(

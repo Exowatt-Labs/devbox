@@ -25,10 +25,10 @@ const session: MutagenSessionRecord = {
   identifier: 'mutagen-identifier-1',
   name: 'devbox-working-session-1',
   labels: {
-    'forca-devbox-profile': 'profile-1',
-    'forca-devbox-session': 'session-1',
-    'forca-devbox-root-class': 'working',
-    'forca-devbox-backend': 'mutagen'
+    'devbox-profile': 'profile-1',
+    'devbox-session': 'session-1',
+    'devbox-root-class': 'working',
+    'devbox-backend': 'mutagen'
   },
   paused: false,
   status: 'watching',
@@ -80,7 +80,7 @@ function lockFor(platform: 'darwin_arm64' | 'darwin_amd64' | 'linux_amd64'): Dev
 
 describe('MutagenCli', () => {
   it('emits isolated argv and templated state reads', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-cli-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-cli-'))
     try {
       const calls: { command: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = []
       const runner = vi
@@ -104,7 +104,7 @@ describe('MutagenCli', () => {
         commandRunner: runner
       })
       await cli.createSession(request, {
-        remoteEndpoint: 'felipe@forca-mutagen-profile-1:/remote/project',
+        remoteEndpoint: 'felipe@devbox-mutagen-profile-1:/remote/project',
         name: 'devbox-working-session-1',
         labels: session.labels
       })
@@ -150,7 +150,7 @@ describe('MutagenCli', () => {
   })
 
   it('fails closed on a Mutagen version or digest mismatch', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-lock-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-lock-'))
     try {
       const cli = new MutagenCli({
         binaryPath: resolve(root, 'mutagen'),
@@ -180,7 +180,7 @@ describe('MutagenCli', () => {
   })
 
   it('restores binary and data when an upgrade verification fails', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-mutagen-upgrade-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-upgrade-'))
     try {
       const calls: string[] = []
       const runner = vi.fn<MutagenCommandRunner>().mockImplementation(async (_command, args) => {

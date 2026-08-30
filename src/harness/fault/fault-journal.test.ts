@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 function journalFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'forca-devbox-fault-journal-'))
+  const root = mkdtempSync(join(tmpdir(), 'devbox-fault-journal-'))
   roots.push(root)
   const journalPath = join(root, 'operations.jsonl')
   return {

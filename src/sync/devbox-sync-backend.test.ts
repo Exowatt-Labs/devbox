@@ -32,10 +32,10 @@ const session = (profileId: string, sessionId: string): DevboxSyncSessionIdentit
   backend: 'rsync-fallback',
   name: `devbox-${sessionId}`,
   labels: {
-    'forca-devbox-profile': profileId,
-    'forca-devbox-session': sessionId,
-    'forca-devbox-root-class': 'working',
-    'forca-devbox-backend': 'rsync-fallback'
+    'devbox-profile': profileId,
+    'devbox-session': sessionId,
+    'devbox-root-class': 'working',
+    'devbox-backend': 'rsync-fallback'
   }
 })
 
@@ -113,7 +113,7 @@ describe('DevboxSyncBackend contract', () => {
     const foreign = session('profile-2', 'session-2')
     const mislabeled = {
       ...own,
-      labels: { ...own.labels, 'forca-devbox-profile': 'profile-2' }
+      labels: { ...own.labels, 'devbox-profile': 'profile-2' }
     }
 
     expect(isDevboxSyncSessionOwnedByProfile(own, 'profile-1', 'rsync-fallback')).toBe(true)

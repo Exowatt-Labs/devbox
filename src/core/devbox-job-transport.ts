@@ -38,7 +38,7 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
     this.runner = options.runner
     this.root = options.remoteStateRoot
       ? shellEscape(options.remoteStateRoot)
-      : `$HOME/.local/state/forca-devbox/${shellEscape(options.profileId)}/jobs`
+      : `$HOME/.local/state/devbox/${shellEscape(options.profileId)}/jobs`
     this.waitPollMs = options.waitPollMs ?? 250
     this.waitTimeoutMs = options.waitTimeoutMs ?? 24 * 60 * 60 * 1000
     this.logs = options.logs

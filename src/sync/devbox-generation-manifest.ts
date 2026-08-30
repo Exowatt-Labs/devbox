@@ -7,9 +7,9 @@ import type {
   DevboxWorkspaceManifestEntry
 } from './devbox-workspace-generation-manager'
 
-export const MANIFEST_FILE = '.forca-generation-manifest.json'
-export const READY_FILE = '.forca-generation-ready'
-export const LEASE_DIR = '.forca-generation-leases'
+export const MANIFEST_FILE = '.devbox-generation-manifest.json'
+export const READY_FILE = '.devbox-generation-ready'
+export const LEASE_DIR = '.devbox-generation-leases'
 
 const invalid = (field: string): DevboxError =>
   createDevboxError('operation_conflict', { context: { field } })

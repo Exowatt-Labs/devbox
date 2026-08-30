@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { isDevboxProfilesEnabled, ORCA_FEATURE_DEVBOX_PROFILES_ENV } from '../shared/devbox-types'
+import { isDevboxProfilesEnabled, DEVBOX_PROFILES_ENV } from '../shared/devbox-types'
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags } from './args'
@@ -45,7 +45,7 @@ export async function main(
   }
   if (!isDevboxProfilesEnabled()) {
     console.error(
-      `Devbox profiles are disabled. Set ${ORCA_FEATURE_DEVBOX_PROFILES_ENV}=1 and run the command again.`
+      `Devbox profiles are disabled. Set ${DEVBOX_PROFILES_ENV}=1 and run the command again.`
     )
     process.exitCode = 2
     return

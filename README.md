@@ -3,8 +3,7 @@
 Resilient roaming dev workspaces: pair a local workspace with a remote Linux
 host, keep it bidirectionally synced (Mutagen v0.18.1, two-way-safe), run
 consistent detached jobs under `systemd --user`, and forward ports — all over
-plain OpenSSH. Extracted from forca (PR #38 lineage) into a standalone
-product; it **interops** with forca but does not depend on it.
+plain OpenSSH. Devbox is a standalone product with its own CLI and runtime.
 
 ## Install
 
@@ -19,7 +18,7 @@ Or download a target archive (`devbox-darwin-arm64.tar.gz`,
 ## Quick start
 
 ```sh
-export ORCA_FEATURE_DEVBOX_PROFILES=1   # hard gate, off by default
+export DEVBOX_PROFILES=1   # hard gate, off by default
 devbox profile create --profile my-box --host <ssh-host> --user <user> \
   --local-root ~/src/project --remote-root /home/<user>/project
 devbox preflight --profile my-box
@@ -31,7 +30,7 @@ devbox disable --profile my-box
 ```
 
 Docs: `docs/devbox.md` (operator guide), `docs/devbox-recovery.md`
-(recovery), `docs/INTEROP.md` (forca interop contract), `docs/RELEASE.md`
+(recovery), `docs/embedding.md` (embedding contract), and `docs/RELEASE.md`
 (release/runbook).
 
 ## Development

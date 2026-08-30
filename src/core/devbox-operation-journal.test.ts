@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { DevboxOperationJournal } from './devbox-operation-journal'
 import type { DevboxAuthorityEpoch, DevboxOperationEnvelope } from '../shared/devbox-types'
 
-const enabledEnv = { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+const enabledEnv = { DEVBOX_PROFILES: '1' }
 
 function operation(operationId: string, updatedAt: number): DevboxOperationEnvelope {
   return {
@@ -36,7 +36,7 @@ function operation(operationId: string, updatedAt: number): DevboxOperationEnvel
 }
 
 function makeJournal() {
-  const root = mkdtempSync(join(tmpdir(), 'forca-devbox-journal-'))
+  const root = mkdtempSync(join(tmpdir(), 'devbox-journal-'))
   return {
     root,
     journal: new DevboxOperationJournal({

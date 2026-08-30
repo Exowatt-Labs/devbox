@@ -91,10 +91,10 @@ function rawSession(overrides: Partial<MutagenSessionRecord> = {}): MutagenSessi
     identifier: 'mutagen-id-1',
     name: 'devbox-working-session-1',
     labels: {
-      'forca-devbox-profile': 'profile-1',
-      'forca-devbox-session': 'session-1',
-      'forca-devbox-root-class': 'working',
-      'forca-devbox-backend': 'mutagen'
+      'devbox-profile': 'profile-1',
+      'devbox-session': 'session-1',
+      'devbox-root-class': 'working',
+      'devbox-backend': 'mutagen'
     },
     paused: false,
     status: 'watching',
@@ -210,10 +210,10 @@ describe('MutagenSyncBackend', () => {
     const second = rawSession({
       identifier: 'mutagen-id-2',
       labels: {
-        'forca-devbox-profile': 'profile-1',
-        'forca-devbox-session': 'session-2',
-        'forca-devbox-root-class': 'cache',
-        'forca-devbox-backend': 'mutagen'
+        'devbox-profile': 'profile-1',
+        'devbox-session': 'session-2',
+        'devbox-root-class': 'cache',
+        'devbox-backend': 'mutagen'
       }
     })
     const foreign = rawSession({ identifier: 'foreign-id', labels: { owner: 'other' } })
@@ -280,10 +280,10 @@ describe('MutagenSyncBackend', () => {
     const secondOwned = rawSession({
       identifier: 'mutagen-id-2',
       labels: {
-        'forca-devbox-profile': 'profile-1',
-        'forca-devbox-session': 'session-2',
-        'forca-devbox-root-class': 'cache',
-        'forca-devbox-backend': 'mutagen'
+        'devbox-profile': 'profile-1',
+        'devbox-session': 'session-2',
+        'devbox-root-class': 'cache',
+        'devbox-backend': 'mutagen'
       }
     })
     const foreign = rawSession({

@@ -1,7 +1,7 @@
 # Devbox release requirement matrix
 
 This is the standalone Devbox release audit for requirements R-001–R-014. The
-requirement names and owning plan tasks remain aligned with the Forca source matrix;
+requirement names and owning plan tasks remain aligned with the Devbox source matrix;
 evidence paths use this repository's extracted layout. Automated evidence must exist in
 this repository before a release is promoted. Manual pilot evidence is additive and does
 not turn a blocked external transport requirement into a local pass.
@@ -20,7 +20,7 @@ not turn a blocked external transport requirement into a local pass.
 | R-010 diagnostics/recovery | T-001–T-009 | Journal tests + manual pilot | `src/core/devbox-operation-journal.test.ts`; pilot: final fault matrix and redacted recovery/support evidence. |
 | R-011 scale | T-003, T-006, T-009, T-010 | Manual pilot / load | `src/harness/scale/scale.test.ts` covers lifecycle; pilot measures 200 children, 24 workers, latency, and backpressure. |
 | R-012 UX/accessibility | T-007, T-008, T-009 | Components + CI/manual | `src/cli/format.ts`; CI/pilot: stable human and JSON output, keyboard-oriented CLI flows, and accessible recovery wording. |
-| R-013 compatibility | T-001, T-006, T-008, T-009 | Regression tests + manual pilot | `src/shared/devbox-types.test.ts`; pilot: standalone install, Forca interop smoke, and disable/downgrade with no workspace mutation. |
+| R-013 compatibility | T-001, T-006, T-008, T-009 | Regression tests + manual pilot | `src/shared/devbox-types.test.ts`; pilot: standalone install, bridge-capability smoke, and disable/downgrade with no workspace mutation. |
 | R-014 shipment | T-010 | Manual pilot / release evidence | `docs/RELEASE.md`; pilot: merged SHA, candidate checksum, private release assets, installation evidence, and rollback tag. |
 
 ## Release interpretation

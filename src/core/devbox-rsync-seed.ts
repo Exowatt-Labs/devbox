@@ -82,7 +82,7 @@ export class RsyncSeedAndRepair {
       options.baselinePath ??
       join(
         options.source === 'remote' ? this.profile.roots.localRoot : this.profile.roots.remoteRoot,
-        '.forca-devbox-baseline.json'
+        '.devbox-baseline.json'
       )
 
     try {
@@ -137,7 +137,7 @@ export class RsyncSeedAndRepair {
           item.keep
         ])
       )
-      const stagingRoot = options.stagingRoot ?? join(tmpdir(), 'forca-devbox-seed')
+      const stagingRoot = options.stagingRoot ?? join(tmpdir(), 'devbox-seed')
       const filterPath = options.filterPath ?? join(stagingRoot, `${operationId}.filter`)
       const divergent = plan.comparisons.filter(
         (item) => item.classification === 'divergent-same-path'

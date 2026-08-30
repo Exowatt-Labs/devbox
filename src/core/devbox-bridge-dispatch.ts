@@ -5,7 +5,8 @@ import type {
 } from '../shared/devbox-bridge-capabilities'
 import type { DevboxBridgeCapabilityBroker } from './devbox-bridge-capability-broker'
 
-export const DEVBOX_BRIDGE_CAPABILITY_ENV = 'ORCA_DEVBOX_BRIDGE_CAPABILITY' as const
+// Host applications embedding Devbox must allowlist this environment key.
+export const DEVBOX_BRIDGE_CAPABILITY_ENV = 'DEVBOX_BRIDGE_CAPABILITY' as const
 
 type RegisteredCapability = {
   broker: DevboxBridgeCapabilityBroker

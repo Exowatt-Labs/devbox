@@ -15,7 +15,7 @@ function fixture() {
     detached: true as const
   }
   const specHash = hashDevboxJobSpec(spec)
-  const unitName = `forca-devbox-job-1-${specHash.slice(0, 16)}.service`
+  const unitName = `devbox-job-1-${specHash.slice(0, 16)}.service`
   const record = [
     'job-1',
     specHash,
@@ -52,7 +52,7 @@ describe('DevboxJobTransport', () => {
     const supervisor = new DevboxJobSupervisor({
       transport,
       logs: new DevboxJobLogStore({
-        rootDir: mkdtempSync(join(tmpdir(), 'forca-devbox-transport-test-'))
+        rootDir: mkdtempSync(join(tmpdir(), 'devbox-transport-test-'))
       })
     })
     const first = await supervisor.launch(f.spec)

@@ -52,7 +52,7 @@ export async function backupDevboxRsync(
     return dependencies.backup({ operationId, paths })
   }
 
-  const root = join(dirname(paths[0] ?? tmpdir()), `.forca-devbox-backup-${operationId}`)
+  const root = join(dirname(paths[0] ?? tmpdir()), `.devbox-backup-${operationId}`)
   await mkdir(root, { recursive: true })
   for (const path of paths) {
     if (await exists(path)) {
@@ -191,7 +191,7 @@ export async function relocateDevboxRsyncPaths(
 }
 
 async function replaceSymlink(path: string, target: string): Promise<void> {
-  const temp = `${path}.forca-link-${randomUUID()}`
+  const temp = `${path}.devbox-link-${randomUUID()}`
   await symlink(target, temp)
   try {
     await rename(temp, path)
@@ -202,7 +202,7 @@ async function replaceSymlink(path: string, target: string): Promise<void> {
 }
 
 async function replaceFile(path: string, content: string): Promise<void> {
-  const temp = `${path}.forca-pointer-${randomUUID()}`
+  const temp = `${path}.devbox-pointer-${randomUUID()}`
   await writeFile(temp, content)
   try {
     await rename(temp, path)

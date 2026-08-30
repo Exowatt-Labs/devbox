@@ -34,12 +34,12 @@ export function defaultRevokeInstructions(
   host: string
 ): string {
   if (provider === 'github') {
-    return `On ${host}, open Settings → SSH and GPG keys and remove the Forca Devbox key for this host.`
+    return `On ${host}, open Settings → SSH and GPG keys and remove the Devbox key for this host.`
   }
   if (provider === 'gitlab') {
-    return `On ${host}, open Preferences → SSH Keys and remove the Forca Devbox key for this host.`
+    return `On ${host}, open Preferences → SSH Keys and remove the Devbox key for this host.`
   }
-  return `On ${host}, open the provider's SSH key or machine-identity settings and revoke the Forca Devbox identity.`
+  return `On ${host}, open the provider's SSH key or machine-identity settings and revoke the Devbox identity.`
 }
 
 export function isPrimarySshPrivateKeyPath(path: string): boolean {

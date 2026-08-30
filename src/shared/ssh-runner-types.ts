@@ -1,10 +1,9 @@
 /**
  * The SSH execution capability consumed by Devbox core (job transport,
- * provisioner, preflight, ports). In forca this was `DevboxForcaSshRunner`
- * backed by a live Electron-managed `SshConnection`; standalone Devbox backs
- * it with the system OpenSSH client (`src/ssh/system-ssh-runner.ts`).
+ * provisioner, preflight, ports). Standalone Devbox backs it with the system
+ * OpenSSH client (`src/ssh/system-ssh-runner.ts`).
  *
- * Contract (unchanged from forca):
+ * Contract:
  * - `command` runs a single remote command and resolves with stdout.
  * - `script` streams the script to a remote `bash -s` stdin and resolves
  *   with stdout.

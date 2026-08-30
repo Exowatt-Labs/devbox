@@ -47,7 +47,7 @@ export class DevboxGenerationAdapter implements DevboxGenerationAdapterContract 
       if (!home.startsWith('/')) {
         throw new Error('remote HOME is not absolute')
       }
-      remoteRoot = join(home, '.local', 'state', 'forca-devbox', loaded.profile.id, 'generations', generation.id)
+      remoteRoot = join(home, '.local', 'state', 'devbox', loaded.profile.id, 'generations', generation.id)
       await runner.script([
         'set -Eeuo pipefail',
         `source=${shellEscape(loaded.profile.roots.remoteRoot)}`,

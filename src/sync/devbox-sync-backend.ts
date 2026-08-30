@@ -29,10 +29,10 @@ export type DevboxSyncLagObservation = {
   lastSynchronizedAt: number | null
 }
 
-export const DEVBOX_SYNC_PROFILE_LABEL = 'forca-devbox-profile' as const
-export const DEVBOX_SYNC_SESSION_LABEL = 'forca-devbox-session' as const
-export const DEVBOX_SYNC_ROOT_CLASS_LABEL = 'forca-devbox-root-class' as const
-export const DEVBOX_SYNC_BACKEND_LABEL = 'forca-devbox-backend' as const
+export const DEVBOX_SYNC_PROFILE_LABEL = 'devbox-profile' as const
+export const DEVBOX_SYNC_SESSION_LABEL = 'devbox-session' as const
+export const DEVBOX_SYNC_ROOT_CLASS_LABEL = 'devbox-root-class' as const
+export const DEVBOX_SYNC_BACKEND_LABEL = 'devbox-backend' as const
 
 export type DevboxSyncSessionLabels = Readonly<Record<string, string>>
 

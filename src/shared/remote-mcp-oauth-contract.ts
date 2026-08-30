@@ -1,5 +1,5 @@
 export const REMOTE_MCP_OAUTH_PROTOCOL_VERSION = 1 as const
-export const REMOTE_MCP_OAUTH_COMMAND = '__forca_mcp_oauth' as const
+export const REMOTE_MCP_OAUTH_COMMAND = '__devbox_mcp_oauth' as const
 export const REMOTE_MCP_OAUTH_CALLBACK_PATH = '/oauth/callback' as const
 export const REMOTE_MCP_OAUTH_MAX_REQUEST_BYTES = 256 * 1024
 export const REMOTE_MCP_OAUTH_MAX_RESPONSE_BYTES = 64 * 1024

@@ -1,9 +1,9 @@
-import { redactString as redactForcaString } from '../shared/redactor-base'
+import { redactString as redactDevboxString } from '../shared/redactor-base'
 import { redactedDevboxValue, type DevboxRedactionBoundary } from '../shared/devbox-errors'
 import {
   ARGV_SECRET_FLAG_PATTERN,
-  FORCA_REDACTION_TAG_PATTERN,
-  LIKELY_FORCA_HELPER_INPUT,
+  DEVBOX_REDACTION_TAG_PATTERN,
+  LIKELY_DEVBOX_HELPER_INPUT,
   REDACTED_TEXT,
   URL_USERINFO_PATTERN,
   VALUE_SHAPE_PATTERN,
@@ -11,7 +11,7 @@ import {
 } from './devbox-redactor-patterns'
 
 function normalizeExistingRedaction(text: string): string {
-  return text.replace(FORCA_REDACTION_TAG_PATTERN, REDACTED_TEXT)
+  return text.replace(DEVBOX_REDACTION_TAG_PATTERN, REDACTED_TEXT)
 }
 
 /**
@@ -31,8 +31,8 @@ export function redactStringValue(
   let output = value
   let changed = false
 
-  if (LIKELY_FORCA_HELPER_INPUT.test(value)) {
-    const helperOutput = redactForcaString(value)
+  if (LIKELY_DEVBOX_HELPER_INPUT.test(value)) {
+    const helperOutput = redactDevboxString(value)
     if (helperOutput !== value) {
       output = normalizeExistingRedaction(helperOutput)
       changed = true

@@ -22,7 +22,7 @@ const jobSpec = {
 }
 
 function supervisor(transport: FaultingJobTransport): DevboxJobSupervisor {
-  const logRoot = mkdtempSync(join(tmpdir(), 'forca-devbox-fault-job-'))
+  const logRoot = mkdtempSync(join(tmpdir(), 'devbox-fault-job-'))
   logRoots.push(logRoot)
   return new DevboxJobSupervisor({
     transport,

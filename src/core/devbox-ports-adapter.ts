@@ -57,8 +57,8 @@ export class DevboxPortsAdapter implements DevboxPortAdapter {
       throw blocked('port-forward-authority')
     }
     const idempotencyKey = [input.targetId, input.remoteHost, input.remotePort].join(':')
-    // Matching forca behavior: an existing open forward for the same
-    // target/host/port is reused rather than opening a second tunnel.
+    // An existing open forward for the same target/host/port is reused rather
+    // than opening a second tunnel.
     const active = this.active.get(idempotencyKey)
     if (active) {
       return active.entry
@@ -149,5 +149,5 @@ function blocked(field: string) {
 
 export { listenerFromAddress as classifyDevboxListener }
 
-/** Compatibility aliases while consumers migrate from the in-forca name. */
+/** Public alias for consumers of the standalone adapter surface. */
 export { DevboxPortsAdapter as DevboxStandalonePortsAdapter }

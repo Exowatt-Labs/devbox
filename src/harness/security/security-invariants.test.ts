@@ -73,10 +73,10 @@ const session: MutagenSessionRecord = {
   identifier: 'security-session-id',
   name: 'security-session',
   labels: {
-    'forca-devbox-profile': 'security-profile',
-    'forca-devbox-session': 'security-session',
-    'forca-devbox-root-class': 'working',
-    'forca-devbox-backend': 'mutagen'
+    'devbox-profile': 'security-profile',
+    'devbox-session': 'security-session',
+    'devbox-root-class': 'working',
+    'devbox-backend': 'mutagen'
   },
   paused: false,
   status: 'watching',
@@ -100,7 +100,7 @@ function sourceLine(relativePath: string, anchor: string): number {
 
 describe('Devbox release invariants', () => {
   it('scopes global configuration opt-out to create and isolates data', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-devbox-mutagen-security-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-security-'))
     try {
       const calls: { args: readonly string[]; env: NodeJS.ProcessEnv }[] = []
       const runner: MutagenCommandRunner = async (_command, args, options) => {
@@ -130,7 +130,7 @@ describe('Devbox release invariants', () => {
         mode: 'two-way-safe' as const
       }
       await cli.createSession(request, {
-        remoteEndpoint: 'fixture-user@forca-mutagen-security:/fixture/remote',
+        remoteEndpoint: 'fixture-user@devbox-mutagen-security:/fixture/remote',
         name: 'security-session',
         labels: session.labels
       })
@@ -172,7 +172,7 @@ describe('Devbox release invariants', () => {
   })
 
   it('emits strict non-forwarding SSH configuration', () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-devbox-ssh-security-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-ssh-security-'))
     try {
       const material = new DevboxMutagenSshConfig({
         stateDirectory: resolve(root, 'state')

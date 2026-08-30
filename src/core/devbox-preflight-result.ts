@@ -102,7 +102,7 @@ function buildPreview(
   operationId: string
 ): DevboxPreflightPreview {
   const home = `/home/${profile.sshTarget.identity.username}`
-  const state = `${home}/.local/state/forca-devbox/${profile.id}`
+  const state = `${home}/.local/state/devbox/${profile.id}`
   const lock = deps.toolchainLock
   const downloads = lock?.artifacts.map((artifact) => ({
     artifactId: artifact.name,

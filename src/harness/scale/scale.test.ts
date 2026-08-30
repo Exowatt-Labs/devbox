@@ -85,7 +85,7 @@ function preflightFakes(
 
 describe('Devbox generated scale fixtures', () => {
   it('maps a generated 100k-entry tree without quadratic collision scanning', async () => {
-    const fixture = await createScaleRoots('forca-devbox-scale-map-')
+    const fixture = await createScaleRoots('devbox-scale-map-')
     try {
       const paths = await createEntryTree(fixture.local, 100_000)
       const mapper = new DevboxPathMapper(scaleProfile(fixture.local, fixture.remote))
@@ -110,7 +110,7 @@ describe('Devbox generated scale fixtures', () => {
   }, 90_000)
 
   it('runs preflight against a generated 100k-entry remote inventory', async () => {
-    const fixture = await createScaleRoots('forca-devbox-scale-preflight-')
+    const fixture = await createScaleRoots('devbox-scale-preflight-')
     try {
       const paths = await createEntryTree(fixture.remote, 100_000)
       const remoteEntries = paths.map((path) => ({ path, kind: 'file' as const }))
@@ -153,7 +153,7 @@ describe('Devbox generated scale fixtures', () => {
   }, 90_000)
 
   it('keeps local preflight path checks subquadratic as inventory grows', async () => {
-    const fixture = await createScaleRoots('forca-devbox-scale-local-preflight-')
+    const fixture = await createScaleRoots('devbox-scale-local-preflight-')
     try {
       const paths = await createEntryTree(fixture.local, 2_000)
       const localEntries = paths.map((path) => ({ path, kind: 'file' as const }))
@@ -191,7 +191,7 @@ describe('Devbox generated scale fixtures', () => {
   }, 30_000)
 
   it('discovers 210 worktree-shaped repositories with one bounded git probe each', async () => {
-    const fixture = await createScaleRoots('forca-devbox-scale-worktrees-')
+    const fixture = await createScaleRoots('devbox-scale-worktrees-')
     try {
       const repositories = await createWorktreeShapedRepos(fixture.local, 210)
       const probes: string[] = []

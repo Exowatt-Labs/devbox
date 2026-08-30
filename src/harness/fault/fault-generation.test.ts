@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 async function fixture(): Promise<FaultRootFixture> {
-  const value = await createFaultRoot('forca-devbox-fault-generation-')
+  const value = await createFaultRoot('devbox-fault-generation-')
   roots.push(value.root)
   return value
 }

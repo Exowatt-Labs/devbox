@@ -112,7 +112,7 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
     sync: { classes, defaultClassId: 'portable-working', excludes: [] },
     credentials: [{
       kind: 'ssh-transport', referenceId: 'ssh-transport',
-      targetId: `devbox-${input.profileId}`, delivery: 'forca-managed'
+      targetId: `devbox-${input.profileId}`, delivery: 'devbox-managed'
     }],
     defaultAuthority: 'local',
     projectDefaults: { remoteTerminals: true, remoteAgents: true, remoteAutomations: false },

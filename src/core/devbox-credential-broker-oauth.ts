@@ -46,7 +46,7 @@ export async function authorizeOAuth(
     return context.failure(
       'unavailable',
       'bridge-denied',
-      'The local browser bridge is unavailable; reconnect the Forca session and retry authorization.'
+      'The local browser bridge is unavailable; reconnect the Devbox session and retry authorization.'
     )
   }
   let result: DevboxCredentialOAuthAuthorization

@@ -7,7 +7,7 @@ const LARGE_FILE_BYTES = 64 * 1024 * 1024
 
 describe('Devbox large-file fixtures', () => {
   it('streams large-file hashing instead of reading the whole file at once', async () => {
-    const fixture = await createScaleRoots('forca-devbox-large-file-')
+    const fixture = await createScaleRoots('devbox-large-file-')
     try {
       const largeFile = join(fixture.local, 'large-artifact.bin')
       await writeFile(largeFile, '')

@@ -223,7 +223,7 @@ export class DevboxGitReconciler {
     const recoveryFiles: string[] = []
     let hookActivation: 'active' | 'preserved-inactive' = 'active'
     for (const file of input.recoveryFiles ?? []) {
-      const recoveryPath = `${input.receiverPath}/.forca-recovery/${input.repositoryId}/${file.path}`
+      const recoveryPath = `${input.receiverPath}/.devbox-recovery/${input.repositoryId}/${file.path}`
       try {
         await this.dependencies.files.write(recoveryPath, file.contents, file.mode)
         recoveryFiles.push(recoveryPath)

@@ -25,11 +25,11 @@ export const DEVBOX_ERROR_CODES = [
 export type DevboxErrorCode = (typeof DEVBOX_ERROR_CODES)[number]
 
 export const DEVBOX_ERROR_MESSAGES: Readonly<Record<DevboxErrorCode, string>> = {
-  feature_disabled: 'Devbox is disabled in this Forca build.',
+  feature_disabled: 'Devbox is disabled in this build.',
   profile_not_found: 'The Devbox profile was not found.',
   profile_malformed: 'The Devbox profile is malformed and Devbox has been disabled.',
   profile_version_unsupported:
-    'The Devbox profile was written by a newer Forca build and Devbox has been disabled.',
+    'The Devbox profile was written by a newer build and Devbox has been disabled.',
   profile_id_invalid: 'The Devbox profile identifier is invalid.',
   journal_corrupt: 'The Devbox operation journal is corrupt and needs explicit recovery.',
   journal_truncated: 'The Devbox operation journal has an incomplete tail and needs recovery.',

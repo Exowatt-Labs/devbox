@@ -10,7 +10,7 @@ import {
 } from './devbox-job-supervisor'
 
 function root(): string {
-  return mkdtempSync(join(tmpdir(), 'forca-devbox-job-'))
+  return mkdtempSync(join(tmpdir(), 'devbox-job-'))
 }
 
 function transportFixture() {
@@ -49,7 +49,7 @@ function transportFixture() {
 }
 
 const DENIED_JOB_ENVIRONMENT_KEYS = [
-  'ORCA_DEVBOX_BRIDGE_CAPABILITY',
+  'DEVBOX_BRIDGE_CAPABILITY',
   'DEVBOX_BRIDGE_TOKEN',
   'DEVBOX_CAPABILITY',
   'SERVICE_API_KEY',
@@ -84,7 +84,7 @@ describe('DevboxJobSupervisor', () => {
     const second = await supervisor.launch(spec)
     expect(first.attached).toBe(true)
     expect(second.attached).toBe(true)
-    expect(first.job.unitName).toContain('forca-devbox-job-1-')
+    expect(first.job.unitName).toContain('devbox-job-1-')
     expect(first.job.cgroupPath).toContain(first.job.unitName)
     expect(fixture.jobs.size).toBe(1)
     expect(fixture.counts.creates).toBe(1)

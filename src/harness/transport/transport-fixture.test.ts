@@ -26,7 +26,7 @@ const requestFor = (rootDirectory: string, profileId: string, suffix: string) =>
   mode: 'two-way-safe' as const
 })
 
-describe('Forca Devbox real external transport', () => {
+describe('Devbox real external transport', () => {
   run(skipName(readiness), async () => {
     if (!readiness.binaryPath) {
       throw new Error('transport fixture entered without a resolved Mutagen binary')
@@ -87,7 +87,7 @@ describe('Forca Devbox real external transport', () => {
       expect(await direct.backend.listSessions()).toHaveLength(1)
       const parsed = await direct.cli.listSessions()
       expect(parsed).toHaveLength(1)
-      expect(parsed[0]?.labels['forca-devbox-backend']).toBe('mutagen')
+      expect(parsed[0]?.labels['devbox-backend']).toBe('mutagen')
       await direct.backend.flush()
       await direct.backend.pause()
       expect((await direct.backend.status()).phase).toBe('paused')

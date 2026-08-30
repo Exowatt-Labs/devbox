@@ -59,7 +59,7 @@ function nextStepFor(
     return 'No action required.'
   }
   if (reason === 'connection-disconnected') {
-    return 'Reconnect the Forca SSH connection or explicitly enroll a machine credential on the trusted Devbox.'
+    return 'Reconnect the Devbox SSH connection or explicitly enroll a machine credential on the trusted remote host.'
   }
   if (
     reason === 'host-untrusted' ||
@@ -83,7 +83,7 @@ function nextStepFor(
     return 'Revoke the provider-side identity if needed, then explicitly enroll a new generated Devbox identity.'
   }
   if (capability.class === 'machine-enrolled' && status === 'required') {
-    return 'Explicitly enroll this credential on the verified-trusted Devbox host and authorize every required provider host.'
+    return 'Explicitly enroll this credential on the verified remote host and authorize every required provider host.'
   }
   if (capability.class === 'forwarded-only') {
     return 'Reconnect the SSH agent-forwarding connection; this capability is intentionally unavailable while disconnected.'

@@ -34,7 +34,7 @@ describe('Devbox credential capability contracts', () => {
         statusRef: createDevboxCredentialStatusReference('status-github-machine'),
         status: 'required',
         enrollmentRef: createDevboxCredentialCapabilityReference('enrollment-github-main'),
-        hostRef: createDevboxCredentialHostReference('host-main-felipe-forca')
+        hostRef: createDevboxCredentialHostReference('host-main-felipe-devbox')
       },
       {
         class: 'oauth-per-host',
@@ -42,7 +42,7 @@ describe('Devbox credential capability contracts', () => {
         statusRef: createDevboxCredentialStatusReference('status-mcp-grafana'),
         status: 'expired',
         authorizationRef: createDevboxCredentialCapabilityReference('auth-grafana-main'),
-        hostRef: createDevboxCredentialHostReference('host-main-felipe-forca')
+        hostRef: createDevboxCredentialHostReference('host-main-felipe-devbox')
       },
       {
         class: 'unavailable',

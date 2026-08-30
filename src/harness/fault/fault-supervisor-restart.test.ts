@@ -26,10 +26,10 @@ function session(): DevboxSyncSessionIdentity {
     backend: 'mutagen',
     name: 'fault-session',
     labels: {
-      'forca-devbox-profile': request.profileId,
-      'forca-devbox-session': request.sessionId,
-      'forca-devbox-root-class': request.rootClassId,
-      'forca-devbox-backend': 'mutagen'
+      'devbox-profile': request.profileId,
+      'devbox-session': request.sessionId,
+      'devbox-root-class': request.rootClassId,
+      'devbox-backend': 'mutagen'
     }
   }
 }

@@ -163,7 +163,7 @@ export class AppSshKnownHostsStore {
       return
     }
     const hostToken = formatKnownHostsHost(endpoint)
-    const line = `${hostToken} ${key.type} ${key.blob.toString('base64')} orca-trusted ${key.fingerprint}\n`
+    const line = `${hostToken} ${key.type} ${key.blob.toString('base64')} devbox-trusted ${key.fingerprint}\n`
     const next =
       current.length === 0 || current.endsWith('\n') ? `${current}${line}` : `${current}\n${line}`
     writeSecureFile(this.path, next)

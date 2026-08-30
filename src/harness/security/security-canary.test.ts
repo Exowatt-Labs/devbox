@@ -27,7 +27,7 @@ import {
 const roots: string[] = []
 
 function root(): string {
-  const value = mkdtempSync(join(tmpdir(), 'forca-devbox-security-'))
+  const value = mkdtempSync(join(tmpdir(), 'devbox-security-'))
   roots.push(value)
   return value
 }
@@ -105,7 +105,7 @@ describe('Devbox credential security harness', () => {
         kind: 'ssh-transport',
         referenceId: 'security-ssh',
         targetId: 'security-target',
-        delivery: 'forca-managed'
+        delivery: 'devbox-managed'
       },
       {
         kind: 'provider-auth',
@@ -162,7 +162,7 @@ describe('Devbox credential security harness', () => {
       {
         capabilityId: 'security-capability',
         now: 1000,
-        env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+        env: { DEVBOX_PROFILES: '1' }
       }
     )
     expect(issued.ok).toBe(true)
@@ -237,7 +237,7 @@ describe('Devbox credential security harness', () => {
 
     const journal = new DevboxOperationJournal({
       journalPath: join(fixtureRoot, 'journal.jsonl'),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+      env: { DEVBOX_PROFILES: '1' }
     })
     const journalContext = {
       profile: { id: 'security-profile', defaultAuthority: 'remote' } as DevboxProfileV1,
@@ -274,7 +274,7 @@ describe('Devbox credential security harness', () => {
       platform: 'test',
       arch: 'test',
       osRelease: 'test',
-      orcaChannel: 'dev'
+      devboxChannel: 'dev'
     })
 
     expectNoCanary(bundle.payload)

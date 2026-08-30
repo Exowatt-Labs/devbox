@@ -275,7 +275,7 @@ export async function runPrerequisiteChecks(
       '--dry-run',
       ...DEVBOX_REQUIRED_RSYNC_OPTIONS,
       '/dev/null',
-      '/tmp/forca-devbox-preflight'
+      '/tmp/devbox-preflight'
     ]
   })
   const rsyncOk =

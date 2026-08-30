@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import type { DevboxWorkspaceGenerationLease } from './devbox-workspace-generation-manager'
 
-const LEASE_DIR = '.forca-generation-leases'
+const LEASE_DIR = '.devbox-generation-leases'
 
 const invalid = (field: string): DevboxError =>
   createDevboxError('operation_conflict', { context: { field } })

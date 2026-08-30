@@ -10,7 +10,7 @@ export async function cleanupRemoteAgents(
   runner: DevboxSshRunner,
   profile: ProfileCleanupIdentity
 ): Promise<void> {
-  const profileState = `.local/state/forca-devbox/${profile.id}`
+  const profileState = `.local/state/devbox/${profile.id}`
   const script = [
     'set -u',
     `profile_state="$HOME/${profileState}"`,

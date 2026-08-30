@@ -41,7 +41,7 @@ function bytes(value: string): number {
 }
 
 function marker(jobId: string, dropped: number, reason: string): string {
-  return `[forca-devbox dropped ${dropped} bytes for ${jobId}: ${reason}]\n`
+  return `[devbox dropped ${dropped} bytes for ${jobId}: ${reason}]\n`
 }
 
 function truncateUtf8(value: string, maxBytes: number): string {

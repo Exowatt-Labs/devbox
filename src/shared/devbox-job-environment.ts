@@ -1,6 +1,6 @@
 // Bare AUTH remains valid for SSH_AUTH_SOCK; only credential-bearing forms are denied.
 export const DEVBOX_JOB_ENVIRONMENT_DENIED_KEY_PATTERNS = [
-  /^ORCA_DEVBOX_BRIDGE_CAPABILITY$/i,
+  /^DEVBOX_BRIDGE_CAPABILITY$/i,
   /(?:^|_)(?:BRIDGE|CAPABILITY)(?:_|$)/i,
   /(?:^|_)(?:API[_-]?KEY|ACCESS[_-]?KEY|AUTHORIZATION|AUTH[_-]?(?:TOKEN|KEY|SECRET|CREDENTIALS?)|CREDENTIALS?|PASSWORD|PASSWD|PRIVATE[_-]?KEY|SECRET|TOKEN)(?:_|$)/i
 ] as const

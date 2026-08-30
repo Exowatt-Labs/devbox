@@ -81,12 +81,12 @@ export class DevboxProvisioner {
     const username = this.profile.sshTarget.identity.username
     const root =
       options.generationRoot ??
-      `/home/${username}/.local/state/forca-devbox/${this.profile.id}/generations`
+      `/home/${username}/.local/state/devbox/${this.profile.id}/generations`
     const generation = `${root}/${manifest}`
     const current = options.currentLink ?? `${root}/../current`
     const backup =
       options.backupRoot ??
-      `/home/${username}/.local/state/forca-devbox/${this.profile.id}/backups/${id}`
+      `/home/${username}/.local/state/devbox/${this.profile.id}/backups/${id}`
     const drift: DevboxProvisionResult['drift'][number][] = [
       {
         component: 'base-package',

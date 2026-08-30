@@ -26,7 +26,7 @@ function withRemoteCliBridgeEnv(
   const merged = { ...env }
   if (bridge) {
     const delimiter = bridge.pathDelimiter ?? ':'
-    const scopedLaunch = envToDelete?.includes('ORCA_REMOTE_CLI_BIN_DIR') === true
+    const scopedLaunch = envToDelete?.includes('DEVBOX_REMOTE_CLI_BIN_DIR') === true
     const pathKey = merged.PATH !== undefined ? 'PATH' : merged.Path !== undefined ? 'Path' : null
     if (scopedLaunch && pathKey) {
       merged[pathKey] = merged[pathKey]
@@ -49,10 +49,10 @@ function withRemoteCliBridgeEnv(
             ? `${bridge.binDir}${delimiter}${pathValue}`
             : bridge.binDir
     }
-    merged.ORCA_REMOTE_CLI_BIN_DIR = bridge.binDir
-    merged.ORCA_RELAY_DIR = bridge.relayDir
-    merged.ORCA_RELAY_NODE_PATH = bridge.nodePath
-    merged.ORCA_RELAY_SOCKET_PATH = bridge.sockPath
+    merged.DEVBOX_REMOTE_CLI_BIN_DIR = bridge.binDir
+    merged.DEVBOX_RELAY_DIR = bridge.relayDir
+    merged.DEVBOX_RELAY_NODE_PATH = bridge.nodePath
+    merged.DEVBOX_RELAY_SOCKET_PATH = bridge.sockPath
     if (bridge.mcpOAuthBridgePath) {
       merged.PI_MCP_OAUTH_BRIDGE_COMMAND = bridge.mcpOAuthBridgePath
     } else {
@@ -62,7 +62,7 @@ function withRemoteCliBridgeEnv(
   for (const key of envToDelete ?? []) {
     delete merged[key]
   }
-  // Inline the tiny p10k helper used by forca's bridge environment builder.
+  // Inline the tiny p10k helper used by devbox's bridge environment builder.
   if (!envToDelete?.includes('POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD')) {
     merged.POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD ??= 'true'
   }
@@ -78,7 +78,7 @@ describe('T-006 adversarial audit', () => {
       profileId: 'profile-1',
       profileStore,
       journalRoot: '/unused',
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '0' },
+      env: { DEVBOX_PROFILES: '0' },
       supervisorFactory,
       onStatus,
       now: () => 1
@@ -91,23 +91,23 @@ describe('T-006 adversarial audit', () => {
   })
 
   it('removes the unrestricted helper from scoped PATH while retaining OAuth relay access', () => {
-    const helperDir = '/remote/.orca-relay/bin'
+    const helperDir = '/remote/.devbox-relay/bin'
     const environment = withRemoteCliBridgeEnv(
       {
         binDir: helperDir,
-        relayDir: '/remote/.orca-relay',
+        relayDir: '/remote/.devbox-relay',
         nodePath: '/remote/node',
-        sockPath: '/remote/.orca-relay/relay.sock',
-        mcpOAuthBridgePath: '/remote/.orca-relay/bin/forca-mcp-oauth'
+        sockPath: '/remote/.devbox-relay/relay.sock',
+        mcpOAuthBridgePath: '/remote/.devbox-relay/bin/devbox-mcp-oauth'
       },
       { PATH: `${helperDir}:/usr/bin` },
-      ['ORCA_REMOTE_CLI_BIN_DIR']
+      ['DEVBOX_REMOTE_CLI_BIN_DIR']
     )
 
-    expect(environment.ORCA_REMOTE_CLI_BIN_DIR).toBeUndefined()
+    expect(environment.DEVBOX_REMOTE_CLI_BIN_DIR).toBeUndefined()
     expect(environment.PATH?.split(':')).not.toContain(helperDir)
-    expect(environment.ORCA_RELAY_SOCKET_PATH).toBe('/remote/.orca-relay/relay.sock')
-    expect(environment.PI_MCP_OAUTH_BRIDGE_COMMAND).toBe('/remote/.orca-relay/bin/forca-mcp-oauth')
+    expect(environment.DEVBOX_RELAY_SOCKET_PATH).toBe('/remote/.devbox-relay/relay.sock')
+    expect(environment.PI_MCP_OAUTH_BRIDGE_COMMAND).toBe('/remote/.devbox-relay/bin/devbox-mcp-oauth')
   })
 
   it('proves disable blocks relinquishment when an owned session is still active', async () => {
@@ -118,10 +118,10 @@ describe('T-006 adversarial audit', () => {
       backend: 'mutagen',
       name: 'working',
       labels: {
-        'forca-devbox-profile': 'profile-1',
-        'forca-devbox-session': 'profile-1-working',
-        'forca-devbox-root-class': 'working',
-        'forca-devbox-backend': 'mutagen'
+        'devbox-profile': 'profile-1',
+        'devbox-session': 'profile-1-working',
+        'devbox-root-class': 'working',
+        'devbox-backend': 'mutagen'
       }
     }
     const status = () => ({
@@ -187,7 +187,7 @@ describe('T-006 adversarial audit', () => {
   })
 
   it('keeps dropped workload markers outside diagnostics', () => {
-    const rootDir = mkdtempSync(join(tmpdir(), 'forca-devbox-audit-'))
+    const rootDir = mkdtempSync(join(tmpdir(), 'devbox-audit-'))
     const logs = new DevboxJobLogStore({ rootDir, perJobBytes: 100, globalBytes: 200 })
     logs.append('job-1', 'x'.repeat(100))
     const result = logs.append('job-1', 'x')

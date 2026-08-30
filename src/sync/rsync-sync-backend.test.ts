@@ -134,7 +134,7 @@ describe('RsyncSyncBackend', () => {
   })
 
   it('uses injected rsync invocation, canonical filters, and never deletes', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'forca-devbox-rsync-'))
+    const root = mkdtempSync(join(tmpdir(), 'devbox-rsync-'))
     try {
       const commandRunner = vi.fn<RsyncCommandRunner>().mockResolvedValue({
         exitCode: 0,
@@ -225,10 +225,10 @@ describe('RsyncSyncBackend', () => {
       backend: 'rsync-fallback',
       name: 'foreign',
       labels: {
-        'forca-devbox-profile': 'foreign-profile',
-        'forca-devbox-session': 'foreign-session',
-        'forca-devbox-root-class': 'working',
-        'forca-devbox-backend': 'rsync-fallback'
+        'devbox-profile': 'foreign-profile',
+        'devbox-session': 'foreign-session',
+        'devbox-root-class': 'working',
+        'devbox-backend': 'rsync-fallback'
       }
     })
     sessionStore.upsert({
@@ -238,10 +238,10 @@ describe('RsyncSyncBackend', () => {
       backend: 'rsync-fallback',
       name: 'foreign-same-id',
       labels: {
-        'forca-devbox-profile': 'foreign-profile',
-        'forca-devbox-session': 'session-1',
-        'forca-devbox-root-class': 'working',
-        'forca-devbox-backend': 'rsync-fallback'
+        'devbox-profile': 'foreign-profile',
+        'devbox-session': 'session-1',
+        'devbox-root-class': 'working',
+        'devbox-backend': 'rsync-fallback'
       }
     })
     const { backend } = makeBackend({ sessionStore })

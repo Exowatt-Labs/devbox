@@ -43,7 +43,7 @@ const profile: DevboxProfileV1 = {
 }
 
 function root(): string {
-  return mkdtempSync(join(tmpdir(), 'forca-devbox-orchestrator-'))
+  return mkdtempSync(join(tmpdir(), 'devbox-orchestrator-'))
 }
 
 function fakeSupervisor(counters: {
@@ -164,7 +164,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: { loadProfile: vi.fn() } as never,
       journalRoot: root(),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+      env: { DEVBOX_PROFILES: '1' },
       jobs: { status, cancel, tailLog } as never
     })
 
@@ -187,7 +187,7 @@ describe('DevboxOrchestrator', () => {
         profileId: profile.id,
         profileStore: store,
         journalRoot: join(profileRoot, 'journals'),
-        env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+        env: { DEVBOX_PROFILES: '1' },
         supervisorFactory: factory
       })
     const first = make()
@@ -219,7 +219,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+      env: { DEVBOX_PROFILES: '1' },
       supervisorFactory: () => supervisor as never,
       jobs: { launch, waitForCompletion } as never,
       generation: {
@@ -260,7 +260,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+      env: { DEVBOX_PROFILES: '1' },
       supervisorFactory: () => supervisor as never,
       jobs: { launch } as never,
       generation: {
@@ -290,7 +290,7 @@ describe('DevboxOrchestrator', () => {
       profileId: profile.id,
       profileStore: store,
       journalRoot: join(profileRoot, 'journals'),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' },
+      env: { DEVBOX_PROFILES: '1' },
       supervisorFactory: () => supervisor as never,
       ports: {
         inspectListener: async () => ({ address: '0.0.0.0', kind: 'wildcard' as const }),

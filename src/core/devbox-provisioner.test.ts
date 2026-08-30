@@ -77,7 +77,7 @@ const cache = {
   mutagen: new Uint8Array(Buffer.from('mutagen'))
 }
 function fixture(overrides: { sudo?: boolean; failGeneration?: boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'forca-devbox-provision-')),
+  const root = mkdtempSync(join(tmpdir(), 'devbox-provision-')),
     requests: DevboxProvisionExecRequest[] = [],
     state: DevboxProvisionState = {
       files: {},
@@ -87,7 +87,7 @@ function fixture(overrides: { sudo?: boolean; failGeneration?: boolean } = {}) {
     },
     journal = new DevboxOperationJournal({
       journalPath: join(root, 'journal.jsonl'),
-      env: { ORCA_FEATURE_DEVBOX_PROFILES: '1' }
+      env: { DEVBOX_PROFILES: '1' }
     })
   let failed = overrides.failGeneration ?? false
   const remote = async (request: DevboxProvisionExecRequest) => {

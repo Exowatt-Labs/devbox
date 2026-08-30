@@ -12,7 +12,7 @@ import type {
 } from '../../sync/devbox-sync-backend'
 import { RsyncSyncBackend } from '../../sync/rsync-sync-backend'
 
-const resourceRoot = mkdtempSync(join(tmpdir(), 'forca-devbox-fault-resource-'))
+const resourceRoot = mkdtempSync(join(tmpdir(), 'devbox-fault-resource-'))
 
 afterAll(() => {
   rmSync(resourceRoot, { recursive: true, force: true })

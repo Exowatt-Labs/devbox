@@ -11,7 +11,7 @@ procedure.
 
 Devbox local recovery state is under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`
 with `profiles/`, `generations/`, and `mutagen/` subdirectories. The remote state root
-remains `$HOME/.local/state/forca-devbox/<profile>`. Mutagen v0.18.1 is an external,
+is `$HOME/.local/state/devbox/<profile>`. Mutagen v0.18.1 is an external,
 managed binary and is not bundled. Install the standalone executable with
 `https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh`
 after authenticating to the private GitHub repository with `gh auth login` or setting
@@ -19,20 +19,20 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 
 ## Before any incident action
 
-Use the same feature-enabled environment for the Forca app and CLI:
+Use the same feature-enabled environment for the Devbox app and CLI:
 
 ```bash
-export ORCA_FEATURE_DEVBOX_PROFILES=1
+export DEVBOX_PROFILES=1
 ```
 
-If the CLI says the runtime is unavailable, start or reopen the Forca runtime and then
+If the CLI says the runtime is unavailable, start or reopen the Devbox runtime and then
 retry. The CLI's documented runtime recovery prompt is:
 
 ```bash
-forca open
+devbox open
 ```
 
-Identify the profile ID from the saved Devbox profile or the Forca settings surface.
+Identify the profile ID from the saved Devbox profile or the Devbox settings surface.
 Every command below requires the existing profile to be loaded by the running runtime.
 Start with a read-only status check:
 
@@ -46,15 +46,15 @@ sync observation fields when they are present. The human formatter intentionally
 only a compact subset; use JSON for incident evidence.
 
 If a command returns `feature_disabled`, stop and correct the environment. If it
-returns `offline`, first run `forca open`, then repeat `status`. If it returns
+returns `offline`, first run `devbox open`, then repeat `status`. If it returns
 `ssh_identity_mismatch`, do not retry mutating commands: re-verify the exact SSH
-endpoint and host key in Forca first.
+endpoint and host key in Devbox first.
 
 ## Recovery rules
 
 - Keep the current authority side. Network loss and laptop sleep do not expire an
   authority epoch.
-- Do not start a second Forca instance, a second sync session, or an unlabelled
+- Do not start a second Devbox instance, a second sync session, or an unlabelled
   Mutagen session.
 - Do not run raw `rsync --delete`, reset Git, remove `.git`, remove session files, or
   edit Devbox witness/journal files by hand.
@@ -87,7 +87,7 @@ devbox sync --profile <profile-id> --json
 devbox status --profile <profile-id> --json
 ```
 
-The command uses Forca's runtime path; it does not open a second CLI-to-host SSH
+The command uses Devbox's runtime path; it does not open a second CLI-to-host SSH
 connection. A successful status must identify the expected profile and must not claim
 `two-way-safe` if the capability is `degraded-directional`.
 
@@ -98,7 +98,7 @@ is to keep the profile disabled or use an operator-approved configured fallback,
 its directional limitation recorded. Do not claim hot two-way sync until Mutagen is
 approved and supplied.
 
-### 2. Forca was killed during a generation or consistent run
+### 2. Devbox was killed during a generation or consistent run
 
 The generation manager recovers its app-owned generation root before creating the next
 generation. Unusable generation directories and incomplete staging directories are
@@ -143,7 +143,7 @@ command must not be treated as one.
 ### Residual Mutagen daemon or agent cleanup
 
 `devbox disable` is the supported cleanup boundary. It re-queries the app-private
-Mutagen namespace by `forca-devbox-profile=<profile-id>`, flushes best-effort,
+Mutagen namespace by `devbox-profile=<profile-id>`, flushes best-effort,
 terminates every session carrying the complete Devbox label set, verifies that the
 selector is empty, and stops the app-private daemon. It then makes a conservative
 best-effort pass over the remote process table for `mutagen-agent` processes whose
@@ -174,7 +174,7 @@ A sync observation with `freshness: "stale"` or `"unknown"`, a lifecycle `offlin
 error, or a disconnected terminal indicates that the control/sync path is not current.
 A remote job's status and bounded log tail are separate from the mirror's freshness.
 
-**Recover:** when SSH and the Forca runtime are reachable again:
+**Recover:** when SSH and the Devbox runtime are reachable again:
 
 ```bash
 devbox sync --profile <profile-id> --json
@@ -283,7 +283,7 @@ devbox handoff --profile <profile-id> --json
 ```
 
 It fails with a blocked-operation response because no `devbox:handoff` IPC channel is
-registered. Do not simulate handoff with `devbox pair --force`, a second Forca process,
+registered. Do not simulate handoff with `devbox pair --force`, a second Devbox process,
 or edits to witness/journal files. Even the typed takeover form is intentionally
 rejected:
 
@@ -349,7 +349,7 @@ can diagnose which provider capability expired or repair it.
 If a Devbox operation returns `auth_required`, `bridge_denied`, or
 `bridge_scope_denied`, stop retrying that operation and do not copy an auth cache or
 secret into the workspace. Re-verify the exact SSH target if the error names a changed
-endpoint or host key. Use the existing Phi/Forca OAuth flow for the affected provider
+endpoint or host key. Use the existing provider OAuth flow for the affected provider
 when it is available, then retry only the dependent operation. Launching Phi itself
 requires the existing bridge identifiers:
 
