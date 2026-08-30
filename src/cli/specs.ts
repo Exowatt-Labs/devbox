@@ -31,10 +31,16 @@ export const COMMAND_SPECS: CommandSpec[] = [
   },
   {
     path: ['shell'],
-    summary: 'Open a persistent reattachable tmux terminal on the Devbox host',
-    usage: 'devbox shell [--profile <id>] [--name <s>] | --list | --kill <s>',
-    allowedFlags: [...COMMON, 'name', 'list', 'kill'],
-    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.']
+    summary: 'Manage persistent tmux shells on the Devbox host',
+    usage: 'devbox shell [<id-or-name>] | new [name] | ls | rm <id-or-name> | rm --all',
+    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all'],
+    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.'],
+    examples: [
+      'devbox shell             # attach to the most recently used (or create session 1)',
+      'devbox shell new agents  # create and attach a fresh named session',
+      'devbox shell ls          # list sessions and mark the most recently used',
+      'devbox shell rm agents   # close one session; use rm --all for this profile'
+    ]
   },
   {
     path: ['phi'],

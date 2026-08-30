@@ -28,9 +28,12 @@ import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
 import {
   attachDevboxShell,
+  killAllDevboxShells,
   killDevboxShell,
   listDevboxShellSessions,
+  newDevboxShell,
   type DevboxShellAttachResult,
+  type DevboxShellKillAllResult,
   type DevboxShellKillResult,
   type DevboxShellListResult
 } from './shell'
@@ -80,9 +83,11 @@ export type DevboxServiceLike = {
     kind: 'terminal' | 'agent',
     command?: readonly string[]
   ): Promise<unknown>
-  shellAttach(profileId: string, name: string): Promise<DevboxShellAttachResult>
+  shellAttach(profileId: string, target?: string): Promise<DevboxShellAttachResult>
+  shellNew(profileId: string, name?: string): Promise<DevboxShellAttachResult>
   shellList(profileId: string): Promise<DevboxShellListResult>
-  shellKill(profileId: string, name: string): Promise<DevboxShellKillResult>
+  shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>
+  shellKillAll(profileId: string): Promise<DevboxShellKillAllResult>
   launchPhi(
     profileId: string,
     localPath: string,
@@ -145,20 +150,15 @@ export class DevboxService implements DevboxServiceLike {
     return normalizeLaunchResult(value)
   }
 
-  shellAttach(profileId: string, name: string): Promise<DevboxShellAttachResult> {
-    const target = this.sshTarget(profileId)
-    return attachDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.ssh, target.endpoint)
-  }
+  shellAttach(profileId: string, targetName?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.ssh, target.endpoint) }
 
-  shellList(profileId: string): Promise<DevboxShellListResult> {
-    const target = this.sshTarget(profileId)
-    return listDevboxShellSessions(profileId, target.ssh)
-  }
+  shellNew(profileId: string, name?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.ssh, target.endpoint) }
 
-  shellKill(profileId: string, name: string): Promise<DevboxShellKillResult> {
-    const target = this.sshTarget(profileId)
-    return killDevboxShell(profileId, name, target.ssh)
-  }
+  shellList(profileId: string): Promise<DevboxShellListResult> { const target = this.sshTarget(profileId); return listDevboxShellSessions(profileId, target.ssh) }
+
+  shellKill(profileId: string, targetName: string): Promise<DevboxShellKillResult> { const target = this.sshTarget(profileId); return killDevboxShell(profileId, targetName, target.ssh) }
+
+  shellKillAll(profileId: string): Promise<DevboxShellKillAllResult> { const target = this.sshTarget(profileId); return killAllDevboxShells(profileId, target.ssh) }
 
   async launchPhi(
     profileId: string,

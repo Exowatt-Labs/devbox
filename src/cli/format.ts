@@ -119,16 +119,26 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
   } else if (command === 'ports open') {
     lines.push(`localPort: ${stringValue(record.localPort)}`)
     lines.push(`remotePort: ${stringValue(record.remotePort)}`)
-  } else if (command === 'shell --list') {
+  } else if (command === 'shell ls') {
     lines.push(`profile: ${stringValue(record.profileId)}`)
+    lines.push('ID  NAME  CREATED  ATTACHED  LAST-USED  COMMAND/TITLE')
     const sessions = Array.isArray(record.sessions) ? record.sessions : []
     for (const item of sessions) {
       const session = asRecord(item)
-      lines.push(`${stringValue(session.name)} — created ${stringValue(session.created)}, attached ${String(session.attached === true)}, command ${stringValue(session.currentCommand, 'unknown')}`)
+      const marker = session.mostRecent === true ? '*' : ' '
+      const name = stringValue(session.name, '-')
+      const commandTitle = [stringValue(session.currentCommand, 'unknown'), stringValue(session.currentTitle, '')]
+        .filter((value) => value.length > 0)
+        .join(' / ')
+      lines.push(`${marker} ${stringValue(session.id)}  ${name}  ${formatShellTimestamp(session.created)}  ${session.attached === true ? 'yes' : 'no'}  ${formatShellTimestamp(session.lastUsed)}  ${commandTitle}`)
     }
-  } else if (command === 'shell --kill') {
+  } else if (command === 'shell rm') {
     lines.push(`profile: ${stringValue(record.profileId)}`)
-    lines.push(`session: ${stringValue(record.name)}`)
+    lines.push(`session: ${stringValue(record.sessionName)}`)
+    lines.push(`killed: ${String(record.killed === true)}`)
+  } else if (command === 'shell rm --all') {
+    lines.push(`profile: ${stringValue(record.profileId)}`)
+    lines.push(`sessions: ${stringValue(record.count, '0')}`)
     lines.push(`killed: ${String(record.killed === true)}`)
   } else if (Object.keys(record).length === 0) {
     lines.push('completed: true')
@@ -191,6 +201,11 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function stringValue(value: unknown, fallback = 'unknown'): string {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : fallback
+}
+
+function formatShellTimestamp(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {return '-'}
+  return new Date(value * 1000).toISOString()
 }
 
 function formatShape(value: Record<string, string | boolean>): string {

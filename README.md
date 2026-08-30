@@ -26,7 +26,9 @@ Installing the binary is the opt-in; everyday commands work with zero required e
 ```sh
 devbox profile list
 devbox status
-devbox shell
+devbox shell                 # attach to the most recent (or create session 1)
+devbox shell new agents       # create another named shell
+devbox shell ls               # list sessions; rm <id-or-name> closes one
 devbox run -- /bin/sh -c 'echo hello'
 devbox jobs log --job-id <job-id>
 devbox ports open --remote-port 8080

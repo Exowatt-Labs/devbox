@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 import {
+  allocateDevboxShellId,
   assertDevboxShellSessionName,
   buildDevboxShellAttachCommand,
   buildDevboxShellKillCommand,
@@ -9,7 +10,11 @@ import {
   DEVBOX_SHELL_INSTALL_COMMAND,
   ensureDevboxTmux,
   listDevboxShellSessions,
-  sanitizeDevboxShellComponent
+  parseDevboxShellSessionLine,
+  parseDevboxShellSessionName,
+  sanitizeDevboxShellComponent,
+  selectMostRecentDevboxShellSession,
+  killDevboxShell
 } from './shell'
 
 function runnerFor(
@@ -29,27 +34,50 @@ function runnerFor(
 }
 
 describe('devbox shell session names and remote argv', () => {
-  it('sanitizes profile/name components while retaining the owned prefix', () => {
+  it('encodes ids and sanitized friendly names, then round-trips them strictly', () => {
     expect(sanitizeDevboxShellComponent(' worker / one ')).toBe('worker-one')
-    expect(buildDevboxShellSessionName('roam', ' worker / one ')).toBe('devbox-roam-worker-one')
-    expect(buildDevboxShellAttachCommand('roam', 'main', '/home/felipe/roam')).toBe(
-      "tmux new-session -A -s 'devbox-roam-main' -c '/home/felipe/roam'"
+    const sessionName = buildDevboxShellSessionName('roam', 3, ' worker / one ')
+    expect(sessionName).toBe('devbox-roam-3-worker-one')
+    expect(parseDevboxShellSessionName('roam', sessionName)).toEqual({
+      id: 3,
+      name: 'worker-one',
+      sessionName
+    })
+    expect(buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam')).toBe(
+      "tmux new-session -A -s 'devbox-roam-3-worker-one' -c '/home/felipe/roam'"
     )
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
-    expect(buildDevboxShellKillCommand('roam', 'main')).toBe(
-      "tmux kill-session -t 'devbox-roam-main'"
+    expect(buildDevboxShellKillCommand(sessionName)).toBe(
+      "tmux kill-session -t 'devbox-roam-3-worker-one'"
     )
   })
 
-  it('refuses foreign or malformed names on kill/list ownership checks', () => {
+  it('refuses foreign or malformed names on ownership checks', () => {
     expect(() => assertDevboxShellSessionName('roam', 'other-main')).toThrow('outside the Devbox prefix')
     expect(() => assertDevboxShellSessionName('roam', 'devbox-roam-foo/bar')).toThrow(
       'outside the Devbox naming policy'
     )
+    expect(parseDevboxShellSessionName('roam', 'devbox-roam-1-')).toBeUndefined()
+    expect(parseDevboxShellSessionName('roam', 'devbox-other-1')).toBeUndefined()
+  })
+
+  it('allocates the lowest free positive id and reuses ids after removal', () => {
+    expect(allocateDevboxShellId([{ id: 2 }, { id: 4 }])).toBe(1)
+    expect(allocateDevboxShellId([{ id: 1 }, { id: 3 }, { id: 4 }])).toBe(2)
+    expect(allocateDevboxShellId([])).toBe(1)
+  })
+
+  it('selects MRU from tmux activity, with creation and id tie breaks', () => {
+    const sessions = [
+      parseDevboxShellSessionLine('roam', 'devbox-roam-1\t1710000000\t0\t1710000010\tbash\tone')!,
+      parseDevboxShellSessionLine('roam', 'devbox-roam-2-agents\t1710000001\t1\t1710000020\tpython\ttwo')!,
+      parseDevboxShellSessionLine('roam', 'devbox-roam-3\t1710000002\t0\t1710000005\tzsh\tthree')!
+    ]
+    expect(selectMostRecentDevboxShellSession(sessions)?.id).toBe(2)
   })
 })
 
-describe('devbox shell tmux prerequisite', () => {
+describe('devbox shell tmux prerequisite and listing', () => {
   it('installs tmux through non-interactive sudo when it is missing', async () => {
     let checked = false
     const output: string[] = []
@@ -80,22 +108,53 @@ describe('devbox shell tmux prerequisite', () => {
     )
   })
 
-  it('lists only profile-owned sessions with stable parsed fields', async () => {
+  it('lists only profile-owned sessions with ids, names, activity, and pane metadata', async () => {
     const { runner } = runnerFor(async (command) => {
       if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
       return [
-        'devbox-roam-main\t1710000000\t1\tbash',
-        'devbox-roam-worker\t1710000001\t0\tphi',
-        'devbox-other-main\t1710000002\t0\tzsh',
+        'devbox-roam-1\t1710000000\t1\t1710000010\tbash\tmain',
+        'devbox-roam-2-worker\t1710000001\t0\t1710000020\tphi\tworker',
+        'devbox-other-9\t1710000002\t0\t1710000030\tzsh\tforeign',
+        'devbox-roam-malformed\t1710000003\t0\t1710000040\tbad\tbad',
         ''
       ].join('\n')
     })
     await expect(listDevboxShellSessions('roam', runner)).resolves.toEqual({
       profileId: 'roam',
+      mostRecentId: 2,
       sessions: [
-        { name: 'devbox-roam-main', created: 1710000000, attached: true, currentCommand: 'bash' },
-        { name: 'devbox-roam-worker', created: 1710000001, attached: false, currentCommand: 'phi' }
+        {
+          id: 1,
+          sessionName: 'devbox-roam-1',
+          created: 1710000000,
+          attached: true,
+          lastUsed: 1710000010,
+          currentCommand: 'bash',
+          currentTitle: 'main',
+          mostRecent: false
+        },
+        {
+          id: 2,
+          name: 'worker',
+          sessionName: 'devbox-roam-2-worker',
+          created: 1710000001,
+          attached: false,
+          lastUsed: 1710000020,
+          currentCommand: 'phi',
+          currentTitle: 'worker',
+          mostRecent: true
+        }
       ]
     })
+  })
+
+  it('lists existing sessions when an attach target is unknown', async () => {
+    const { runner } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      return 'devbox-roam-1\t1710000000\t0\t1710000001\tbash\tmain\n'
+    })
+    await expect(killDevboxShell('roam', 'missing', runner)).rejects.toThrow(
+      "No Devbox shell session matches 'missing'. Existing sessions: 1"
+    )
   })
 })

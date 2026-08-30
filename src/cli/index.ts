@@ -127,6 +127,10 @@ function printHelp(path: readonly string[], write: (line: string) => void = cons
   if (spec) {
     write(`${spec.summary}\n\nUsage: ${spec.usage}`)
     for (const note of spec.notes ?? []) {write(`\n${note}`)}
+    if (spec.examples && spec.examples.length > 0) {
+      write('\nExamples:')
+      for (const example of spec.examples) {write(`  ${example}`)}
+    }
     return
   }
   write(`Devbox standalone CLI

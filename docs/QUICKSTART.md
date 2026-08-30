@@ -171,17 +171,33 @@ sensitive workload data.
 
 ## Persistent terminal (`devbox shell`)
 
-`devbox shell` opens a tmux-managed terminal on the profile's remote host at the
-profile remote root. If the network drops or the terminal window closes, tmux keeps
-the terminal and its long-running work running. Run `devbox shell` again to attach to
-the `devbox-<profile>-main` session, or choose another suffix with `--name <s>`. Use
-`Ctrl-b d` to detach cleanly; closing the window is equally safe. List owned sessions
-with `devbox shell --list` (add `--json` for scripts), and stop one with
-`devbox shell --kill <s>`.
+`devbox shell` is a multi-session manager for tmux terminals on the selected profile's
+remote host. Every invocation enters a shell: bare `shell` attaches to the most recently
+used session, or creates session `1` when the profile has none. Sessions survive network
+drops and closed terminal windows; use `Ctrl-b d` to detach cleanly.
 
-The first shell/list/kill operation checks for `tmux`. If it is absent, Devbox uses
-only non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if
-that is unavailable, it prints the exact command to run and never prompts.
+```sh
+devbox shell             # attach to MRU, or create and attach session 1
+devbox shell new         # create the next fresh session and attach
+devbox shell new agents  # create a fresh session with the friendly name "agents"
+devbox shell 1           # attach by stable numeric id
+devbox shell agents      # attach by friendly name; unknown names fail with a listing
+devbox shell ls          # list this profile's sessions; add --json for scripts
+devbox shell rm 2        # close one session
+devbox shell rm --all    # close all sessions for this profile, without confirmation
+```
+
+The list shows ID, friendly name, creation time, attached state, last-used time, and
+pane command/title; `*` marks the most recently used session. IDs are stable for a
+session's lifetime, then the lowest free positive ID is reused. Session names are
+profile-scoped tmux names (`devbox-<profile>-<id>[-<name>]`), so there is no local
+mapping file to drift. `--profile <id>` applies to every verb. The old
+`--list`, `--kill <id-or-name>`, and `--name <name>` forms remain accepted as hidden
+aliases. `devbox shell ls --json` is also available for automation.
+
+The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
+non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
+unavailable, it prints the exact command to run and never prompts.
 
 ## Open a port
 

@@ -26,7 +26,8 @@ export const BOOLEAN_FLAGS = new Set([
   'yes',
   'consistent',
   'clear',
-  'list'
+  'list',
+  'all'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
@@ -52,6 +53,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     }
     if (!token.startsWith('--')) {
       if (commandPath[0] === 'profile' && commandPath[1] === 'use') {
+        positionalArgs.push(token)
+      } else if (commandPath[0] === 'shell' && commandPath.length === 1) {
         positionalArgs.push(token)
       } else {
         commandPath.push(token)

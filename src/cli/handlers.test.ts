@@ -10,9 +10,11 @@ function fixture() {
     status: vi.fn((id) => { calls.push(`status:${id}`); return { state: 'ready', profileId: id } }),
     disable: vi.fn(async (id) => { calls.push(`disable:${id}`); return { state: 'stopped', profileId: id } }),
     launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
-    shellAttach: vi.fn(async (id, name) => { calls.push(`shell:${id}:${name}`); return { profileId: id, name, exitCode: 0 } }),
-    shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, sessions: [] } }),
-    shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, name, killed: true as const } }),
+    shellAttach: vi.fn(async (id, target) => { calls.push(`shell:${id}:${target}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', ...(target === undefined ? {} : { name: target }), exitCode: 0 } }),
+    shellNew: vi.fn(async (id, name) => { calls.push(`shell-new:${id}:${name}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
+    shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
+    shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
+    shellKillAll: vi.fn(async (id) => { calls.push(`shell-kill-all:${id}`); return { profileId: id, count: 0, sessions: [], killed: true as const } }),
     launchPhi: vi.fn(async () => ({ handle: 'phi' })),
     runConsistent: vi.fn(async (_id, job) => ({ job, attached: false })),
     openPort: vi.fn(async () => ({ localPort: 4000, remotePort: 3000 })),
@@ -31,7 +33,8 @@ function context(
   service: DevboxServiceLike,
   flags: Record<string, string | boolean>,
   rawArgs: string[] = [],
-  selectedProfile?: HandlerContext['profile']
+  selectedProfile?: HandlerContext['profile'],
+  positionalArgs: string[] = []
 ): HandlerContext {
   return {
     service,
@@ -39,7 +42,8 @@ function context(
     cwd: '/workspace',
     json: true,
     rawArgs,
-    profile: selectedProfile
+    profile: selectedProfile,
+    positionalArgs
   }
 }
 
@@ -57,6 +61,12 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS.disable(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.sync(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['new', 'worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['ls']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', 'worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', '2']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', all: true }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', name: 'worker' }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', list: true }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', kill: 'worker' }))
@@ -67,7 +77,9 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS['ports open'](context(service, { profile: 'p1', 'remote-port': '3000' }))
     expect(calls).toEqual([
       'start:p1', 'status:p1', 'disable:p1', 'start:p1',
-      'shell:p1:main', 'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
+      'shell:p1:undefined', 'shell-new:p1:worker', 'shell:p1:worker',
+      'shell-list:p1', 'shell-kill:p1:worker', 'shell-kill:p1:2', 'shell-kill-all:p1',
+      'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
       'terminal:terminal'
     ])
     expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])

@@ -4,78 +4,55 @@ import { shellEscape } from '../ssh/shell-escape'
 
 export const DEVBOX_SHELL_INSTALL_COMMAND =
   'sudo -n apt-get install -y --no-install-recommends tmux'
-const DEFAULT_SHELL_NAME = 'main'
-const SESSION_COMPONENT_MAX_LENGTH = 96
+import {
+  DEVBOX_SHELL_SESSION_ID_PATTERN,
+  assertDevboxShellSessionName,
+  allocateDevboxShellId,
+  buildDevboxShellSessionName,
+  parseDevboxShellSessionLine,
+  selectMostRecentDevboxShellSession,
+  sanitizeDevboxShellComponent
+} from './shell-sessions'
+import type {
+  DevboxShellAttachResult,
+  DevboxShellKillAllResult,
+  DevboxShellKillResult,
+  DevboxShellListResult,
+  DevboxShellSession,
+  DevboxShellSessionIdentity
+} from './shell-sessions'
+export {
+  assertDevboxShellSessionName,
+  allocateDevboxShellId,
+  buildDevboxShellSessionName,
+  devboxShellSessionPrefix,
+  parseDevboxShellSessionLine,
+  parseDevboxShellSessionName,
+  selectMostRecentDevboxShellSession,
+  sanitizeDevboxShellComponent
+} from './shell-sessions'
+export type {
+  DevboxShellAttachResult,
+  DevboxShellKillAllResult,
+  DevboxShellKillResult,
+  DevboxShellListResult,
+  DevboxShellSession,
+  DevboxShellSessionIdentity
+} from './shell-sessions'
 
 type ShellOutput = (line: string) => void
 
-export type DevboxShellSession = {
-  name: string
-  created: number
-  attached: boolean
-  currentCommand: string
-}
-
-export type DevboxShellListResult = {
-  profileId: string
-  sessions: readonly DevboxShellSession[]
-}
-
-export type DevboxShellKillResult = {
-  profileId: string
-  name: string
-  killed: true
-}
-
-export type DevboxShellAttachResult = {
-  profileId: string
-  name: string
-  exitCode: number
-}
-
-export function sanitizeDevboxShellComponent(value: string, label = 'shell name'): string {
-  const sanitized = value
-    .trim()
-    .replace(/[^A-Za-z0-9._-]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-    .slice(0, SESSION_COMPONENT_MAX_LENGTH)
-  if (sanitized.length === 0) {
-    throw new Error(`${label} must contain at least one safe character.`)
-  }
-  return sanitized
-}
-
-export function devboxShellSessionPrefix(profileId: string): string {
-  return `devbox-${sanitizeDevboxShellComponent(profileId, 'profile id')}-`
-}
-
-export function buildDevboxShellSessionName(profileId: string, name = DEFAULT_SHELL_NAME): string {
-  return `${devboxShellSessionPrefix(profileId)}${sanitizeDevboxShellComponent(name)}`
-}
-
-export function assertDevboxShellSessionName(profileId: string, sessionName: string): void {
-  const prefix = devboxShellSessionPrefix(profileId)
-  if (!sessionName.startsWith(prefix) || sessionName.length === prefix.length) {
-    throw new Error(`Refusing tmux session outside the Devbox prefix: ${sessionName}`)
-  }
-  const suffix = sessionName.slice(prefix.length)
-  if (buildDevboxShellSessionName(profileId, suffix) !== sessionName) {
-    throw new Error(`Refusing tmux session outside the Devbox naming policy: ${sessionName}`)
-  }
-}
-
-export function buildDevboxShellAttachCommand(profileId: string, name: string, remoteRoot: string): string {
-  return `tmux new-session -A -s ${shellEscape(buildDevboxShellSessionName(profileId, name))} -c ${shellEscape(remoteRoot)}`
+/** Build the exact remote tmux command after the session name has been validated. */
+export function buildDevboxShellAttachCommand(sessionName: string, remoteRoot: string): string {
+  return `tmux new-session -A -s ${shellEscape(sessionName)} -c ${shellEscape(remoteRoot)}`
 }
 
 export function buildDevboxShellListCommand(): string {
-  const format = '#{session_name}\t#{session_created}\t#{session_attached}\t#{pane_current_command}'
+  const format = '#{session_name}\t#{session_created}\t#{session_attached}\t#{session_activity}\t#{pane_current_command}\t#{pane_title}'
   return `tmux list-sessions -F ${shellEscape(format)} 2>/dev/null || true`
 }
 
-export function buildDevboxShellKillCommand(profileId: string, name: string): string {
-  const sessionName = buildDevboxShellSessionName(profileId, name)
-  assertDevboxShellSessionName(profileId, sessionName)
+export function buildDevboxShellKillCommand(sessionName: string): string {
   return `tmux kill-session -t ${shellEscape(sessionName)}`
 }
 
@@ -122,19 +99,40 @@ export async function ensureDevboxTmux(
 
 export async function attachDevboxShell(
   profileId: string,
-  name: string,
+  target: string | undefined,
   remoteRoot: string,
   runner: DevboxSshRunner,
   endpoint: SshEndpoint,
   output?: ShellOutput
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
-  const sessionName = buildDevboxShellSessionName(profileId, name)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const identity = target === undefined
+    ? selectMostRecentDevboxShellSession(sessions) ?? createNextShellIdentity(profileId, sessions)
+    : resolveDevboxShellTarget(target, sessions)
   const exitCode = await runSystemSshInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(profileId, name, remoteRoot)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot)
   )
-  return { profileId, name: sessionName, exitCode }
+  return { ...identity, profileId, exitCode }
+}
+
+export async function newDevboxShell(
+  profileId: string,
+  name: string | undefined,
+  remoteRoot: string,
+  runner: DevboxSshRunner,
+  endpoint: SshEndpoint,
+  output?: ShellOutput
+): Promise<DevboxShellAttachResult> {
+  await ensureDevboxTmux(runner, output)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const identity = createNextShellIdentity(profileId, sessions, name)
+  const exitCode = await runSystemSshInteractive(
+    endpoint,
+    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot)
+  )
+  return { ...identity, profileId, exitCode }
 }
 
 export async function listDevboxShellSessions(
@@ -143,52 +141,91 @@ export async function listDevboxShellSessions(
   output?: ShellOutput
 ): Promise<DevboxShellListResult> {
   await ensureDevboxTmux(runner, output)
-  const prefix = devboxShellSessionPrefix(profileId)
-  const sessions = (await runner.command(buildDevboxShellListCommand()))
-    .split('\n')
-    .map(parseSession)
-    .filter((session): session is DevboxShellSession => session !== undefined)
-    .filter((session) => session.name.startsWith(prefix) && isOwnedSession(profileId, session.name))
-    .sort((left, right) => left.name.localeCompare(right.name))
-  return { profileId, sessions }
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const mostRecent = selectMostRecentDevboxShellSession(sessions)
+  const marked = sessions.map((session) => ({
+    ...session,
+    mostRecent: session.id === mostRecent?.id
+  }))
+  return { profileId, mostRecentId: mostRecent?.id ?? null, sessions: marked }
 }
 
 export async function killDevboxShell(
   profileId: string,
-  name: string,
+  target: string,
   runner: DevboxSshRunner,
   output?: ShellOutput
 ): Promise<DevboxShellKillResult> {
-  const sessionName = buildDevboxShellSessionName(profileId, name)
-  assertDevboxShellSessionName(profileId, sessionName)
   await ensureDevboxTmux(runner, output)
-  await runner.command(buildDevboxShellKillCommand(profileId, name))
-  return { profileId, name: sessionName, killed: true }
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const identity = resolveDevboxShellTarget(target, sessions)
+  await runner.command(buildDevboxShellKillCommand(identity.sessionName))
+  return { ...identity, profileId, killed: true }
 }
 
-function isOwnedSession(profileId: string, sessionName: string): boolean {
-  try {
-    assertDevboxShellSessionName(profileId, sessionName)
-    return true
-  } catch {
-    return false
+export async function killAllDevboxShells(
+  profileId: string,
+  runner: DevboxSshRunner,
+  output?: ShellOutput
+): Promise<DevboxShellKillAllResult> {
+  await ensureDevboxTmux(runner, output)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  for (const session of sessions) {
+    assertDevboxShellSessionName(profileId, session.sessionName)
+    await runner.command(buildDevboxShellKillCommand(session.sessionName))
   }
-}
-
-function parseSession(line: string): DevboxShellSession | undefined {
-  const trimmed = line.trim()
-  if (trimmed.length === 0) {
-    return undefined
-  }
-  const fields = trimmed.split('\t')
-  if (fields.length < 4 || fields[0]!.length === 0) {
-    return undefined
-  }
-  const created = Number(fields[1])
   return {
-    name: fields[0]!,
-    created: Number.isFinite(created) ? created : 0,
-    attached: fields[2] === '1',
-    currentCommand: fields.slice(3).join('\t')
+    profileId,
+    count: sessions.length,
+    sessions: sessions.map((session) => session.sessionName),
+    killed: true
   }
+}
+
+async function listOwnedDevboxShellSessions(
+  profileId: string,
+  runner: DevboxSshRunner
+): Promise<DevboxShellSession[]> {
+  const sessions = (await runner.command(buildDevboxShellListCommand()))
+    .split('\n')
+    .map((line) => parseDevboxShellSessionLine(profileId, line))
+    .filter((session): session is DevboxShellSession => session !== undefined)
+  return sessions.sort((left, right) => left.id - right.id)
+}
+
+function createNextShellIdentity(
+  profileId: string,
+  sessions: readonly DevboxShellSession[],
+  name?: string
+): DevboxShellSessionIdentity {
+  const id = allocateDevboxShellId(sessions)
+  return { id, ...(name === undefined ? {} : { name: sanitizeDevboxShellComponent(name) }), sessionName: buildDevboxShellSessionName(profileId, id, name) }
+}
+
+function resolveDevboxShellTarget(
+  target: string,
+  sessions: readonly DevboxShellSession[]
+): DevboxShellSessionIdentity {
+  const numericTarget = DEVBOX_SHELL_SESSION_ID_PATTERN.test(target) ? Number(target) : undefined
+  const match = numericTarget === undefined
+    ? findSessionByName(target, sessions)
+    : sessions.find((session) => session.id === numericTarget)
+  if (match) {return match}
+  const existing = sessions.length === 0
+    ? 'none'
+    : sessions.map((session) => `${session.id}${session.name === undefined ? '' : ` (${session.name})`}`).join(', ')
+  throw new Error(`No Devbox shell session matches '${target}'. Existing sessions: ${existing}`)
+}
+
+function findSessionByName(
+  target: string,
+  sessions: readonly DevboxShellSession[]
+): DevboxShellSession | undefined {
+  let sanitized: string
+  try {
+    sanitized = sanitizeDevboxShellComponent(target)
+  } catch {
+    return undefined
+  }
+  return sessions.find((session) => session.name === sanitized)
 }

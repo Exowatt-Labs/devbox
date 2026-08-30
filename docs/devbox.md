@@ -301,19 +301,31 @@ app-private Mutagen daemon.
 #### Persistent terminal (`devbox shell`)
 
 `devbox shell` resolves the selected profile using the same default-profile rules as
-other bare commands, checks for remote tmux, and attaches to or creates a session at
-the profile's remote root. The session is named `devbox-<profile>-main` by default;
-pass `--name <s>` for another session. Detach with `Ctrl-b d`, or simply close the
-terminal window: tmux keeps the remote process running through either disconnect.
-Re-run `devbox shell` to reattach, use `devbox shell --list [--json]` to inspect owned
-sessions, and use `devbox shell --kill <s>` to stop one. Devbox only installs tmux via
-non-interactive `sudo -n`; when that path is unavailable it prints the exact install
-command and does not prompt.
+other bare commands, checks for remote tmux, and manages unlimited sessions at the
+profile's remote root. Bare `shell` always attaches: it selects the most recently used
+session, or creates session `1` when none exists. A fresh session is explicit with
+`new`; names are optional friendly suffixes. Detach with `Ctrl-b d`, or simply close
+the terminal window: tmux keeps the remote process running through either disconnect.
 
 ```bash
-devbox shell [--profile <id>] [--name <s>]
-devbox shell [--profile <id>] --list [--json]
-devbox shell [--profile <id>] --kill <s>
+devbox shell [--profile <id>]                         # attach to MRU / create 1
+devbox shell new [name] [--profile <id>]              # always create and attach
+devbox shell <id-or-name> [--profile <id>]            # attach an existing session
+devbox shell ls [--profile <id>] [--json]             # list and mark MRU
+devbox shell rm <id-or-name> [--profile <id>]         # close one
+devbox shell rm --all [--profile <id>]                # close this profile's sessions
+```
+
+The table reports ID, friendly name, CREATED, ATTACHED, LAST-USED, and the pane's
+current command/title; `*` marks the MRU session. IDs are stable until removal, and
+new sessions take the lowest free positive ID. Devbox encodes the profile, ID, and
+sanitized friendly name in the tmux session name (`devbox-<profile>-<id>[-<name>]`),
+with no extra mapping state. Unknown attach/remove targets fail without creating a
+session and list the existing sessions. The legacy `--name`, `--list`, and
+`--kill <id-or-name>` flags remain accepted as hidden aliases.
+
+Devbox only installs tmux via non-interactive `sudo -n`; when that path is unavailable
+it prints the exact install command and does not prompt.
 devbox phi [--profile <id>] --path <local-path> \
   --session-id <id> --relay-epoch <epoch> [--json]
 devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \
