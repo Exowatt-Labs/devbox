@@ -40,12 +40,15 @@ case "$os:$arch" in
     ;;
 esac
 
+repo="Exowatt-Labs/devbox"
 if [ -n "${DEVBOX_VERSION:-}" ]; then
   tag=$DEVBOX_VERSION
-  release_base="https://github.com/Exowatt-Labs/devbox/releases/download/${tag}"
+  release_base="https://github.com/${repo}/releases/download/${tag}"
+  api_release_url="https://api.github.com/repos/${repo}/releases/tags/${tag}"
 else
   tag=latest
-  release_base="https://github.com/Exowatt-Labs/devbox/releases/latest/download"
+  release_base="https://github.com/${repo}/releases/latest/download"
+  api_release_url="https://api.github.com/repos/${repo}/releases/latest"
 fi
 
 # A private GitHub release requires a bearer token. Prefer an explicit token,
@@ -67,12 +70,33 @@ archive_path="$tmp_dir/$archive_name"
 checksums_path="$tmp_dir/SHA256SUMS"
 
 if [ -n "$gh_token" ]; then
-  curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+  # Private repo: the browser download URL rejects token auth, so resolve
+  # asset ids through the GitHub API and download with Accept: octet-stream.
+  # curl drops the Authorization header on the cross-host redirect to storage.
+  release_json=$(curl --fail --proto '=https' --tlsv1.2 --silent --show-error \
     --header "Authorization: Bearer $gh_token" \
-    "$release_base/$archive_name" --output "$archive_path"
-  curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
-    --header "Authorization: Bearer $gh_token" \
-    "$release_base/SHA256SUMS" --output "$checksums_path"
+    --header "Accept: application/vnd.github+json" \
+    "$api_release_url")
+  asset_api_url() {
+    # The API returns pretty-printed JSON; strip whitespace before scanning.
+    # Asset names and URLs never contain spaces, so this is lossless here.
+    printf '%s\n' "$release_json" | tr -d ' \n\t' | tr '{' '\n' |
+      grep "\"name\":\"$1\"" |
+      sed -n 's/.*"url":"\([^"]*\/releases\/assets\/[0-9]*\)".*/\1/p' | head -1
+  }
+  fetch_asset() {
+    asset_url=$(asset_api_url "$1")
+    if [ -z "$asset_url" ]; then
+      echo "devbox-install: release $tag has no asset named $1" >&2
+      exit 1
+    fi
+    curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+      --header "Authorization: Bearer $gh_token" \
+      --header "Accept: application/octet-stream" \
+      "$asset_url" --output "$2"
+  }
+  fetch_asset "$archive_name" "$archive_path"
+  fetch_asset "SHA256SUMS" "$checksums_path"
 else
   curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
     "$release_base/$archive_name" --output "$archive_path"
