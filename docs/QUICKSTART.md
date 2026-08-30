@@ -199,6 +199,35 @@ The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox use
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
 unavailable, it prints the exact command to run and never prompts.
 
+## Credential passthrough (local-authoritative)
+
+Keep the Mac's credential file as the only durable copy and configure its path once per
+profile. The profile stores only this absolute path, never a credential value:
+
+```sh
+devbox profile env-file set "$HOME/.pi/agent/phi.env"
+devbox profile env-file show
+# devbox profile env-file --clear   # remove the preference
+```
+
+On every `devbox shell` attach/new and every `devbox run`, Devbox reads the local file
+again and sends its parsed `KEY=VALUE` entries over the profile's pinned SSH channel as
+stdin. The remote side refuses a missing or non-tmpfs `/dev/shm`, writes
+`/dev/shm/devbox-<profile>.env` with `umask 077` and mode `0600`, and never falls back to
+the VM disk. Shell attaches refresh each tmux session's environment and source the file
+for the shell being attached; new panes/windows inherit the refreshed values. A process
+that was already running keeps its old environment until it is restarted. `run` passes
+`--property=EnvironmentFile=/dev/shm/devbox-<profile>.env` to `systemd-run`; explicit
+filtered `--env` entries are applied first and the profile env-file is applied on top.
+
+Values never appear in SSH argv, Devbox status/JSON output, or Devbox logs. The staging
+file is memory-backed but readable by the same remote Unix user (as is tmux's
+`show-environment`), so this is one trust domain rather than a same-user isolation
+boundary. Reboot clears `/dev/shm`; `devbox disable`, `devbox shell rm --all`, and
+clearing the preference best-effort remove the staged file. Rotate `phi.env` on the Mac
+and reattach or start a new pane/job to propagate fresh values. An invalid line is
+rejected with its line number instead of being guessed or mangled.
+
 ## Open a port
 
 Port forwarding is foreground-only. The command prints the local binding and stays in

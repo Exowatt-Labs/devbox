@@ -20,11 +20,15 @@ import { normalizeLaunchResult } from './path-command'
 import { resolveMutagenBinary } from '../sync/mutagen-resolver'
 import {
   listDevboxProfiles,
+  setDevboxProfileEnvFile,
+  showDevboxProfileEnvFile,
   useDevboxProfile,
+  type DevboxProfileEnvFileResult,
   type DevboxProfileListResult,
   type DevboxProfileUseResult
 } from './profile-preferences'
 import type { DevboxSshRunner } from '../shared/ssh-runner-types'
+import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
 import {
   attachDevboxShell,
@@ -103,6 +107,8 @@ export type DevboxServiceLike = {
   createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult>
   listProfiles(): DevboxProfileListResult
   useProfile(profileId: string | undefined): DevboxProfileUseResult
+  setProfileEnvFile(profileId: string, envFile: string | undefined): Promise<DevboxProfileEnvFileResult>
+  showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult
   preflight(profileId: string): Promise<DevboxPreflightResult>
   dispose?: () => Promise<void>
 }
@@ -135,9 +141,7 @@ export class DevboxService implements DevboxServiceLike {
     return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.statusLive())
   }
 
-  async disable(profileId: string): Promise<unknown> {
-    return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.disable())
-  }
+  disable(profileId: string): Promise<unknown> { return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.disable()).finally(() => bestEffortRemoveDevboxCredentialEnv(profileId, () => this.sshTarget(profileId).ssh)) }
 
   async launchTerminal(
     profileId: string,
@@ -150,15 +154,15 @@ export class DevboxService implements DevboxServiceLike {
     return normalizeLaunchResult(value)
   }
 
-  shellAttach(profileId: string, targetName?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.ssh, target.endpoint) }
+  shellAttach(profileId: string, targetName?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.ssh, target.endpoint, undefined, target.profile.envFile) }
 
-  shellNew(profileId: string, name?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.ssh, target.endpoint) }
+  shellNew(profileId: string, name?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.ssh, target.endpoint, undefined, target.profile.envFile) }
 
   shellList(profileId: string): Promise<DevboxShellListResult> { const target = this.sshTarget(profileId); return listDevboxShellSessions(profileId, target.ssh) }
 
   shellKill(profileId: string, targetName: string): Promise<DevboxShellKillResult> { const target = this.sshTarget(profileId); return killDevboxShell(profileId, targetName, target.ssh) }
 
-  shellKillAll(profileId: string): Promise<DevboxShellKillAllResult> { const target = this.sshTarget(profileId); return killAllDevboxShells(profileId, target.ssh) }
+  shellKillAll(profileId: string): Promise<DevboxShellKillAllResult> { const target = this.sshTarget(profileId); return killAllDevboxShells(profileId, target.ssh).finally(() => bestEffortRemoveDevboxCredentialEnv(profileId, () => target.ssh)) }
 
   async launchPhi(
     profileId: string,
@@ -219,6 +223,10 @@ export class DevboxService implements DevboxServiceLike {
   useProfile(profileId: string | undefined): DevboxProfileUseResult {
     return useDevboxProfile(this.profileRoot, this.stateRoot, this.env, profileId)
   }
+
+  async setProfileEnvFile(profileId: string, envFile: string | undefined): Promise<DevboxProfileEnvFileResult> { const value = setDevboxProfileEnvFile(this.profileRoot, this.env, profileId, envFile); if (envFile === undefined) { await bestEffortRemoveDevboxCredentialEnv(profileId, () => this.sshTarget(profileId).ssh) } return value }
+
+  showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult { return showDevboxProfileEnvFile(this.profileRoot, this.env, profileId) }
 
   async preflight(profileId: string): Promise<DevboxPreflightResult> {
     return runPreflight(profileId, { profileRoot: this.profileRoot, env: this.env })

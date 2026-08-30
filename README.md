@@ -35,7 +35,9 @@ devbox ports open --remote-port 8080
 ```
 
 Use `--profile <id>` when selecting a different profile on a multi-profile machine;
-`DEVBOX_PROFILE` and `devbox profile use <id>` also set the default.
+`DEVBOX_PROFILE` and `devbox profile use <id>` also set the default. For local-authoritative
+credentials, set once with `devbox profile env-file set ~/.pi/agent/phi.env`; values are
+streamed ephemerally to VM tmpfs for shells and jobs.
 
 Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),

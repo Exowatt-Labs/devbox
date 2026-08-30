@@ -107,6 +107,8 @@ export type DevboxProfileV1 = {
   displayName: string
   sshTarget: DevboxSshTargetReference
   roots: DevboxRootPair
+  /** Absolute path on the local control machine; values are never persisted here. */
+  envFile?: string
   pathMap: readonly DevboxPathMapEntry[]
   toolchain: DevboxToolchainLockReference
   sync: DevboxSyncConfig

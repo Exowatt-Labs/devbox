@@ -4,6 +4,7 @@ import {
   allocateDevboxShellId,
   assertDevboxShellSessionName,
   buildDevboxShellAttachCommand,
+  buildDevboxShellCredentialPrepareScript,
   buildDevboxShellKillCommand,
   buildDevboxShellListCommand,
   buildDevboxShellSessionName,
@@ -46,6 +47,12 @@ describe('devbox shell session names and remote argv', () => {
     expect(buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam')).toBe(
       "tmux new-session -A -s 'devbox-roam-3-worker-one' -c '/home/felipe/roam'"
     )
+    const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam')
+    expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
+    expect(credentialCommand).not.toContain('synthetic-credential-value')
+    const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam')
+    expect(prepare).toContain('set-environment -t')
+    expect(prepare).toContain('tmux -C')
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
     expect(buildDevboxShellKillCommand(sessionName)).toBe(
       "tmux kill-session -t 'devbox-roam-3-worker-one'"

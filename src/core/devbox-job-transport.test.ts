@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { DevboxJobLogStore } from './devbox-job-logs'
 import { DevboxJobSupervisor, hashDevboxJobSpec } from './devbox-job-supervisor'
-import { DevboxJobTransport } from './devbox-job-transport'
+import { createDevboxJobStartScript, DevboxJobTransport } from './devbox-job-transport'
 import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 
 function fixture() {
@@ -43,6 +43,20 @@ function fixture() {
 }
 
 describe('DevboxJobTransport', () => {
+  it('adds the credential EnvironmentFile after filtered job environment options', () => {
+    const spec = { id: 'job-1', command: ['bash', '-lc', 'echo ok'], cwd: '/remote', detached: true as const, environment: { SAFE: 'value' } }
+    const specHash = hashDevboxJobSpec(spec)
+    const unitName = `devbox-job-1-${specHash.slice(0, 16)}.service`
+    const script = createDevboxJobStartScript(
+      '/root/jobs',
+      { id: spec.id, specHash, unitName, cgroupPath: `/sys/fs/cgroup/system.slice/${unitName}`, status: 'registered' },
+      spec,
+      '/dev/shm/devbox-profile-1.env'
+    )
+    expect(script).toContain('--setenv=\'SAFE=value\' --property=EnvironmentFile=\'/dev/shm/devbox-profile-1.env\'')
+    expect(script).not.toContain('synthetic-credential-value')
+  })
+
   it('keeps the remote create operation atomic across an acknowledgement crash', async () => {
     const f = fixture()
     const transport = new DevboxJobTransport({

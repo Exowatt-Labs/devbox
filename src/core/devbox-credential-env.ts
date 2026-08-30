@@ -1,0 +1,149 @@
+import { readFileSync } from 'node:fs'
+import type { DevboxSshRunner } from '../shared/ssh-runner-types'
+import { redactStringValue } from './devbox-redactor-strings'
+
+const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u
+const PROFILE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
+const HEREDOC_DELIMITER = 'DEVBOX_ENV_FILE'
+
+export type DevboxCredentialEnvironment = Readonly<Record<string, string>>
+
+export function parseDevboxEnvFile(contents: string, source = 'env file'): DevboxCredentialEnvironment {
+  const environment: Record<string, string> = {}
+  const lines = contents.split('\n')
+  for (const [index, rawLine] of lines.entries()) {
+    const lineNumber = index + 1
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const leftTrimmed = line.trimStart()
+    if (leftTrimmed.length === 0 || leftTrimmed.startsWith('#')) {
+      continue
+    }
+    if (line.includes('\u0000') || line.includes('\r')) {
+      throw invalidEnvFile(source, lineNumber)
+    }
+    const candidate = leftTrimmed.startsWith('export ')
+      ? leftTrimmed.slice('export '.length)
+      : leftTrimmed
+    const separator = candidate.indexOf('=')
+    if (separator <= 0) {
+      throw invalidEnvFile(source, lineNumber)
+    }
+    const key = candidate.slice(0, separator)
+    if (!ENV_KEY_PATTERN.test(key)) {
+      throw invalidEnvFile(source, lineNumber)
+    }
+    environment[key] = candidate.slice(separator + 1)
+  }
+  return environment
+}
+
+export function readDevboxEnvFile(path: string): DevboxCredentialEnvironment {
+  let contents: string
+  try {
+    contents = readFileSync(path, 'utf8')
+  } catch {
+    throw new Error(`Unable to read credential env file: ${path}`)
+  }
+  return parseDevboxEnvFile(contents, path)
+}
+
+export function devboxCredentialEnvRemotePath(profileId: string): string {
+  if (!PROFILE_ID_PATTERN.test(profileId)) {
+    throw new Error('Invalid Devbox profile identifier.')
+  }
+  return `/dev/shm/devbox-${profileId}.env`
+}
+
+export async function stageDevboxCredentialEnv(
+  runner: DevboxSshRunner,
+  profileId: string,
+  localPath: string
+): Promise<{ remotePath: string; keys: readonly string[] }> {
+  const environment = readDevboxEnvFile(localPath)
+  const remotePath = devboxCredentialEnvRemotePath(profileId)
+  try {
+    await runner.script(buildDevboxCredentialEnvStageScript(profileId, environment), 15_000)
+  } catch (error) {
+    throw new Error(`Credential env staging failed: ${redactError(error)}`)
+  }
+  return { remotePath, keys: Object.keys(environment).sort() }
+}
+
+export async function removeDevboxCredentialEnv(
+  runner: DevboxSshRunner,
+  profileId: string
+): Promise<void> {
+  const remotePath = devboxCredentialEnvRemotePath(profileId)
+  await runner.command(`rm -f -- ${shellQuote(remotePath)}`, 10_000)
+}
+
+export function buildDevboxCredentialEnvStageScript(
+  profileId: string,
+  environment: DevboxCredentialEnvironment
+): string {
+  const remotePath = devboxCredentialEnvRemotePath(profileId)
+  const body = Object.entries(environment)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => `${key}=${shellQuote(value)}`)
+    .join('\n')
+  return [
+    'set -Eeuo pipefail',
+    'umask 077',
+    "if [ ! -d /dev/shm ]; then printf '%s\\n' 'Devbox credential staging requires /dev/shm.' >&2; exit 1; fi",
+    'fstype=$(stat -f -c %T /dev/shm 2>/dev/null || true)',
+    'if [ "$fstype" != tmpfs ]; then fstype=$(findmnt -n -o FSTYPE --target /dev/shm 2>/dev/null || true); fi',
+    "if [ \"$fstype\" != tmpfs ]; then printf '%s\\n' 'Devbox credential staging requires /dev/shm to be tmpfs; refusing disk fallback.' >&2; exit 1; fi",
+    `tmp=${shellQuote(`${remotePath}.tmp`)}.$$`,
+    `remote=${shellQuote(remotePath)}`,
+    `cat > "$tmp" <<'${HEREDOC_DELIMITER}'`,
+    body,
+    HEREDOC_DELIMITER,
+    'chmod 600 "$tmp"',
+    'mv -f "$tmp" "$remote"',
+    'actual_mode=$(stat -c %a "$remote" 2>/dev/null || stat -f %Lp "$remote" 2>/dev/null || true)',
+    "if [ \"$actual_mode\" != 600 ]; then printf '%s\\n' 'Devbox credential staging could not enforce mode 600.' >&2; rm -f -- \"$tmp\" \"$remote\"; exit 1; fi"
+  ].join('\n')
+}
+
+export function buildDevboxShellEnvironmentRefreshScript(
+  profileId: string,
+  sessionName: string
+): string {
+  const remotePath = devboxCredentialEnvRemotePath(profileId)
+  return [
+    'set -Eeuo pipefail',
+    `session=${shellQuote(sessionName)}`,
+    `env_file=${shellQuote(remotePath)}`,
+    'tmux has-session -t "$session" 2>/dev/null',
+    'set -a; . "$env_file" 2>/dev/null; set +a',
+    'tmux_quote() {',
+    '  local value=$1',
+    "  printf '%q' \"$value\"",
+    '}',
+    'while IFS= read -r line || [ -n "$line" ]; do',
+    '  [ -n "$line" ] || continue',
+    '  key=${line%%=*}',
+    '  value=${!key}',
+    '  printf "set-environment -t %s %s %s\\n" "$(tmux_quote "$session")" "$(tmux_quote "$key")" "$(tmux_quote "$value")" | tmux -C >/dev/null',
+    'done < "$env_file"'
+  ].join('\n')
+}
+
+export function buildDevboxShellSourceCommand(profileId: string): string {
+  const remotePath = devboxCredentialEnvRemotePath(profileId)
+  return `set -a; . ${remotePath} 2>/dev/null; set +a; exec $SHELL`
+}
+
+function invalidEnvFile(source: string, lineNumber: number): Error {
+  return new Error(`Invalid credential env file ${source} at line ${lineNumber}; expected KEY=VALUE.`)
+}
+
+function redactError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const redacted = redactStringValue(message, 16_384)
+  return typeof redacted === 'string' ? redacted : '[REDACTED]'
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}

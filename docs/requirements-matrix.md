@@ -1,6 +1,6 @@
 # Devbox release requirement matrix
 
-This is the standalone Devbox release audit for requirements R-001–R-014. The
+This is the standalone Devbox release audit for requirements R-001–R-015. The
 requirement names and owning plan tasks remain aligned with the Devbox source matrix;
 evidence paths use this repository's extracted layout. Automated evidence must exist in
 this repository before a release is promoted. Manual pilot evidence is additive and does
@@ -22,12 +22,13 @@ not turn a blocked external transport requirement into a local pass.
 | R-012 UX/accessibility | T-007, T-008, T-009 | Components + CI/manual | `src/cli/format.ts`, `src/cli/profile-resolution.test.ts`, `src/cli/shell.test.ts`, `src/cli/shell-command.test.ts`; CI/pilot: stable human/JSON session tables, keyboard-oriented four-verb flows, and accessible unknown-target wording. |
 | R-013 zero-environment compatibility | T-006, T-008, T-009 | Regression tests + manual pilot | `src/cli/index.test.ts`, `src/sync/mutagen-resolver.test.ts`; pilot: standalone install, clean-environment profile/status/run and bare `shell ls` smoke, and disable/downgrade with no workspace mutation. |
 | R-014 shipment | T-010 | Manual pilot / release evidence | `docs/RELEASE.md`; pilot: merged SHA, candidate checksum, private release assets, installation evidence, and rollback tag. |
+| R-015 credential passthrough | T-011 | Fixtures + manual pilot | `src/core/devbox-credential-env.test.ts`, `src/core/devbox-job-transport.test.ts`, `src/cli/shell.test.ts`, `src/cli/format.test.ts`, `src/core/devbox-profile-store.test.ts`; pilot: fake-token tmpfs shell/run flow, tmpfs mode/filesystem proof, argv/log redaction audit, and real phi env rotation proof. |
 
 ## Release interpretation
 
 No row is complete from this table alone: cited automated evidence must pass and every
 stated pilot step must have a durable report. R-003 remains blocked on external
 Mutagen/OpenSSH transport evidence and manual pilot results; local sync tests do not
-replace that proof. R-005, R-006, R-007, R-008, R-009, R-011, R-012, R-013, and R-014
+replace that proof. R-005, R-006, R-007, R-008, R-009, R-011, R-012, R-013, R-014, and R-015
 include real-host, CI, or operator evidence that cannot be honestly replaced by a local
 unit test.

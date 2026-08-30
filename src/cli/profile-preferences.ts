@@ -1,4 +1,5 @@
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { createDevboxError } from '../shared/devbox-errors'
@@ -22,6 +23,11 @@ export type DevboxProfileUseResult = {
   defaultProfile: string | null
 }
 
+export type DevboxProfileEnvFileResult = {
+  profileId: string
+  envFile: string | null
+}
+
 export function listDevboxProfiles(
   profileRoot: string,
   stateRoot: string,
@@ -43,6 +49,48 @@ export function listDevboxProfiles(
       : {}),
     profiles
   }
+}
+
+export function resolveDevboxEnvFilePath(value: string, cwd = process.cwd()): string {
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.includes('\u0000')) {
+    throw new Error('Credential env file path must not be empty or contain NUL.')
+  }
+  const expanded = trimmed === '~' || trimmed.startsWith('~/')
+    ? join(homedir(), trimmed === '~' ? '' : trimmed.slice(2))
+    : trimmed
+  return resolve(cwd, expanded)
+}
+
+export function setDevboxProfileEnvFile(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string,
+  envFile: string | undefined
+): DevboxProfileEnvFileResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  const saved = store.saveProfile({ ...loaded.profile, envFile })
+  if (saved.status !== 'saved') {
+    throw 'error' in saved ? saved.error : createDevboxError('profile_malformed', { context: { profileId } })
+  }
+  return { profileId: saved.profile.id, envFile: saved.profile.envFile ?? null }
+}
+
+export function showDevboxProfileEnvFile(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string
+): DevboxProfileEnvFileResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  return { profileId: loaded.profile.id, envFile: loaded.profile.envFile ?? null }
 }
 
 export function useDevboxProfile(

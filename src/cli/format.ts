@@ -1,6 +1,7 @@
 import type { DevboxError } from '../shared/devbox-errors'
 import { CliArgumentError } from './args'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations'
+import { redactStringValue } from '../core/devbox-redactor-strings'
 
 export const DEVBOX_CLI_SCHEMA_VERSION = 1 as const
 
@@ -14,6 +15,7 @@ export type DevboxJsonEnvelope = {
 }
 
 const SECRET_KEY = /auth|credential|password|private|secret|token|capability|cookie/i
+const ERROR_ENV_VALUE = /\b([A-Z_][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*\S+/gu
 
 export function printDevboxResult(
   command: string,
@@ -116,6 +118,9 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
     }
   } else if (command === 'profile use') {
     lines.push(`default: ${stringValue(record.defaultProfile, 'none')}`)
+  } else if (command.startsWith('profile env-file')) {
+    lines.push(`profile: ${stringValue(record.profileId)}`)
+    lines.push(`envFile: ${stringValue(record.envFile, 'none')}`)
   } else if (command === 'ports open') {
     lines.push(`localPort: ${stringValue(record.localPort)}`)
     lines.push(`remotePort: ${stringValue(record.remotePort)}`)
@@ -154,12 +159,18 @@ type ErrorDetails = { code: string; message: string; retryable: boolean; context
 
 function errorDetails(error: unknown): ErrorDetails {
   if (error instanceof DevboxBlockedError) {
-    return { code: error.code, message: error.message, retryable: false, blocked: DEVBOX_BLOCKED_OPERATIONS }
+    return { code: error.code, message: safeErrorMessage(error.message), retryable: false, blocked: DEVBOX_BLOCKED_OPERATIONS }
   }
-  if (error instanceof CliArgumentError) {return { code: error.code, message: error.message, retryable: false }}
-  if (isDevboxError(error)) {return { code: error.code, message: error.message, retryable: error.retryable, context: error.context }}
-  if (error instanceof Error) {return { code: errorCode(error), message: error.message, retryable: false }}
-  return { code: 'unknown', message: String(error), retryable: false }
+  if (error instanceof CliArgumentError) {return { code: error.code, message: safeErrorMessage(error.message), retryable: false }}
+  if (isDevboxError(error)) {return { code: error.code, message: safeErrorMessage(error.message), retryable: error.retryable, context: error.context }}
+  if (error instanceof Error) {return { code: errorCode(error), message: safeErrorMessage(error.message), retryable: false }}
+  return { code: 'unknown', message: safeErrorMessage(String(error)), retryable: false }
+}
+
+function safeErrorMessage(message: string): string {
+  const redacted = redactStringValue(message, 16_384)
+  const text = typeof redacted === 'string' ? redacted : '[REDACTED]'
+  return text.replace(ERROR_ENV_VALUE, '$1=[redacted:env-value]')
 }
 
 function errorCode(error: unknown): string {

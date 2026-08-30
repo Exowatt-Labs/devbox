@@ -9,7 +9,7 @@ import {
   renameSync,
   writeFileSync
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import {
   createDevboxError,
   type DevboxError,
@@ -47,6 +47,8 @@ const relative = (value: unknown): value is string =>
     .some((part) => part === '..' || part.length === 0) &&
   !value.trim().startsWith('/') &&
   !/^[A-Za-z]:[\\\\/]/.test(value.trim())
+const absolutePath = (value: unknown): value is string =>
+  text(value) && isAbsolute(value.trim()) && !value.includes('\u0000')
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const noSecrets = (value: unknown): boolean =>
   !/(?:"|')?(?:secret|token|password|private)(?:"|')?\s*:/i.test(JSON.stringify(value))
@@ -157,6 +159,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   const valid =
     safeId(input.id) &&
     text(input.displayName) &&
+    (input.envFile === undefined || absolutePath(input.envFile)) &&
     object(ssh) &&
     safeId(ssh.targetId) &&
     object(identity) &&
@@ -200,6 +203,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
       ...profile,
       id: profile.id.trim(),
       displayName: profile.displayName.trim(),
+      ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),
       pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),
       credentials: [...profile.credentials].sort((a, b) =>
         a.referenceId.localeCompare(b.referenceId)

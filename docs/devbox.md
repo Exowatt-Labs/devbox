@@ -54,6 +54,7 @@ contains:
 - an opaque profile `id` and display name;
 - an SSH target ID and exact identity: host, port, username, and host-key fingerprint;
 - a local root and remote root, plus explicit local-to-remote path-map entries;
+- optionally, an absolute local credential env-file path (the file contents are never in the profile);
 - an immutable toolchain-lock reference and SHA-256 digest;
 - sync classes and exclusions;
 - value-free credential declarations;
@@ -326,6 +327,40 @@ session and list the existing sessions. The legacy `--name`, `--list`, and
 
 Devbox only installs tmux via non-interactive `sudo -n`; when that path is unavailable
 it prints the exact install command and does not prompt.
+
+### Credential passthrough
+
+The local control machine is authoritative for agent and MCP bearer credentials. Set a
+profile's path once, then forget the plumbing:
+
+```bash
+devbox profile env-file set "$HOME/.pi/agent/phi.env"
+devbox profile env-file show
+devbox profile env-file --clear
+```
+
+`set` normalizes the path to an absolute local path and persists only that path in the
+profile JSON. Devbox parses the file at the instant of each shell attach/new and run;
+blank lines, comments, CRLF, and `export KEY=VALUE` prefixes are accepted, while any
+other malformed line fails with its line number. The values travel only as stdin on the
+existing pinned OpenSSH channel. The remote script verifies `/dev/shm` is a `tmpfs`,
+uses `umask 077`, atomically replaces `/dev/shm/devbox-<profile>.env`, and verifies
+mode `0600`. It refuses to write a disk-backed fallback.
+
+For shells, each key refreshes the target tmux session environment and the attach
+command sources the staged file with `set -a`; new panes/windows inherit the refresh.
+Already-running processes retain their old environment, so rotate the file locally and
+reattach or restart the process. For jobs, Devbox uses
+`systemd-run --property=EnvironmentFile=/dev/shm/devbox-<profile>.env`. Existing filtered
+`--env` entries are placed first; the profile env-file is placed on top and wins for a
+duplicate key. The env-file values are not placed in argv, logs, status, or JSON.
+
+This is memory-backed, not same-user isolation: the staged tmpfs file and tmux
+`show-environment` are readable by the same Unix user on the VM. A reboot clears the
+staging file. `devbox disable`, `devbox shell rm --all`, and clearing the preference
+best-effort remove it. OAuth-MCP grants remain per-machine grants and are not changed by
+this file passthrough; only the local env-file delivery path changes.
+
 devbox phi [--profile <id>] --path <local-path> \
   --session-id <id> --relay-epoch <epoch> [--json]
 devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \

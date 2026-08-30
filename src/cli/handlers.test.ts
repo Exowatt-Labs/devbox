@@ -24,6 +24,8 @@ function fixture() {
     createProfile: vi.fn(async () => ({ profile: {} as never, fingerprints: [], knownHostsFile: '' })),
     listProfiles: vi.fn(() => ({ profiles: [] })),
     useProfile: vi.fn((profileId) => ({ defaultProfile: profileId ?? null })),
+    setProfileEnvFile: vi.fn(async (profileId, envFile) => ({ profileId, envFile: envFile ?? null })),
+    showProfileEnvFile: vi.fn((profileId) => ({ profileId, envFile: null })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }
@@ -128,6 +130,20 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS['profile list'](context(service, {}))
     expect(service.useProfile).toHaveBeenCalledWith('p1')
     expect(service.listProfiles).toHaveBeenCalledOnce()
+  })
+
+  it('maps profile credential env-file set/show/clear to the selected profile', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile env-file set']({
+      ...context(service, { profile: 'p1' }, [], undefined, ['/Users/felipe/phi.env']),
+      cwd: '/Users/felipe'
+    })
+    await DEVBOX_HANDLERS['profile env-file show'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile env-file'](context(service, { profile: 'p1', clear: true }))
+    expect(service.setProfileEnvFile).toHaveBeenNthCalledWith(1, 'p1', '/Users/felipe/phi.env')
+    expect(service.setProfileEnvFile).toHaveBeenNthCalledWith(2, 'p1', undefined)
+    expect(service.showProfileEnvFile).toHaveBeenCalledWith('p1')
   })
 
   it('does not invoke a service operation for blocked commands', async () => {

@@ -7,6 +7,7 @@ import type { DevboxServiceLike, ProfileCreateInput } from './operations'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './operations'
 import { formatDevboxStage, printDevboxResult } from './format'
 import { handleShell } from './shell-handler'
+import { resolveDevboxEnvFilePath } from './profile-preferences'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -153,6 +154,21 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = service.useProfile(clear ? undefined : requested[0])
     printResult('profile use', 'profile.use', value, flags, json)
   },
+  'profile env-file': async ({ flags, service, json }) => {
+    if (flags.get('clear') !== true) { throw new CliArgumentError('Usage: devbox profile env-file --clear') }
+    const value = await service.setProfileEnvFile(profile(flags), undefined)
+    printResult('profile env-file', 'profile.env-file.clear', value, flags, json)
+  },
+  'profile env-file set': async ({ flags, service, positionalArgs, cwd, json }) => {
+    const requested = positionalArgs ?? []
+    const clear = flags.get('clear') === true
+    if (clear && requested.length > 0) { throw new CliArgumentError('devbox profile env-file set accepts either <path> or --clear, not both.') }
+    if (!clear && requested.length !== 1) { throw new CliArgumentError('Usage: devbox profile env-file set <path> | --clear') }
+    const envFile = clear ? undefined : resolveDevboxEnvFilePath(requested[0]!, cwd)
+    const value = await service.setProfileEnvFile(profile(flags), envFile)
+    printResult('profile env-file set', 'profile.env-file.set', value, flags, json)
+  },
+  'profile env-file show': async ({ flags, service, json }) => { const value = service.showProfileEnvFile(profile(flags)); printResult('profile env-file show', 'profile.env-file.show', value, flags, json) },
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
       profileId: getRequiredStringFlag(flags, 'profile'),

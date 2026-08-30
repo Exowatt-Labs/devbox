@@ -1,6 +1,11 @@
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 import { runSystemSshInteractive } from '../ssh/system-ssh-runner'
 import { shellEscape } from '../ssh/shell-escape'
+import {
+  buildDevboxShellEnvironmentRefreshScript,
+  buildDevboxShellSourceCommand,
+  stageDevboxCredentialEnv
+} from '../core/devbox-credential-env'
 
 export const DEVBOX_SHELL_INSTALL_COMMAND =
   'sudo -n apt-get install -y --no-install-recommends tmux'
@@ -43,8 +48,30 @@ export type {
 type ShellOutput = (line: string) => void
 
 /** Build the exact remote tmux command after the session name has been validated. */
-export function buildDevboxShellAttachCommand(sessionName: string, remoteRoot: string): string {
-  return `tmux new-session -A -s ${shellEscape(sessionName)} -c ${shellEscape(remoteRoot)}`
+export function buildDevboxShellAttachCommand(
+  sessionName: string,
+  remoteRoot: string,
+  profileId?: string
+): string {
+  const source = profileId === undefined ? '' : ` ${shellEscape(buildDevboxShellSourceCommand(profileId))}`
+  return `tmux new-session -A -s ${shellEscape(sessionName)} -c ${shellEscape(remoteRoot)}${source}`
+}
+
+export function buildDevboxShellCredentialPrepareScript(
+  profileId: string,
+  sessionName: string,
+  remoteRoot: string
+): string {
+  const source = shellEscape(buildDevboxShellSourceCommand(profileId))
+  return [
+    'set -Eeuo pipefail',
+    `session=${shellEscape(sessionName)}`,
+    `root=${shellEscape(remoteRoot)}`,
+    'if ! tmux has-session -t "$session" 2>/dev/null; then',
+    `  tmux new-session -d -s "$session" -c "$root" ${source}`,
+    'fi',
+    buildDevboxShellEnvironmentRefreshScript(profileId, sessionName)
+  ].join('\n')
 }
 
 export function buildDevboxShellListCommand(): string {
@@ -103,16 +130,21 @@ export async function attachDevboxShell(
   remoteRoot: string,
   runner: DevboxSshRunner,
   endpoint: SshEndpoint,
-  output?: ShellOutput
+  output?: ShellOutput,
+  envFile?: string
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
   const identity = target === undefined
     ? selectMostRecentDevboxShellSession(sessions) ?? createNextShellIdentity(profileId, sessions)
     : resolveDevboxShellTarget(target, sessions)
+  if (envFile !== undefined) {
+    await stageDevboxCredentialEnv(runner, profileId, envFile)
+    await runner.script(buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteRoot), 15_000)
+  }
   const exitCode = await runSystemSshInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot, envFile === undefined ? undefined : profileId)
   )
   return { ...identity, profileId, exitCode }
 }
@@ -123,14 +155,19 @@ export async function newDevboxShell(
   remoteRoot: string,
   runner: DevboxSshRunner,
   endpoint: SshEndpoint,
-  output?: ShellOutput
+  output?: ShellOutput,
+  envFile?: string
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
   const identity = createNextShellIdentity(profileId, sessions, name)
+  if (envFile !== undefined) {
+    await stageDevboxCredentialEnv(runner, profileId, envFile)
+    await runner.script(buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteRoot), 15_000)
+  }
   const exitCode = await runSystemSshInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteRoot, envFile === undefined ? undefined : profileId)
   )
   return { ...identity, profileId, exitCode }
 }

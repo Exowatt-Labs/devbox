@@ -52,7 +52,11 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       return { commandPath, flags, passthroughArgs: argv.slice(index + 1) }
     }
     if (!token.startsWith('--')) {
-      if (commandPath[0] === 'profile' && commandPath[1] === 'use') {
+      if (
+        commandPath[0] === 'profile' &&
+        (commandPath[1] === 'use' ||
+          (commandPath[1] === 'env-file' && commandPath[2] === 'set'))
+      ) {
         positionalArgs.push(token)
       } else if (commandPath[0] === 'shell' && commandPath.length === 1) {
         positionalArgs.push(token)

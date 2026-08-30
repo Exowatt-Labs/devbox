@@ -98,6 +98,24 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: ['clear']
   },
   {
+    path: ['profile', 'env-file'],
+    summary: 'Clear the local credential env-file preference',
+    usage: 'devbox profile env-file --clear [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'env-file', 'set'],
+    summary: 'Set the local credential env-file path for a profile',
+    usage: 'devbox profile env-file set <path> [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'env-file', 'show'],
+    summary: 'Show the configured local credential env-file path',
+    usage: 'devbox profile env-file show [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
     path: ['profile', 'create'],
     summary: 'Enroll a pinned SSH Devbox profile',
     usage:

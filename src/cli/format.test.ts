@@ -26,6 +26,15 @@ describe('Devbox CLI format', () => {
     expect(json).not.toContain('TOKEN=hidden')
   })
 
+  it('redacts credential values planted in an error path before human or JSON output', () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const error = new Error('remote failure SMOKE_TOKEN=synthetic-credential-value-7f2a')
+    printDevboxError('run', error, true)
+    const json = String(output.mock.calls[0]?.[0])
+    expect(json).not.toContain('synthetic-credential-value-7f2a')
+    expect(json).toContain('[redacted:env-value]')
+  })
+
   it('reports blocked operation contracts and exit code three', () => {
     const error = new DevboxBlockedError(DEVBOX_BLOCKED_OPERATIONS[0]!)
     expect(formatDevboxError(error)).toContain('devbox:doctor')

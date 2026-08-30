@@ -1,4 +1,5 @@
 import { shellEscape } from '../ssh/shell-escape'
+import { devboxCredentialEnvRemotePath, stageDevboxCredentialEnv } from './devbox-credential-env'
 import { createDevboxError } from '../shared/devbox-errors'
 import type {
   DevboxJobSpec,
@@ -20,14 +21,18 @@ type JobTransportOptions = {
   waitPollMs?: number
   waitTimeoutMs?: number
   logs?: DevboxJobLogStore
+  envFilePath?: string; envFilePathForRun?: () => string | undefined
 }
 
 export class DevboxJobTransport implements DevboxJobTransportContract {
   private readonly runner: DevboxSshRunner
+  private readonly profileId: string
   private readonly root: string
   private readonly waitPollMs: number
   private readonly waitTimeoutMs: number
   private readonly logs: DevboxJobLogStore | undefined
+  private readonly envFilePath: string | undefined
+  private readonly envFilePathForRun?: () => string | undefined
   private readonly logOffsets = new Map<string, number>()
   private readonly specs = new Map<string, DevboxJobSpec>()
 
@@ -36,12 +41,14 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
       throw new Error('Invalid Devbox profile identifier.')
     }
     this.runner = options.runner
+    this.profileId = options.profileId
     this.root = options.remoteStateRoot
       ? shellEscape(options.remoteStateRoot)
       : `$HOME/.local/state/devbox/${shellEscape(options.profileId)}/jobs`
     this.waitPollMs = options.waitPollMs ?? 250
     this.waitTimeoutMs = options.waitTimeoutMs ?? 24 * 60 * 60 * 1000
     this.logs = options.logs
+    this.envFilePath = options.envFilePath; this.envFilePathForRun = options.envFilePathForRun
     // The supervisor's 16-hex suffix is 64 bits. The job ID is also in the
     // unit name, while the registry compares the complete 256-bit spec hash.
     // Widening here would violate supervisor match checks, so the collision
@@ -61,6 +68,7 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
     if (request.specHash.length !== 64 || !/^[a-f0-9]+$/.test(request.specHash)) {
       throw this.conflict('job-spec-hash')
     }
+    await this.stageCredentialEnv()
     this.specs.set(request.id, request.spec)
     const record = [
       request.id,
@@ -96,7 +104,12 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
       throw this.conflict('job-spec-unavailable')
     }
     this.assertSpec(spec)
-    const output = await this.runner.script(startScript(this.root, job, spec), 30_000)
+    await this.stageCredentialEnv()
+    const envFilePath = this.currentEnvFilePath()
+    const output = await this.runner.script(
+      startScript(this.root, job, spec, envFilePath === undefined ? undefined : devboxCredentialEnvRemotePath(this.profileId)),
+      30_000
+    )
     const line = output.trim().split('\n').at(-1) ?? ''
     return parseRecord(line.replace(/^started\t/, ''))
   }
@@ -136,6 +149,16 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
     } catch {
       // Workload completion must not be hidden by a best-effort log fetch.
     }
+  }
+
+  private currentEnvFilePath(): string | undefined {
+    return this.envFilePathForRun?.() ?? this.envFilePath
+  }
+
+  private async stageCredentialEnv(): Promise<void> {
+    const localPath = this.currentEnvFilePath()
+    if (localPath === undefined) { return }
+    await stageDevboxCredentialEnv(this.runner, this.profileId, localPath)
   }
 
   private assertId(id: string): void {
@@ -215,12 +238,13 @@ function createScript(root: string, id: string, expectedHash: string, record: st
   ].join('\n')
 }
 
-function startScript(root: string, job: DevboxRemoteJob, spec: DevboxJobSpec): string {
+function startScript(root: string, job: DevboxRemoteJob, spec: DevboxJobSpec, envFilePath?: string): string {
   const command = spec.command.map(shellEscape).join(' ')
   const env = Object.entries(spec.environment ?? {})
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, value]) => `--setenv=${shellEscape(`${key}=${value}`)}`)
     .join(' ')
+  const credentialEnv = envFilePath === undefined ? '' : `--property=EnvironmentFile=${shellEscape(envFilePath)}`
   return [
     'set -Eeuo pipefail',
     'umask 077',
@@ -231,7 +255,7 @@ function startScript(root: string, job: DevboxRemoteJob, spec: DevboxJobSpec): s
     'job="$root/$id"',
     'log="$job/workload.log"',
     'mkdir -p "$job"',
-    `systemd-run --user --unit="$unit" --working-directory="$cwd" ${env} --property=StandardOutput=append:"$log" --property=StandardError=append:"$log" -- ${command}`,
+    `systemd-run --user --unit="$unit" --working-directory="$cwd" ${env} ${credentialEnv} --property=StandardOutput=append:"$log" --property=StandardError=append:"$log" -- ${command}`,
     'active=$(systemctl --user show "$unit" --property=ActiveState --value 2>/dev/null || true)',
     'result=$(systemctl --user show "$unit" --property=Result --value 2>/dev/null || true)',
     'exit_code=$(systemctl --user show "$unit" --property=ExecMainStatus --value 2>/dev/null || true)',
@@ -296,4 +320,4 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export { createScript as createDevboxJobCreateScript }
+export { createScript as createDevboxJobCreateScript, startScript as createDevboxJobStartScript }

@@ -98,6 +98,22 @@ describe('DevboxProfileStore', () => {
     }
   })
 
+  it('round-trips an absolute local credential env-file path without storing values', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const store = new DevboxProfileStore({ rootDir })
+    const envFile = '/Users/felipearce/.pi/agent/phi.env'
+    const saved = store.saveProfile({ ...profile, envFile })
+    expect(saved).toMatchObject({ status: 'saved', profile: { envFile } })
+    expect(store.loadProfile('profile-1')).toMatchObject({
+      status: 'loaded',
+      profile: { envFile }
+    })
+    expect(normalizeDevboxProfile({ ...profile, envFile: 'relative.env' })).toMatchObject({
+      ok: false,
+      reason: 'malformed'
+    })
+  })
+
   it('normalizes path and collection ordering without adding secret-bearing fields', () => {
     const result = normalizeDevboxProfile({
       ...profile,

@@ -115,7 +115,11 @@ export function createStandaloneDevboxAdapters(
     transport: new DevboxJobTransport({
       runner,
       profileId: options.profileId,
-      logs
+      logs,
+      envFilePathForRun: () => {
+        const latest = options.profileStore.loadProfile(options.profileId)
+        return latest.status === 'loaded' ? latest.profile.envFile : undefined
+      }
     }),
     logs
   })
