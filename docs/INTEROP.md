@@ -1,0 +1,329 @@
+# Devbox interop contract
+
+This is the public contract for a host application that discovers and attaches to
+persistent Devbox shells on a remote host. Forca depends on the rules in this file;
+they are intentionally narrower than Devbox's internal implementation.
+
+## Scope and stability
+
+A host may rely on the documented CLI commands, successful JSON shapes, tmux session
+name construction and parsing rules, tmux defaults, remote-cwd validation, credential
+env staging boundary, bridge-capability boundary, and tmux prerequisite errors below.
+Devbox will preserve those surfaces as an interop contract. Additive JSON fields are
+backward-compatible; a host must ignore fields it does not use. The success envelope
+uses CLI schema version `1` (`src/cli/format.ts:6-15`, `src/cli/format.ts:29-39`).
+
+Anything not specified here is internal and may change without notice. In particular,
+do not import or scrape Devbox's profile files, state directories, operation keys,
+private TypeScript helpers, or tmux output to create a second protocol. The CLI is the
+boundary: use the commands and fields in this document. The shell implementation
+currently exports helper functions for its own tests (`src/cli/shell.ts:30-47`), but
+those exports are not a host SDK.
+
+## Session names and ownership
+
+Devbox's tmux session name is exactly:
+
+```text
+devbox-<sanitized-profile-id>-<id>[-<sanitized-name>]
+```
+
+`profile-id` and the optional friendly `name` use the same sanitization pipeline, in
+this order (`src/cli/shell-sessions.ts:46-53`, `src/cli/shell-sessions.ts:55-63`):
+
+1. Trim leading and trailing whitespace.
+2. Replace every run matching `[^A-Za-z0-9._-]+` with one `-`.
+3. Strip leading and trailing `-`.
+4. Truncate to 96 characters.
+5. Reject the component if it is empty after those steps.
+
+The parser first removes the profile-specific prefix and applies this exact suffix
+regex (`src/cli/shell-sessions.ts:1-3`, `src/cli/shell-sessions.ts:65-78`):
+
+```regex
+^([1-9][0-9]*)(?:-([A-Za-z0-9._-]+))?$
+```
+
+The regex is necessary but not sufficient: parsing also rebuilds the canonical name
+and rejects it unless the rebuilt string is identical. That canonical check enforces
+the 96-character limit and the sanitization boundary rules. A name without a friendly
+suffix is valid; the id is a positive safe integer (`src/cli/shell-sessions.ts:59-63`).
+
+New ids are allocated as the lowest unused positive integer (`src/cli/shell-sessions.ts:91-97`).
+Removing id `2` therefore makes id `2` available again. A host that caches an id can
+attach to a different, newly created session after removal; cache the canonical
+`sessionName` only for as long as the corresponding session is known to exist, and
+re-discover before reuse.
+
+Devbox parses only names with the selected profile's `devbox-<sanitized-profile-id>-`
+prefix. Foreign-prefixed or malformed tmux sessions are ignored by discovery, not
+reported as Devbox sessions (`src/cli/shell-sessions.ts:65-78`, `src/cli/shell.ts:276-284`).
+**A host MUST NOT invent a second naming scheme.** If it does, `devbox shell ls` and
+the host will disagree about what exists.
+
+## Creation and attachment command
+
+The remote attach script first sets `set -e`, assigns the validated session and cwd,
+sets the three tmux defaults below, creates the session only when it does not already
+exist, and finally runs `exec tmux attach-session -t "$session"`
+(`src/cli/shell.ts:51-67`). The session name is therefore the identity used both for
+creation and reattachment.
+
+Every creation path emits these option lines, in this exact order, before the
+`new-session` line (`src/cli/shell.ts:97-120`):
+
+```sh
+tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on
+tmux set-option -g mouse on 2>/dev/null || tmux set-option -s mouse on
+tmux set-option -g history-limit 100000
+```
+
+For `extended-keys` and `mouse`, `-g` is attempted first and `-s` is the fallback.
+`history-limit` has no fallback. These commands are applied before `tmux new-session -d`;
+an attaching host must not fight, overwrite, or reorder them.
+The credential preparation path uses the same three lines before its `new-session`
+(`src/cli/shell.ts:97-112`).
+
+## Machine-readable discovery
+
+Run the standalone binary on the remote host over the profile's SSH connection. The
+remote command argv must be exactly the Devbox command shown below; the SSH wrapper
+and its pinned endpoint are host-owned. `--json` is a global flag, even where the
+subcommand spec's `allowedFlags` list is empty (`src/cli/args.ts:20-25`,
+`src/cli/index.ts:52-60`).
+
+All successful JSON discovery responses have this envelope:
+
+```text
+schemaVersion: number (currently 1)
+command: string
+ok: true
+operationKey: string (32 lowercase hexadecimal characters)
+result: object
+```
+
+The serialized object keys are sorted, but hosts must use JSON field names rather
+than depend on key order (`src/cli/format.ts:239-243`). `operationKey` is a
+content-derived acknowledgement key, not a shell identity (`src/cli/operation-key.ts:3-5`).
+On failure, the JSON envelope has `schemaVersion`, `command`, `ok: false`, and
+`error: { code: string, message: string, retryable: boolean }`, with optional
+`context` or `blocked`; there is no successful `result` (`src/cli/format.ts:42-56`).
+
+### List shells
+
+Exact remote command:
+
+```sh
+ssh -p <port> <user>@<host> devbox shell ls --profile <profile-id> --json
+```
+
+`devbox shell ls` requires a selected profile and the handler returns the shell-list
+result (`src/cli/specs.ts:33-43`, `src/cli/shell-handler.ts:7-17`). Its result shape is:
+
+```text
+profileId: string
+mostRecentId: number | null
+sessions: array, sorted by ascending id
+```
+
+Each session has these fields and types: `id: number`, optional `name: string`,
+`sessionName: string`, `created: number`, `attached: boolean`, `lastUsed: number`,
+`currentCommand: string`, `currentTitle: string`, and `mostRecent: boolean`
+(`src/cli/shell-sessions.ts:11-24`, `src/cli/shell.ts:229-241`). `created` and
+`lastUsed` are tmux epoch-second values from `session_created` and
+`session_activity`; the pane fields come from `pane_current_command` and `pane_title`
+(`src/cli/shell.ts:123-125`). `mostRecentId` identifies the same session whose
+`mostRecent` is `true`; Devbox chooses it by last-used time, then creation time, then
+id (`src/cli/shell-sessions.ts:99-107`).
+
+Example successful payload:
+
+```json
+{
+  "command": "shell ls",
+  "ok": true,
+  "operationKey": "883216c96e72efb5ceb6f3ece741715a",
+  "result": {
+    "mostRecentId": 2,
+    "profileId": "roam",
+    "sessions": [
+      {
+        "attached": true,
+        "created": 1710000000,
+        "currentCommand": "bash",
+        "currentTitle": "main",
+        "id": 1,
+        "lastUsed": 1710000010,
+        "mostRecent": false,
+        "sessionName": "devbox-roam-1"
+      },
+      {
+        "attached": false,
+        "created": 1710000001,
+        "currentCommand": "phi",
+        "currentTitle": "worker",
+        "id": 2,
+        "lastUsed": 1710000020,
+        "mostRecent": true,
+        "name": "worker",
+        "sessionName": "devbox-roam-2-worker"
+      }
+    ]
+  },
+  "schemaVersion": 1
+}
+```
+
+### List profiles
+
+Exact remote command:
+
+```sh
+ssh -p <port> <user>@<host> devbox profile list --json
+```
+
+The command is not profile-scoped (`src/cli/specs.ts:89-93`,
+`src/cli/index.ts:154-156`). Its result has an optional `defaultProfile: string`
+(the field is omitted when there is no valid configured default) and
+`profiles: array` (`src/cli/profile-preferences.ts:18-21`,
+`src/cli/profile-preferences.ts:42-63`). Each profile has exactly these discovery
+fields: `id: string`, `displayName: string`, `host: string`, `port: number`,
+`username: string`, `localRoot: string`, and `remoteRoot: string`
+(`src/cli/profile-preferences.ts:8-16`).
+
+Example successful payload:
+
+```json
+{
+  "command": "profile list",
+  "ok": true,
+  "operationKey": "4d597952a241ad2f109ed98d8f56f1c0",
+  "result": {
+    "defaultProfile": "roam",
+    "profiles": [
+      {
+        "displayName": "Roaming workstation",
+        "host": "devbox.example",
+        "id": "roam",
+        "localRoot": "/home/felipe/src/project",
+        "port": 22,
+        "remoteRoot": "/home/felipe/src/project",
+        "username": "felipe"
+      }
+    ]
+  },
+  "schemaVersion": 1
+}
+```
+
+### Version/presence probe
+
+Exact remote command:
+
+```sh
+ssh -p <port> <user>@<host> devbox --version
+```
+
+This probe has **no JSON mode**. On the current binary it exits successfully and
+writes this human output, including the trailing newline:
+
+```text
+devbox 0.2.3 (previously devbox 0.1.8)
+```
+
+`-v` and `version` are accepted aliases (`src/cli/index.ts:38-40`), and the current
+version constant is `0.2.3` (`src/cli/version.ts:1`). The version token changes when
+the binary changes, so parsing this human line is best-effort: use command success and
+the `devbox ` prefix for a presence check, and treat the version as informational.
+
+## Remote cwd rules
+
+A shell cwd must be an absolute remote path and must not contain NUL
+(`src/cli/shell.ts:70-83`). The precedence for a new shell is exactly:
+
+```text
+cwdOverride ?? profileShellDir ?? remoteRoot
+```
+
+(`src/cli/shell.ts:70-76`). A new shell additionally requires the selected directory
+to pass remote `test -d` before creation (`src/cli/shell.ts:85-94`).
+
+`~` and `~/...` are not expanded; both are rejected as non-absolute paths. Do not
+send them as a workaround. If a caller bypasses validation and gives a literal `~`
+to tmux, it is an ordinary `-c "$cwd"` argument, not shell tilde syntax; tmux treats
+it as a real relative path, `new-session` fails, and the wrapper's `set -e` exits
+(`src/cli/shell.ts:59-64`).
+
+## Credential/env staging for attached shells
+
+When a profile credential env file is configured, Devbox stages it at exactly:
+
+```text
+/dev/shm/devbox-<profile-id>.env
+```
+
+The profile id used by this path must match `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`
+(`src/core/devbox-credential-env.ts:5-7`, `src/core/devbox-credential-env.ts:50-55`).
+Staging refuses to proceed unless `/dev/shm` exists and is `tmpfs`; it never falls
+back to disk. The script sets `umask 077`, writes a per-process temporary file,
+sets mode `600`, replaces the destination with `mv -f`, and verifies mode `600`
+(`src/core/devbox-credential-env.ts:80-105`). This is the atomic-replace boundary.
+
+For a newly created credential-bearing session, the exact command appended to
+`tmux new-session` is:
+
+```sh
+set -a; . /dev/shm/devbox-<profile-id>.env 2>/dev/null; set +a; exec $SHELL
+```
+
+(`src/core/devbox-credential-env.ts:132-135`, `src/cli/shell.ts:57-65`). Devbox also
+refreshes the existing tmux session environment through `tmux -C` after staging
+(`src/core/devbox-credential-env.ts:108-129`). A host must treat this file as opaque:
+it must not read, copy, or log the file's contents or values. Pass only the configured
+env-file path to Devbox and rely on Devbox's staging/redaction boundary.
+
+## Bridge capability environment
+
+The single bridge environment key is exactly:
+
+```text
+DEVBOX_BRIDGE_CAPABILITY
+```
+
+The value is a short-lived, session-scoped capability: Devbox issues it only for a
+managed interactive session, gives it an expiry, and intentionally has no representable
+capability for a detached job (`src/shared/devbox-bridge-capabilities.ts:65-82`,
+`src/shared/devbox-bridge-capabilities.ts:98-113`). A host must explicitly allowlist
+this one key for the approved interactive process. It must **never** copy this key
+into a detached job environment; detached-job issuance is refused and the job env
+validator denies the key and bridge/capability-shaped keys
+(`src/shared/devbox-job-environment.ts:1-6`, `src/shared/devbox-job-environment.ts:22-55`).
+See [`docs/embedding.md`](embedding.md#bridge-capability-environment-key) for the
+embedding-wide bridge policy.
+
+## tmux prerequisite and remediation
+
+Before shell operations Devbox runs:
+
+1. `command -v tmux`; a non-empty result succeeds.
+2. If that probe fails or is empty, `sudo -n true` checks for passwordless sudo.
+3. If that check fails, Devbox stops without prompting and reports exactly:
+   `tmux is not installed and passwordless sudo is unavailable. Install it with: sudo -n apt-get install -y --no-install-recommends tmux`.
+4. If sudo is available, it reports `tmux not found; installing with: sudo -n apt-get install -y --no-install-recommends tmux`, runs that exact non-interactive install command, and probes `command -v tmux` again.
+5. An install failure reports `tmux installation failed` plus the runner detail. If the post-install probe still fails, it reports exactly:
+   `tmux installation completed but tmux is still unavailable. Install it with: sudo -n apt-get install -y --no-install-recommends tmux`.
+
+These commands and messages are the prerequisite contract
+(`src/cli/shell.ts:11-12`, `src/cli/shell.ts:132-170`). A host should surface the
+returned message verbatim instead of reducing it to an opaque SSH failure.
+
+## Host implementation checklist
+
+- Probe the remote binary with `devbox --version`; treat the human line as best-effort.
+- Use `devbox profile list --json` to resolve the profile id and remote root.
+- Use `devbox shell ls --profile <id> --json` and consume the envelope/result fields verbatim.
+- Build names only with the documented sanitizer, prefix, positive id, and optional name; never create a second namespace.
+- Do not cache ids across removal; re-discover before attaching to a cached identity.
+- Apply `cwdOverride ?? profileShellDir ?? remoteRoot`, and reject relative, NUL-containing, or tilde paths.
+- Let Devbox own tmux options and present its exact prerequisite remediation without replacement.
+- Allowlist `DEVBOX_BRIDGE_CAPABILITY` only for approved interactive processes; never pass it to detached jobs or log credential contents.

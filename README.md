@@ -42,7 +42,7 @@ streamed ephemerally to VM tmpfs for shells and jobs.
 
 Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
-[`docs/embedding.md`](docs/embedding.md) (embedding contract), and
+[`docs/embedding.md`](docs/embedding.md) (embedding contract), [`docs/INTEROP.md`](docs/INTEROP.md) (Forca interop contract), and
 [`docs/RELEASE.md`](docs/RELEASE.md) (release/runbook).
 
 ## Development

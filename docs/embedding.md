@@ -2,7 +2,8 @@
 
 Devbox is a standalone CLI and runtime. Host applications may embed its
 orchestrator or launch the bundled CLI, but they must treat the contracts below
-as explicit boundaries rather than reaching into Devbox state directly.
+as explicit boundaries rather than reaching into Devbox state directly. Hosts that
+attach to Devbox-owned remote tmux shells must also follow [`INTEROP.md`](INTEROP.md).
 
 ## Zero-environment contract
 
