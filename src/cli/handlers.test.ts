@@ -11,7 +11,7 @@ function fixture() {
     disable: vi.fn(async (id) => { calls.push(`disable:${id}`); return { state: 'stopped', profileId: id } }),
     launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
     shellAttach: vi.fn(async (id, target) => { calls.push(`shell:${id}:${target}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', ...(target === undefined ? {} : { name: target }), exitCode: 0 } }),
-    shellNew: vi.fn(async (id, name) => { calls.push(`shell-new:${id}:${name}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
+    shellNew: vi.fn(async (id, name, cwd) => { calls.push(`shell-new:${id}:${name}:${cwd}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
     shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
     shellKillAll: vi.fn(async (id) => { calls.push(`shell-kill-all:${id}`); return { profileId: id, count: 0, sessions: [], killed: true as const } }),
@@ -26,6 +26,8 @@ function fixture() {
     useProfile: vi.fn((profileId) => ({ defaultProfile: profileId ?? null })),
     setProfileEnvFile: vi.fn(async (profileId, envFile) => ({ profileId, envFile: envFile ?? null })),
     showProfileEnvFile: vi.fn((profileId) => ({ profileId, envFile: null })),
+    setProfileShellDir: vi.fn(async (profileId, shellDir) => ({ profileId, shellDir: shellDir ?? null })),
+    showProfileShellDir: vi.fn((profileId) => ({ profileId, shellDir: null })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }
@@ -63,7 +65,7 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS.disable(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.sync(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }))
-    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['new', 'worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', cwd: '/home/felipe' }, [], undefined, ['new', 'worker']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['worker']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['ls']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', 'worker']))
@@ -79,7 +81,7 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS['ports open'](context(service, { profile: 'p1', 'remote-port': '3000' }))
     expect(calls).toEqual([
       'start:p1', 'status:p1', 'disable:p1', 'start:p1',
-      'shell:p1:undefined', 'shell-new:p1:worker', 'shell:p1:worker',
+      'shell:p1:undefined', 'shell-new:p1:worker:/home/felipe', 'shell:p1:worker',
       'shell-list:p1', 'shell-kill:p1:worker', 'shell-kill:p1:2', 'shell-kill-all:p1',
       'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
       'terminal:terminal'
@@ -144,6 +146,19 @@ describe('standalone Devbox handlers', () => {
     expect(service.setProfileEnvFile).toHaveBeenNthCalledWith(1, 'p1', '/Users/felipe/phi.env')
     expect(service.setProfileEnvFile).toHaveBeenNthCalledWith(2, 'p1', undefined)
     expect(service.showProfileEnvFile).toHaveBeenCalledWith('p1')
+  })
+
+  it('maps profile shell-dir set/show/clear to the selected profile', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile shell-dir set']({
+      ...context(service, { profile: 'p1' }), positionalArgs: ['/home/felipe']
+    })
+    await DEVBOX_HANDLERS['profile shell-dir show'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile shell-dir'](context(service, { profile: 'p1', clear: true }))
+    expect(service.setProfileShellDir).toHaveBeenNthCalledWith(1, 'p1', '/home/felipe')
+    expect(service.showProfileShellDir).toHaveBeenCalledWith('p1')
+    expect(service.setProfileShellDir).toHaveBeenNthCalledWith(2, 'p1', undefined)
   })
 
   it('does not invoke a service operation for blocked commands', async () => {

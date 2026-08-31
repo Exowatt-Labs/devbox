@@ -2,7 +2,7 @@ import { CliArgumentError, type FlagValue } from './args'
 
 export type DevboxShellCommand =
   | { verb: 'attach'; target?: string }
-  | { verb: 'new'; name?: string }
+  | { verb: 'new'; name?: string; cwd?: string }
   | { verb: 'list' }
   | { verb: 'remove'; target?: string; all: boolean }
 
@@ -18,12 +18,13 @@ export function parseDevboxShellCommand(
   const all = readBooleanFlag(flags, 'all')
   const name = readValueFlag(flags, 'name', '--name requires a value.')
   const kill = readValueFlag(flags, 'kill', '--kill requires a session name.')
+  const cwd = readValueFlag(flags, 'cwd', '--cwd requires a remote directory.')
 
   if (name !== undefined && kill !== undefined) {
     throw new CliArgumentError('devbox shell --kill cannot be combined with --name.')
   }
-  if (list && (name !== undefined || kill !== undefined || all)) {
-    throw new CliArgumentError('devbox shell --list cannot be combined with --name, --kill, or --all.')
+  if (list && (name !== undefined || kill !== undefined || all || cwd !== undefined)) {
+    throw new CliArgumentError('devbox shell --list cannot be combined with --name, --kill, --all, or --cwd.')
   }
 
   const [verb, ...rest] = positionalArgs
@@ -31,12 +32,16 @@ export function parseDevboxShellCommand(
     if (list) {return { verb: 'list' }}
     if (kill !== undefined) {return { verb: 'remove', target: kill, all: false }}
     if (all) {return { verb: 'remove', all: true }}
-    if (name !== undefined) {return { verb: 'attach', target: name }}
+    if (name !== undefined) {
+      if (cwd !== undefined) {throw new CliArgumentError("--cwd is only supported with 'devbox shell new'.")}
+      return { verb: 'attach', target: name }
+    }
+    if (cwd !== undefined) {throw new CliArgumentError("--cwd is only supported with 'devbox shell new'.")}
     return { verb: 'attach' }
   }
 
-  if (list || name !== undefined || kill !== undefined) {
-    throw new CliArgumentError('Shell flags --list, --name, and --kill are only supported without a shell verb.')
+  if (list || name !== undefined || kill !== undefined || (cwd !== undefined && verb !== 'new')) {
+    throw new CliArgumentError('Shell flags --list, --name, --kill, and --cwd are only supported without a shell verb.')
   }
 
   switch (verb) {
@@ -44,8 +49,8 @@ export function parseDevboxShellCommand(
       if (rest.length > 0 || all) {throw new CliArgumentError('Usage: devbox shell ls [--json]')}
       return { verb: 'list' }
     case 'new': {
-      if (rest.length > 1 || all) {throw new CliArgumentError('Usage: devbox shell new [name]')}
-      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }) }
+      if (rest.length > 1 || all) {throw new CliArgumentError('Usage: devbox shell new [name] [--cwd <remote-dir>]')}
+      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }) }
     }
     case 'rm':
       if (rest.length > 1 || (all && rest.length > 0)) {

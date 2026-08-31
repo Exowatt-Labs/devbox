@@ -4,7 +4,7 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The v0.2.0 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
+The v0.2.1 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
 and Phase 1 whole-profile Git handoff operations. Doctor, repair, conflict, auth, and
 support remain blocked contracts. A blocked command is not a recovery procedure.
 
@@ -24,7 +24,7 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
 If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
-is no `devbox open` command in v0.2.0. Identify the profile ID from local Devbox state.
+is no `devbox open` command in v0.2.1. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
 

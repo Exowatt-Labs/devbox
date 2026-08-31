@@ -215,7 +215,28 @@ aliases. `devbox shell ls --json` is also available for automation.
 
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
-unavailable, it prints the exact command to run and never prompts.
+unavailable, it prints the exact command to run and never prompts. Newly created Devbox
+sessions enable tmux extended keys on the current user's tmux server, so modified Enter
+keys used by Phi work without changing `~/.tmux.conf`.
+
+New shells use the profile's remote root by default. Set a persistent remote directory,
+inspect it, or clear it with:
+
+```sh
+devbox profile shell-dir set /home/felipe/projects
+devbox profile shell-dir show
+devbox profile shell-dir --clear
+```
+
+The directory is checked remotely when a session is created. A one-off `--cwd` wins over
+the profile setting and is available only for `shell new`; resolution is `--cwd`, then
+profile shell-dir, then the profile remote root:
+
+```sh
+devbox shell new polish --cwd /home/felipe
+```
+Missing or non-directory paths fail before Devbox creates a tmux session. Existing
+sessions keep their current working directory when attached, and `ls`/`rm` are unaffected.
 
 ## Credential passthrough (local-authoritative)
 

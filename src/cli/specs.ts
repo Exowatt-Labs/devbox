@@ -32,8 +32,8 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['shell'],
     summary: 'Manage persistent tmux shells on the Devbox host',
-    usage: 'devbox shell [<id-or-name>] | new [name] | ls | rm <id-or-name> | rm --all',
-    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all'],
+    usage: 'devbox shell [<id-or-name>] | new [name] [--cwd <remote-dir>] | ls | rm <id-or-name> | rm --all',
+    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'cwd'],
     notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.'],
     examples: [
       'devbox shell             # attach to the most recently used (or create session 1)',
@@ -113,6 +113,24 @@ export const COMMAND_SPECS: CommandSpec[] = [
     path: ['profile', 'env-file', 'show'],
     summary: 'Show the configured local credential env-file path',
     usage: 'devbox profile env-file show [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'shell-dir'],
+    summary: 'Clear the default remote shell directory',
+    usage: 'devbox profile shell-dir --clear [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'shell-dir', 'set'],
+    summary: 'Set the default remote directory for new shells',
+    usage: 'devbox profile shell-dir set <remote-dir> [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'shell-dir', 'show'],
+    summary: 'Show the default remote directory for new shells',
+    usage: 'devbox profile shell-dir show [--profile <id>] [--json]',
     allowedFlags: COMMON
   },
   {

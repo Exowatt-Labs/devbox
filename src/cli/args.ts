@@ -57,7 +57,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       if (
         commandPath[0] === 'profile' &&
         (commandPath[1] === 'use' ||
-          (commandPath[1] === 'env-file' && commandPath[2] === 'set'))
+          (commandPath[1] === 'env-file' && commandPath[2] === 'set') ||
+          (commandPath[1] === 'shell-dir' && commandPath[2] === 'set'))
       ) {
         positionalArgs.push(token)
       } else if (commandPath[0] === 'shell' && commandPath.length === 1) {

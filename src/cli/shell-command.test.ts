@@ -12,6 +12,7 @@ describe('devbox shell verb parser', () => {
     expect(command(['shell'])).toEqual({ verb: 'attach' })
     expect(command(['shell', 'new'])).toEqual({ verb: 'new' })
     expect(command(['shell', 'new', 'agents'])).toEqual({ verb: 'new', name: 'agents' })
+    expect(command(['shell', 'new', 'agents', '--cwd', '/home/felipe'])).toEqual({ verb: 'new', name: 'agents', cwd: '/home/felipe' })
     expect(command(['shell', '12'])).toEqual({ verb: 'attach', target: '12' })
     expect(command(['shell', 'agents'])).toEqual({ verb: 'attach', target: 'agents' })
     expect(command(['shell', 'ls'])).toEqual({ verb: 'list' })
@@ -27,6 +28,8 @@ describe('devbox shell verb parser', () => {
 
   it('rejects ambiguous or incomplete verbs', () => {
     expect(() => command(['shell', 'new', 'one', 'two'])).toThrow('Usage: devbox shell new [name]')
+    expect(() => command(['shell', '--cwd', '/tmp'])).toThrow('only supported with')
+    expect(() => command(['shell', 'ls', '--cwd', '/tmp'])).toThrow('only supported with')
     expect(() => command(['shell', 'rm'])).toThrow('Usage: devbox shell rm <id-or-name> | --all')
     expect(() => command(['shell', 'rm', 'one', '--all'])).toThrow('Usage: devbox shell rm <id-or-name> | --all')
     expect(() => command(['shell', '--kill'])).toThrow('--kill requires a session name.')

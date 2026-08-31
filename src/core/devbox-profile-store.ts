@@ -185,6 +185,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     safeId(input.id) &&
     text(input.displayName) &&
     (input.envFile === undefined || absolutePath(input.envFile)) &&
+    (input.shellDir === undefined || absolutePath(input.shellDir)) &&
     object(ssh) &&
     safeId(ssh.targetId) &&
     object(identity) &&
@@ -232,6 +233,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
       id: profile.id.trim(),
       displayName: profile.displayName.trim(),
       ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),
+      ...(profile.shellDir === undefined ? {} : { shellDir: profile.shellDir.trim() }),
       pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),
       credentials: [...profile.credentials].sort((a, b) =>
         a.referenceId.localeCompare(b.referenceId)

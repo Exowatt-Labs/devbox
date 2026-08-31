@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 import {
@@ -10,11 +11,13 @@ import {
   buildDevboxShellSessionName,
   DEVBOX_SHELL_INSTALL_COMMAND,
   ensureDevboxTmux,
+  ensureDevboxShellDirectory,
   listDevboxShellSessions,
   parseDevboxShellSessionLine,
   parseDevboxShellSessionName,
   sanitizeDevboxShellComponent,
   selectMostRecentDevboxShellSession,
+  resolveDevboxShellCwd,
   killDevboxShell
 } from './shell'
 
@@ -44,19 +47,29 @@ describe('devbox shell session names and remote argv', () => {
       name: 'worker-one',
       sessionName
     })
-    expect(buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam')).toBe(
-      "tmux new-session -A -s 'devbox-roam-3-worker-one' -c '/home/felipe/roam'"
-    )
+    const attach = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam')
+    expect(attach).toContain('tmux new-session -d -s "$session" -c "$cwd"')
+    expect(attach).toContain('tmux set-option -g extended-keys on')
+    expect(attach).toContain('tmux set-option -s extended-keys on')
+    expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
     const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam')
     expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
     expect(credentialCommand).not.toContain('synthetic-credential-value')
     const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam')
     expect(prepare).toContain('set-environment -t')
     expect(prepare).toContain('tmux -C')
+    expect(prepare).toContain('tmux set-option -g extended-keys on')
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
     expect(buildDevboxShellKillCommand(sessionName)).toBe(
       "tmux kill-session -t 'devbox-roam-3-worker-one'"
     )
+  })
+
+  it('resolves cwd in override, profile, then root order and validates absolute paths', () => {
+    expect(resolveDevboxShellCwd('/remote/root', '/profile/default', '/one-off')).toBe('/one-off')
+    expect(resolveDevboxShellCwd('/remote/root', '/profile/default')).toBe('/profile/default')
+    expect(resolveDevboxShellCwd('/remote/root')).toBe('/remote/root')
+    expect(() => resolveDevboxShellCwd('/remote/root', 'relative')).toThrow('absolute remote path')
   })
 
   it('refuses foreign or malformed names on ownership checks', () => {
@@ -101,6 +114,14 @@ describe('devbox shell tmux prerequisite and listing', () => {
     await ensureDevboxTmux(runner, (line) => output.push(line))
     expect(calls).toEqual(['command -v tmux', 'sudo -n true', DEVBOX_SHELL_INSTALL_COMMAND, 'command -v tmux'])
     expect(output[0]).toContain(DEVBOX_SHELL_INSTALL_COMMAND)
+  })
+
+  it('validates that a selected cwd exists remotely and is a directory', async () => {
+    const { runner, calls } = runnerFor(async () => '')
+    await ensureDevboxShellDirectory(runner, '/home/felipe')
+    expect(calls).toEqual(["test -d '/home/felipe'"])
+    const missing = runnerFor(async () => { throw new Error('missing') })
+    await expect(ensureDevboxShellDirectory(missing.runner, '/missing')).rejects.toThrow('does not exist remotely')
   })
 
   it('returns exact remediation when passwordless sudo is unavailable', async () => {

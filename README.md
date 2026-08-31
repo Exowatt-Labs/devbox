@@ -28,6 +28,7 @@ devbox profile list
 devbox status
 devbox shell                 # attach to the most recent (or create session 1)
 devbox shell new agents       # create another named shell
+devbox shell new agents --cwd /home/user/project  # one-off remote start directory
 devbox shell ls               # list sessions; rm <id-or-name> closes one
 devbox run -- /bin/sh -c 'echo hello'
 devbox jobs log --job-id <job-id>

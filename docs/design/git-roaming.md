@@ -112,10 +112,9 @@ feature:
   adapter around it; it must not assume that a `committed` witness automatically means
   that a `.git` rename or sync resume completed.
 
-### The forca-lineage history
+### Historical extraction lineage
 
-The read-only history of `/Users/felipearce/exowatt/forca` confirms the intent and the
-boundary:
+The read-only extraction history confirms the intent and boundary:
 
 - `8cc373a0cf` (`feat(devbox): T-001..T-004 slice-1 devbox contracts, provisioning,
   sync, credentials, authority epochs`) introduced the epoch and witness contracts and
@@ -127,7 +126,7 @@ boundary:
 - `31a5095af1` (`Decouple Devbox and retain interop contracts`) retained those modules
   as interop contracts when Devbox became standalone. It did not add a handoff IPC
   implementation.
-- The lineage operator reference (`docs/forca/devbox.md` at `8e1593ae22`) states that
+- The lineage operator reference at `8e1593ae22` states that
   `.git` is excluded from ordinary hot sync, that authority is cooperative, and that
   handoff is intended to run `prepare -> quiesce -> checkpoint -> reconcile -> verify
   -> commit-epoch -> resume`. It also explicitly says the current CLI has no handoff,

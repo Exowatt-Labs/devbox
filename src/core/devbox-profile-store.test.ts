@@ -98,6 +98,12 @@ describe('DevboxProfileStore', () => {
     }
   })
 
+  it('round-trips an absolute remote shell directory', () => {
+    const result = normalizeDevboxProfile({ ...profile, shellDir: '/home/felipe' })
+    expect(result).toMatchObject({ ok: true, profile: { shellDir: '/home/felipe' } })
+    expect(normalizeDevboxProfile({ ...profile, shellDir: 'relative' })).toMatchObject({ ok: false, reason: 'malformed' })
+  })
+
   it('round-trips an absolute local credential env-file path without storing values', () => {
     const rootDir = join(temporaryRoot(), 'profiles')
     const store = new DevboxProfileStore({ rootDir })

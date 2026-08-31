@@ -128,6 +128,23 @@ mkdir -p "$install_dir"
 tar -xzf "$archive_path" -C "$install_dir" devbox
 chmod +x "$install_dir/devbox"
 
+db_path="$install_dir/db"
+if [ ! -e "$db_path" ] && [ ! -L "$db_path" ]; then
+  ln -s devbox "$db_path"
+elif [ -L "$db_path" ]; then
+  db_target=$(readlink "$db_path" 2>/dev/null || true)
+  case "$db_target" in
+    devbox|./devbox|"$install_dir/devbox")
+      ln -sfn devbox "$db_path"
+      ;;
+    *)
+      echo "devbox-install: warning: leaving existing db at $db_path (not a devbox symlink)" >&2
+      ;;
+  esac
+else
+  echo "devbox-install: warning: leaving existing db at $db_path (not a symlink)" >&2
+fi
+
 echo "Installed Devbox ($target, $tag) to $install_dir/devbox"
 case ":${PATH}:" in
   *":${install_dir}:"*)

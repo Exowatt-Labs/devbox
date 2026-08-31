@@ -29,7 +29,7 @@ not turn a blocked external transport requirement into a local pass.
 | R-019 checksummed witness refresh | T-014 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming-remote.ts`; pilot: marker round trip, checksum tamper refusal, origin refresh freshness. |
 | R-020 roaming preflight | T-012, T-015 | Fixtures + manual pilot | `src/core/devbox-git-roaming-preflight.ts`; pilot: named dirty, detached, worktree, submodule, unpublished, and manifest blockers. |
 | R-021 crash recovery | T-014, T-016 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming.test.ts`, `docs/devbox-recovery.md`; pilot: SIGINT at each park stage and candidate/committed replay with no deleted metadata. |
-| R-022 release/live smoke | T-016 | Manual pilot / release evidence | `docs/design/git-roaming.md`, `docs/RELEASE.md`; pilot: throwaway two-machine fixture, teardown, v0.2.0 assets and both-machine reinstall verification. |
+| R-022 release/live smoke | T-016 | Manual pilot / release evidence | `docs/design/git-roaming.md`, `docs/RELEASE.md`; pilot: throwaway two-machine fixture, teardown, v0.2.1 assets and both-machine reinstall verification. |
 
 ## Release interpretation
 

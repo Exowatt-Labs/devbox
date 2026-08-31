@@ -172,6 +172,20 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     printResult('profile env-file set', 'profile.env-file.set', value, flags, json)
   },
   'profile env-file show': async ({ flags, service, json }) => { const value = service.showProfileEnvFile(profile(flags)); printResult('profile env-file show', 'profile.env-file.show', value, flags, json) },
+  'profile shell-dir': async ({ flags, service, json, positionalArgs }) => {
+    if (flags.get('clear') !== true || (positionalArgs ?? []).length > 0) { throw new CliArgumentError('Usage: devbox profile shell-dir --clear') }
+    const value = await service.setProfileShellDir(profile(flags), undefined)
+    printResult('profile shell-dir', 'profile.shell-dir.clear', value, flags, json)
+  },
+  'profile shell-dir set': async ({ flags, service, positionalArgs, json }) => {
+    const requested = positionalArgs ?? []
+    const clear = flags.get('clear') === true
+    if (clear && requested.length > 0) { throw new CliArgumentError('devbox profile shell-dir set accepts either <remote-dir> or --clear, not both.') }
+    if (!clear && requested.length !== 1) { throw new CliArgumentError('Usage: devbox profile shell-dir set <remote-dir> | --clear') }
+    const value = await service.setProfileShellDir(profile(flags), clear ? undefined : requested[0])
+    printResult('profile shell-dir set', 'profile.shell-dir.set', value, flags, json)
+  },
+  'profile shell-dir show': async ({ flags, service, json }) => { const value = service.showProfileShellDir(profile(flags)); printResult('profile shell-dir show', 'profile.shell-dir.show', value, flags, json) },
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
       profileId: getRequiredStringFlag(flags, 'profile'),

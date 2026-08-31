@@ -28,6 +28,11 @@ export type DevboxProfileEnvFileResult = {
   envFile: string | null
 }
 
+export type DevboxProfileShellDirResult = {
+  profileId: string
+  shellDir: string | null
+}
+
 export function listDevboxProfiles(
   profileRoot: string,
   stateRoot: string,
@@ -91,6 +96,37 @@ export function showDevboxProfileEnvFile(
     throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
   }
   return { profileId: loaded.profile.id, envFile: loaded.profile.envFile ?? null }
+}
+
+export function setDevboxProfileShellDir(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string,
+  shellDir: string | undefined
+): DevboxProfileShellDirResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  const saved = store.saveProfile({ ...loaded.profile, shellDir })
+  if (saved.status !== 'saved') {
+    throw 'error' in saved ? saved.error : createDevboxError('profile_malformed', { context: { profileId } })
+  }
+  return { profileId: saved.profile.id, shellDir: saved.profile.shellDir ?? null }
+}
+
+export function showDevboxProfileShellDir(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string
+): DevboxProfileShellDirResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  return { profileId: loaded.profile.id, shellDir: loaded.profile.shellDir ?? null }
 }
 
 export function useDevboxProfile(

@@ -120,6 +120,8 @@ export type DevboxProfileV1 = {
   displayName: string
   sshTarget: DevboxSshTargetReference
   roots: DevboxRootPair
+  /** Optional absolute remote directory used for newly created interactive shells. */
+  shellDir?: string
   /** Absolute path on the local control machine; values are never persisted here. */
   envFile?: string
   pathMap: readonly DevboxPathMapEntry[]

@@ -25,8 +25,10 @@ curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Lab
 ```
 
 Set `DEVBOX_VERSION=vX.Y.Z` to install a specific tag, or
-`DEVBOX_INSTALL_DIR=/path/to/bin` to choose the destination. The default destination
-is `$HOME/.local/bin`.
+`DEVBOX_INSTALL_DIR=/path/to/bin` to choose the destination. The default destination is `$HOME/.local/bin`. The installer also creates or updates
+`$HOME/.local/bin/db` as a symlink to `devbox`. It never overwrites a regular file or a
+symlink pointing at a different target; those cases emit a warning and leave `db`
+untouched.
 
 ## Manual verification
 
@@ -60,7 +62,13 @@ chmod +x "$HOME/.local/bin/devbox"
 ```
 
 Installing the executable is the opt-in. All profile, sync, job, SSH, and shell
-commands operate with zero required environment variables. On first use Devbox resolves
+commands operate with zero required environment variables. The repository has no shell
+installer-test harness; manually verify the alias behavior in an isolated directory by
+installing once, checking `test -L "$DEVBOX_INSTALL_DIR/db"` and
+`readlink "$DEVBOX_INSTALL_DIR/db"`, then repeating with a regular `db` file and a
+symlink to another executable to confirm both are preserved with a warning.
+
+On first use Devbox resolves
 and, when needed, downloads Mutagen v0.18.1 into its managed cache, verifying the
 official asset against a pinned SHA-256. `DEVBOX_MUTAGEN_BINARY` remains available only
 as an optional absolute-path override.

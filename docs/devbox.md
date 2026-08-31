@@ -54,6 +54,7 @@ contains:
 - an opaque profile `id` and display name;
 - an SSH target ID and exact identity: host, port, username, and host-key fingerprint;
 - a local root and remote root, plus explicit local-to-remote path-map entries;
+- optionally, an absolute remote shell directory for newly created terminals;
 - optionally, an absolute local credential env-file path (the file contents are never in the profile);
 - an immutable toolchain-lock reference and SHA-256 digest;
 - sync classes and exclusions;
@@ -341,7 +342,7 @@ the terminal window: tmux keeps the remote process running through either discon
 
 ```bash
 devbox shell [--profile <id>]                         # attach to MRU / create 1
-devbox shell new [name] [--profile <id>]              # always create and attach
+devbox shell new [name] [--cwd <remote-dir>] [--profile <id>] # create at an override
 devbox shell <id-or-name> [--profile <id>]            # attach an existing session
 devbox shell ls [--profile <id>] [--json]             # list and mark MRU
 devbox shell rm <id-or-name> [--profile <id>]         # close one
@@ -356,8 +357,21 @@ with no extra mapping state. Unknown attach/remove targets fail without creating
 session and list the existing sessions. The legacy `--name`, `--list`, and
 `--kill <id-or-name>` flags remain accepted as hidden aliases.
 
-Devbox only installs tmux via non-interactive `sudo -n`; when that path is unavailable
-it prints the exact install command and does not prompt.
+New sessions enable tmux extended keys on the invoking user's tmux server through the
+session-create SSH command; Devbox never edits `~/.tmux.conf`. New shells resolve their
+working directory as `--cwd`, then the profile shell directory, then the profile remote
+root. Configure the persistent preference with:
+
+```bash
+devbox profile shell-dir set /home/<user>/projects
+devbox profile shell-dir show
+devbox profile shell-dir --clear
+```
+
+The selected directory must be an absolute path and Devbox checks `test -d` remotely
+before creating a session. Existing sessions retain their current directory when attached.
+Devbox only installs tmux via non-interactive `sudo -n`; when that path is unavailable it
+prints the exact install command and does not prompt.
 
 ### Credential passthrough
 
