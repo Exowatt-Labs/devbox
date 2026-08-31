@@ -1,4 +1,5 @@
 export const DEVBOX_PROFILE_SCHEMA_VERSION = 3 as const
+export const DEVBOX_DEFAULT_MAX_ENTRY_COUNT = 2_000_000 as const
 export type DevboxProfileSchemaVersion = 1 | 2 | typeof DEVBOX_PROFILE_SCHEMA_VERSION
 
 export type DevboxGitRoamingIgnore = {
@@ -96,6 +97,8 @@ export type DevboxSyncConfig = {
   classes: readonly DevboxSyncClassConfig[]
   defaultClassId: string
   excludes: readonly string[]
+  /** Maximum entries Mutagen may scan when a new session is created. */
+  maxEntryCount?: number
 }
 export type DevboxToolchainLockReference = { lockId: string; lockSha256: string }
 export type DevboxCredentialCapabilityDeclaration =

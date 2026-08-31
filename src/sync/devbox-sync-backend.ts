@@ -53,6 +53,7 @@ export type DevboxSyncCreateRequest = {
   remoteRoot: string
   mode: DevboxSyncRequestedMode
   direction?: DevboxSyncDirection
+  maxEntryCount?: number
   excludes?: readonly string[]
 }
 
@@ -64,6 +65,8 @@ export type DevboxSyncStatus = {
   watchMode: DevboxSyncWatchMode
   observation: DevboxSyncLagObservation
   conflictCount: number
+  problemCount: number
+  lastError: string | null
 }
 
 export type DevboxSyncContentKind = 'missing' | 'file' | 'directory' | 'symlink' | 'other'

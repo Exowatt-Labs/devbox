@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { devboxExitCode, formatDevboxError, printDevboxError, printDevboxResult } from './format'
+import { devboxExitCode, formatDevboxError, formatDevboxStage, printDevboxError, printDevboxResult } from './format'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations'
 
 afterEach(() => vi.restoreAllMocks())
@@ -33,6 +33,30 @@ describe('Devbox CLI format', () => {
     const json = String(output.mock.calls[0]?.[0])
     expect(json).not.toContain('synthetic-credential-value-7f2a')
     expect(json).toContain('[redacted:env-value]')
+  })
+
+  it('prints truthful degraded sync errors and per-session problem counts', () => {
+    const output = formatDevboxStage({
+      profileId: 'p1',
+      state: 'degraded',
+      sync: {
+        state: 'degraded',
+        capability: 'two-way-safe',
+        watchMode: 'Native',
+        conflictCount: 2,
+        degradation: 'mutagen-error',
+        sessions: [{
+          session: { name: 'working' },
+          phase: 'watching-native',
+          conflictCount: 2,
+          problemCount: 1,
+          lastError: 'beta scan error: remote error: exceeded allowed entry count'
+        }]
+      }
+    }, 'status-key', 'status')
+    expect(output).toContain('sync: degraded')
+    expect(output).toContain('conflicts: 2; problems: 1')
+    expect(output).toContain('Last error: beta scan error: remote error: exceeded allowed entry count')
   })
 
   it('reports blocked operation contracts and exit code three', () => {

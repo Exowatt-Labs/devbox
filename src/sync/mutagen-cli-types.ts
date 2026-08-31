@@ -1,10 +1,11 @@
 import type { MutagenReleasePlatform } from './mutagen-release-pins'
+import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT } from '../shared/devbox-types'
 import type { DevboxToolchainLockV1 } from '../shared/devbox-toolchain-lock'
 import type { MutagenCli } from './mutagen-cli'
 
 export const MUTAGEN_JSON_TEMPLATE = '{{json .}}' as const
 export const MUTAGEN_POLLING_INTERVAL_SECONDS = 10 as const
-export const MUTAGEN_DEFAULT_MAX_ENTRY_COUNT = 100_000 as const
+export const MUTAGEN_DEFAULT_MAX_ENTRY_COUNT = DEVBOX_DEFAULT_MAX_ENTRY_COUNT
 export const MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE = '100 MB' as const
 
 export type MutagenCommandResult = {
@@ -46,6 +47,10 @@ export type MutagenSessionRecord = {
   status: string
   successfulCycles: number
   conflicts: readonly MutagenConflictRecord[]
+  /** Mutagen exposes the most recent scan/transfer failure on list/monitor. */
+  lastError?: string | null
+  /** Normalized problem text; the array length is the authoritative problem count. */
+  problems?: readonly string[]
   watch: MutagenWatchState
   lastChangeAt: number | null
   lastSynchronizedAt: number | null

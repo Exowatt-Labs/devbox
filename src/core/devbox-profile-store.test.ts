@@ -130,6 +130,7 @@ describe('DevboxProfileStore', () => {
     expect(result.ok).toBe(true)
     if (result.ok) {
       expect(result.profile.displayName).toBe('Remote devbox')
+      expect(result.profile.sync.maxEntryCount).toBe(2_000_000)
       expect(result.profile.pathMap.map((entry) => entry.id)).toEqual(['source'])
       expect(result.profile.credentials[0]?.referenceId).toBe('github-ref')
     }

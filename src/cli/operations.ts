@@ -19,10 +19,13 @@ import {
   showDevboxProfileEnvFile,
   setDevboxProfileShellDir,
   showDevboxProfileShellDir,
+  setDevboxProfileMaxEntryCount,
+  showDevboxProfileMaxEntryCount,
   useDevboxProfile,
   type DevboxProfileEnvFileResult,
   type DevboxProfileListResult,
   type DevboxProfileShellDirResult,
+  type DevboxProfileMaxEntryCountResult,
   type DevboxProfileUseResult
 } from './profile-preferences'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
@@ -110,6 +113,8 @@ export type DevboxServiceLike = {
   showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult
   setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult>
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult
+  setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult>
+  showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult
   addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult>
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult
   removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult>
@@ -244,6 +249,10 @@ export class DevboxService implements DevboxServiceLike {
   async setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult> { return setDevboxProfileShellDir(this.profileRoot, this.env, profileId, shellDir) }
 
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult { return showDevboxProfileShellDir(this.profileRoot, this.env, profileId) }
+
+  async setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult> { return setDevboxProfileMaxEntryCount(this.profileRoot, this.env, profileId, maxEntryCount) }
+
+  showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult { return showDevboxProfileMaxEntryCount(this.profileRoot, this.env, profileId) }
 
   async addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult> { return addProfileIgnores(this.profileRoot, this.env, profileId, patterns, rootClass) }
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult { return listProfileIgnores(this.profileRoot, this.env, profileId) }

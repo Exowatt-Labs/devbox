@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { createDevboxError } from '../shared/devbox-errors'
+import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT } from '../shared/devbox-types'
 
 export type DevboxProfileSummary = {
   id: string
@@ -31,6 +32,11 @@ export type DevboxProfileEnvFileResult = {
 export type DevboxProfileShellDirResult = {
   profileId: string
   shellDir: string | null
+}
+
+export type DevboxProfileMaxEntryCountResult = {
+  profileId: string
+  maxEntryCount: number
 }
 
 export function listDevboxProfiles(
@@ -127,6 +133,46 @@ export function showDevboxProfileShellDir(
     throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
   }
   return { profileId: loaded.profile.id, shellDir: loaded.profile.shellDir ?? null }
+}
+
+export function setDevboxProfileMaxEntryCount(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string,
+  maxEntryCount: number | undefined
+): DevboxProfileMaxEntryCountResult {
+  if (maxEntryCount !== undefined && (!Number.isSafeInteger(maxEntryCount) || maxEntryCount < 1)) {
+    throw createDevboxError('operation_conflict', {
+      message: 'Mutagen max entry count must be a positive safe integer.',
+      context: { field: 'max-entry-count' }
+    })
+  }
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  const saved = store.saveProfile({
+    ...loaded.profile,
+    sync: { ...loaded.profile.sync, maxEntryCount: maxEntryCount ?? DEVBOX_DEFAULT_MAX_ENTRY_COUNT }
+  })
+  if (saved.status !== 'saved') {
+    throw 'error' in saved ? saved.error : createDevboxError('profile_malformed', { context: { profileId } })
+  }
+  return { profileId: saved.profile.id, maxEntryCount: saved.profile.sync.maxEntryCount ?? DEVBOX_DEFAULT_MAX_ENTRY_COUNT }
+}
+
+export function showDevboxProfileMaxEntryCount(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string
+): DevboxProfileMaxEntryCountResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  return { profileId: loaded.profile.id, maxEntryCount: loaded.profile.sync.maxEntryCount ?? DEVBOX_DEFAULT_MAX_ENTRY_COUNT }
 }
 
 export function useDevboxProfile(

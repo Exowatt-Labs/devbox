@@ -43,7 +43,9 @@ const status = (overrides: Partial<DevboxSyncStatus> = {}): DevboxSyncStatus => 
     lastSynchronizedAt: 1
   },
   conflictCount: 0,
-  ...overrides
+  ...overrides,
+  problemCount: overrides.problemCount ?? 0,
+  lastError: overrides.lastError ?? null
 })
 
 class FakeBackend implements DevboxSyncBackend {
@@ -149,6 +151,21 @@ describe('DevboxSyncSupervisor', () => {
     const result = await supervisor.start()
     expect(result.watchMode).toBe('Polling')
     expect(result.sloTarget).toEqual({ label: 'polling', p95Ms: 12_000, p99Ms: null })
+  })
+
+  it('degrades the supervisor when a Mutagen session reports an error or conflicts', async () => {
+    const backend = new FakeBackend()
+    backend.current = status({
+      lastError: 'beta scan error: remote error: exceeded allowed entry count',
+      problemCount: 1,
+      conflictCount: 2
+    })
+    const supervisor = new DevboxSyncSupervisor({ ...options().options, backendFactory: () => backend })
+    const result = await supervisor.start()
+    expect(result.state).toBe('degraded')
+    expect(result.degradation).toBe('mutagen-error')
+    expect(result.conflictCount).toBe(2)
+    expect(result.sessions[0]).toMatchObject({ problemCount: 1, conflictCount: 2, lastError: expect.stringContaining('exceeded') })
   })
 
   it('falls back to explicitly labelled directional rsync', async () => {

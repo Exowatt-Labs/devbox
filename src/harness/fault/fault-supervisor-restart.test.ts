@@ -79,7 +79,9 @@ class PersistentSyncBackend implements DevboxSyncBackend {
           lastChangeAt: null,
           lastSynchronizedAt: null
         },
-        conflictCount: 0
+        conflictCount: 0,
+        problemCount: 0,
+        lastError: null
       }
     }
     return {
@@ -95,7 +97,9 @@ class PersistentSyncBackend implements DevboxSyncBackend {
         lastChangeAt: 1,
         lastSynchronizedAt: 1
       },
-      conflictCount: 0
+      conflictCount: 0,
+      problemCount: 0,
+      lastError: null
     }
   }
 

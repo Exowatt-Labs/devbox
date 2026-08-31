@@ -126,7 +126,8 @@ describe('MutagenCli', () => {
           '--symlink-mode=portable',
           '--watch-mode=portable',
           '--watch-polling-interval=10',
-          '--stage-mode=neighboring'
+          '--stage-mode=neighboring',
+          '--max-entry-count=2000000'
         ])
       )
       for (const call of calls) {

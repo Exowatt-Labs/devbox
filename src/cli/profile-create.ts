@@ -3,7 +3,7 @@ import { chmod, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
-import { DEVBOX_GIT_ROAMING_EXCLUSIONS, DEVBOX_PROFILE_SCHEMA_VERSION, type DevboxProfileV1 } from '../shared/devbox-types'
+import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT, DEVBOX_GIT_ROAMING_EXCLUSIONS, DEVBOX_PROFILE_SCHEMA_VERSION, type DevboxProfileV1 } from '../shared/devbox-types'
 import { defaultDevboxGitRoamingConfig } from '../core/devbox-profile-store'
 import { fingerprintSshSha256 } from '../ssh/known-hosts'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
@@ -133,7 +133,8 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
         ? { ...item, excludes: [...DEVBOX_GIT_ROAMING_EXCLUSIONS, ...ignore] }
         : item),
       defaultClassId: 'portable-working',
-      excludes: input.gitRoaming ? [...DEVBOX_GIT_ROAMING_EXCLUSIONS, ...ignore] : []
+      excludes: input.gitRoaming ? [...DEVBOX_GIT_ROAMING_EXCLUSIONS, ...ignore] : [],
+      maxEntryCount: DEVBOX_DEFAULT_MAX_ENTRY_COUNT
     },
     gitRoaming: input.gitRoaming ? {
       ...defaultDevboxGitRoamingConfig(),

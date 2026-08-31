@@ -41,7 +41,9 @@ export function haltedStatus(now: number): DevboxSyncStatus {
       lastChangeAt: null,
       lastSynchronizedAt: null
     },
-    conflictCount: 0
+    conflictCount: 0,
+    problemCount: 0,
+    lastError: null
   }
 }
 

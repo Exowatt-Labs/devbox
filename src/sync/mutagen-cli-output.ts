@@ -33,6 +33,27 @@ function parsePollingInterval(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
+function parseLastError(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
+function parseProblems(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    return Object.freeze([])
+  }
+  return Object.freeze(value.map((problem) => {
+    if (typeof problem === 'string') {
+      return problem
+    }
+    try {
+      const encoded = JSON.stringify(problem)
+      return typeof encoded === 'string' ? encoded : String(problem)
+    } catch {
+      return String(problem)
+    }
+  }))
+}
+
 function parseSession(value: unknown): MutagenSessionRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('invalid session')
@@ -62,6 +83,8 @@ function parseSession(value: unknown): MutagenSessionRecord {
     status: typeof candidate.status === 'string' ? candidate.status : 'unknown',
     successfulCycles: parseSuccessfulCycles(candidate.successfulCycles),
     conflicts: Object.freeze(conflicts),
+    lastError: parseLastError(candidate.lastError),
+    problems: parseProblems(candidate.problems),
     watch: {
       mode: watchMode,
       pollingInterval: parsePollingInterval(watch?.pollingInterval),

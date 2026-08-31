@@ -14,6 +14,9 @@ export async function status(state: MutagenSyncBackendState): Promise<DevboxSync
     ? current.conflicts.map((conflict) => mapConflict(state.profileId, conflict))
     : []
   const mode = current ? watchMode(current) : 'None'
+  const problemCount = current?.problems?.length ?? 0
+  const lastError = current?.lastError ?? null
+  const unhealthy = conflicts.length > 0 || problemCount > 0 || lastError !== null
   const phase =
     !transportCurrent || state.paused ? 'paused' : current ? phaseFor(current, mode) : state.phase
   return {
@@ -22,7 +25,9 @@ export async function status(state: MutagenSyncBackendState): Promise<DevboxSync
     capability: 'two-way-safe',
     direction: null,
     watchMode: mode,
-    observation: observation(state, conflicts.length > 0),
-    conflictCount: conflicts.length
+    observation: observation(state, unhealthy),
+    conflictCount: conflicts.length,
+    problemCount,
+    lastError
   }
 }

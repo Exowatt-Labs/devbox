@@ -142,8 +142,22 @@ sessions, credentials and OAuth state, databases, sockets, package stores, virtu
 environments, generated/build output, and stateful services are excluded or handled by
 their own authority policy. If Mutagen is unavailable, the configured rsync fallback is
 directional and degraded; it is **not** a safe two-way mirror. Check `sync.capability`,
-`sync.state`, `sync.watchMode`, `sync.conflictCount`, and observation freshness in JSON
-status before treating a profile as healthy.
+`sync.state`, `sync.watchMode`, `sync.conflictCount`, per-session
+`problemCount`/`lastError`, and observation freshness in JSON status before treating a
+profile as healthy.
+
+Mutagen scan limits are profile state, not process flags. Inspect or change the limit
+without pairing or touching a current session:
+
+```sh
+devbox profile sync-max-entry-count show
+devbox profile sync-max-entry-count set 2000000
+devbox profile sync-max-entry-count --clear
+```
+
+The default is 2,000,000 entries and is passed when a new Mutagen session is created.
+`devbox status` makes a session's `lastError`, problems, and conflicts visible and
+reports the sync state as `degraded` instead of claiming readiness.
 
 ### Git roaming (Phase 1)
 
@@ -216,8 +230,9 @@ aliases. `devbox shell ls --json` is also available for automation.
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
 unavailable, it prints the exact command to run and never prompts. Newly created Devbox
-sessions enable tmux extended keys on the current user's tmux server, so modified Enter
-keys used by Phi work without changing `~/.tmux.conf`.
+sessions enable tmux extended keys and mouse mode, and set the global `history-limit` to
+100000 before panes are created. This supplies Phi-friendly keys and useful scrollback on
+fresh machines without changing `~/.tmux.conf`.
 
 New shells use the profile's remote root by default. Set a persistent remote directory,
 inspect it, or clear it with:

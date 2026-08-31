@@ -59,10 +59,10 @@ export function buildDevboxShellAttachCommand(
     'set -e',
     `session=${shellEscape(sessionName)}`,
     `cwd=${shellEscape(remoteCwd)}`,
+    ...buildDevboxTmuxDefaults(),
     'if ! tmux has-session -t "$session" 2>/dev/null; then',
     `  tmux new-session -d -s "$session" -c "$cwd"${source}`,
     'fi',
-    'tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on',
     'exec tmux attach-session -t "$session"'
   ].join('\n')
 }
@@ -104,12 +104,20 @@ export function buildDevboxShellCredentialPrepareScript(
     'set -Eeuo pipefail',
     `session=${shellEscape(sessionName)}`,
     `root=${shellEscape(remoteRoot)}`,
+    ...buildDevboxTmuxDefaults(),
     'if ! tmux has-session -t "$session" 2>/dev/null; then',
     `  tmux new-session -d -s "$session" -c "$root" ${source}`,
     'fi',
-    'tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on',
     buildDevboxShellEnvironmentRefreshScript(profileId, sessionName)
   ].join('\n')
+}
+
+function buildDevboxTmuxDefaults(): string[] {
+  return [
+    'tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on',
+    'tmux set-option -g mouse on 2>/dev/null || tmux set-option -s mouse on',
+    'tmux set-option -g history-limit 100000'
+  ]
 }
 
 export function buildDevboxShellListCommand(): string {

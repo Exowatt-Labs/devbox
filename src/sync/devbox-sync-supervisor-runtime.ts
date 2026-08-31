@@ -199,9 +199,14 @@ async function refreshStatus(
       sessions.push(haltedStatus(runtime.now()))
     }
   }
-  const degraded = sessions.some((session) => session.capability === 'degraded-directional')
+  const fallbackDegraded = sessions.some((session) => session.capability === 'degraded-directional')
+  const sessionDegraded = sessions.some((session) => session.conflictCount > 0 || session.problemCount > 0 || session.lastError !== null)
+  if (!degradation && sessionDegraded) {
+    degradation = 'mutagen-error'
+  }
+  const degraded = fallbackDegraded || sessionDegraded
   const watchMode = watchModeFor(sessions)
-  const target = sloFor(degraded, watchMode)
+  const target = sloFor(fallbackDegraded, watchMode)
   const conflictCount = sessions.reduce((total, session) => total + session.conflictCount, 0)
   const state: DevboxSyncSupervisorState =
     (!runtime.started && !liveObservation) ||
@@ -217,7 +222,7 @@ async function refreshStatus(
     state,
     sessions,
     capability:
-      sessions.length === 0 ? 'unavailable' : degraded ? 'degraded-directional' : 'two-way-safe',
+      sessions.length === 0 ? 'unavailable' : fallbackDegraded ? 'degraded-directional' : 'two-way-safe',
     watchMode,
     sloTarget: target,
     conflictCount,

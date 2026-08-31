@@ -159,7 +159,9 @@ export class RsyncSyncBackend implements DevboxSyncBackend {
       direction: this.request?.direction ?? null,
       watchMode: 'None',
       observation,
-      conflictCount: conflicts.length
+      conflictCount: conflicts.length,
+      problemCount: 0,
+      lastError: null
     }
   }
 

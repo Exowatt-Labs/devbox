@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { setDevboxProfileShellDir, showDevboxProfileShellDir } from './profile-preferences'
+import { setDevboxProfileMaxEntryCount, setDevboxProfileShellDir, showDevboxProfileMaxEntryCount, showDevboxProfileShellDir } from './profile-preferences'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 
@@ -20,6 +20,17 @@ const profile: DevboxProfileV1 = {
   featureDefaults: { detachedJobs: true, closedSessionHistory: true },
   slo: { syncLagTargetMs: 1, reconnectTargetMs: 1, operationRecoveryTargetMs: 1, offlineEdits: 'warn' }
 }
+
+describe('profile sync entry-count preference', () => {
+  it('persists a profile cap without pairing or touching a session', () => {
+    const profileRoot = join(mkdtempSync(join(tmpdir(), 'devbox-entry-count-')), 'profiles')
+    const store = new DevboxProfileStore({ rootDir: profileRoot })
+    expect(store.saveProfile(profile).status).toBe('saved')
+    expect(setDevboxProfileMaxEntryCount(profileRoot, {}, 'p1', 123_456)).toEqual({ profileId: 'p1', maxEntryCount: 123_456 })
+    expect(showDevboxProfileMaxEntryCount(profileRoot, {}, 'p1')).toEqual({ profileId: 'p1', maxEntryCount: 123_456 })
+    expect(setDevboxProfileMaxEntryCount(profileRoot, {}, 'p1', undefined)).toEqual({ profileId: 'p1', maxEntryCount: 2_000_000 })
+  })
+})
 
 describe('profile shell directory preference', () => {
   it('persists and clears a remote shell directory on the profile record', () => {

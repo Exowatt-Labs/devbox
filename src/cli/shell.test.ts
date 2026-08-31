@@ -51,6 +51,9 @@ describe('devbox shell session names and remote argv', () => {
     expect(attach).toContain('tmux new-session -d -s "$session" -c "$cwd"')
     expect(attach).toContain('tmux set-option -g extended-keys on')
     expect(attach).toContain('tmux set-option -s extended-keys on')
+    expect(attach).toContain('tmux set-option -g mouse on')
+    expect(attach).toContain('tmux set-option -g history-limit 100000')
+    expect(attach.indexOf('tmux set-option -g history-limit 100000')).toBeLessThan(attach.indexOf('tmux new-session'))
     expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
     const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam')
     expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
@@ -59,6 +62,9 @@ describe('devbox shell session names and remote argv', () => {
     expect(prepare).toContain('set-environment -t')
     expect(prepare).toContain('tmux -C')
     expect(prepare).toContain('tmux set-option -g extended-keys on')
+    expect(prepare).toContain('tmux set-option -g mouse on')
+    expect(prepare).toContain('tmux set-option -g history-limit 100000')
+    expect(prepare.indexOf('tmux set-option -g history-limit 100000')).toBeLessThan(prepare.indexOf('tmux new-session'))
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
     expect(buildDevboxShellKillCommand(sessionName)).toBe(
       "tmux kill-session -t 'devbox-roam-3-worker-one'"

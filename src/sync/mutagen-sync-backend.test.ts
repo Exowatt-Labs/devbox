@@ -24,7 +24,8 @@ const request = {
   rootClassId: 'working',
   localRoot: '/local/project',
   remoteRoot: '/remote/project',
-  mode: 'two-way-safe' as const
+  mode: 'two-way-safe' as const,
+  maxEntryCount: 234_567
 }
 
 const conflict: MutagenConflictRecord = {
@@ -233,6 +234,31 @@ describe('MutagenSyncBackend', () => {
       context: { field: 'active-session-on-disable' }
     })
     expect(cli.daemonStopped).toBe(0)
+  })
+
+  it('passes the profile entry cap into new Mutagen sessions', async () => {
+    const cli = new FakeMutagenClient()
+    const backend = makeBackend(cli)
+    await backend.create(request)
+    expect(cli.created[0]).toMatchObject({ maxEntryCount: 234_567 })
+  })
+
+  it('surfaces Mutagen errors, problems, and conflicts as degraded status', async () => {
+    const cli = new FakeMutagenClient([rawSession({
+      lastError: 'beta scan error: remote error: exceeded allowed entry count',
+      problems: ['scan failed'],
+      conflicts: [conflict]
+    })])
+    const backend = makeBackend(cli)
+    await backend.observe(request)
+    const current = await backend.status()
+    expect(current).toMatchObject({
+      phase: 'conflicted',
+      lastError: 'beta scan error: remote error: exceeded allowed entry count',
+      problemCount: 1,
+      conflictCount: 1,
+      observation: { freshness: 'stale' }
+    })
   })
 
   it('creates one labeled session per root class and rediscoveries do not duplicate it', async () => {

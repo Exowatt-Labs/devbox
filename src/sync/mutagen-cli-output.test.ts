@@ -133,6 +133,24 @@ describe('Mutagen CLI output', () => {
     expect(frames[1]?.[0]?.successfulCycles).toBe(18)
   })
 
+  it('reads Mutagen lastError and problems alongside conflicts', () => {
+    const [session] = parseMutagenSessionArray(JSON.stringify([{
+      ...baseSession,
+      lastError: 'beta scan error: remote error: exceeded allowed entry count',
+      problems: ['scan failed', { path: 'beta', error: 'permission denied' }],
+      conflicts: [{
+        root: 'src/config.json',
+        alphaChanges: [{ path: 'src/config.json', new: { kind: 'file', digest: 'a' } }],
+        betaChanges: [{ path: 'src/config.json', new: { kind: 'file', digest: 'b' } }]
+      }]
+    }]))
+    expect(session).toMatchObject({
+      lastError: 'beta scan error: remote error: exceeded allowed entry count',
+      problems: ['scan failed', '{"path":"beta","error":"permission denied"}'],
+      conflicts: [{ path: 'src/config.json' }]
+    })
+  })
+
   it('normalizes v0.18.1 conflict roots and alpha/beta change trees', () => {
     const payload = {
       ...baseSession,

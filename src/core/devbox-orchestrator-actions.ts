@@ -28,6 +28,7 @@ export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRe
       localRoot: profile.roots.localRoot,
       remoteRoot: profile.roots.remoteRoot,
       mode: item.mode === 'two-way-safe' ? 'two-way-safe' : 'directional',
+      maxEntryCount: profile.sync.maxEntryCount,
       excludes: [...new Set([
         ...profile.sync.excludes,
         ...item.excludes,

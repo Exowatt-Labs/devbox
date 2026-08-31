@@ -83,6 +83,7 @@ export async function create(
     remoteEndpoint: state.remoteEndpoint(request),
     name: `devbox-${request.rootClassId}-${request.sessionId}`,
     labels: labelsFor(request),
+    maxEntryCount: request.maxEntryCount,
     excludes: request.excludes
   }
   const created = await state.cli.createSession(request, createOptions)

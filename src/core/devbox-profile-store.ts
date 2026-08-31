@@ -15,7 +15,7 @@ import {
   type DevboxError,
   type DevboxErrorCode
 } from '../shared/devbox-errors'
-import { DEVBOX_PROFILE_SCHEMA_VERSION } from '../shared/devbox-types'
+import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT, DEVBOX_PROFILE_SCHEMA_VERSION } from '../shared/devbox-types'
 import type {
   DevboxCredentialCapabilityDeclaration,
   DevboxGitRoamingConfig,
@@ -180,6 +180,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   const validSync =
     object(sync) &&
     safeId(sync.defaultClassId) &&
+    (sync.maxEntryCount === undefined || (integer(sync.maxEntryCount) && sync.maxEntryCount > 0)) &&
     Array.isArray(sync.excludes) &&
     sync.excludes.every(relative) &&
     classes.every(validSyncClass) &&
@@ -243,6 +244,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
       ),
       sync: {
         ...profile.sync,
+        maxEntryCount: profile.sync.maxEntryCount ?? DEVBOX_DEFAULT_MAX_ENTRY_COUNT,
         classes: [...profile.sync.classes].sort((a, b) => a.id.localeCompare(b.id)),
         excludes: [...profile.sync.excludes].sort()
       }

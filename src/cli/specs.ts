@@ -134,8 +134,26 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: COMMON
   },
   {
+    path: ['profile', 'sync-max-entry-count'],
+    summary: 'Reset the profile Mutagen entry cap to the supported default',
+    usage: 'devbox profile sync-max-entry-count --clear [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'sync-max-entry-count', 'set'],
+    summary: 'Set the profile Mutagen entry cap for new sessions',
+    usage: 'devbox profile sync-max-entry-count set <count> [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'sync-max-entry-count', 'show'],
+    summary: 'Show the profile Mutagen entry cap',
+    usage: 'devbox profile sync-max-entry-count show [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
     path: ['profile', 'ignore', 'add'],
-    summary: 'Add persisted Git-roaming ignore patterns',
+    summary: 'Add persisted profile ignore patterns',
     usage: 'devbox profile ignore add <pattern...> [--root-class <class>] [--profile <id>] [--json]',
     allowedFlags: [...COMMON, 'root-class']
   },

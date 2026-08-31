@@ -8,6 +8,18 @@ import { addProfileIgnores, listProfileIgnores, removeProfileIgnores } from './p
 const key: ScannedKey = { type: 'ssh-ed25519', blob: Buffer.from('fixture-host-key'), line: 'example.test ssh-ed25519 Zml4dHVyZS1ob3N0LWtleQ==\n' }
 
 describe('profile Git-roaming ignore rules', () => {
+  it('supports ignore CRUD for a plain profile through sync.excludes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-ignore-plain-'))
+    await createProfile({ profileId: 'plain', host: 'example.test', port: 22, username: 'dev', localRoot: '/workspace', remoteRoot: '/remote/workspace', yes: true, force: false }, { profileRoot: root, env: {}, keyscan: async () => [key] })
+    const added = addProfileIgnores(root, {}, 'plain', ['.env', 'cache/'])
+    expect(added.patterns).toEqual([
+      { pattern: '.env', rootClass: 'portable-working' },
+      { pattern: 'cache/', rootClass: 'portable-working' }
+    ])
+    expect(listProfileIgnores(root, {}, 'plain').patterns).toEqual(added.patterns)
+    expect(removeProfileIgnores(root, {}, 'plain', ['.env']).patterns).toEqual([{ pattern: 'cache/', rootClass: 'portable-working' }])
+  })
+
   it('round-trips add/list/rm and records re-pair semantics', async () => {
     const root = await mkdtemp(join(tmpdir(), 'devbox-ignore-'))
     await createProfile({ profileId: 'roam', host: 'example.test', port: 22, username: 'dev', localRoot: '/workspace', remoteRoot: '/remote/workspace', yes: true, force: false, gitRoaming: true }, { profileRoot: root, env: {}, keyscan: async () => [key] })

@@ -143,7 +143,8 @@ Use `--json` to obtain the complete `pathIssues` listing and the blocking/warnin
 counts; the human output reports the same status without treating warnings as
 blockers.
 
-Persist Git-roaming ignores instead of editing profile JSON by hand:
+Persist profile ignores instead of editing profile JSON by hand. This works for plain and
+Git-roaming profiles:
 
 ```bash
 devbox profile ignore add '**/.venv/' --root-class portable-working --profile <profile-id>
@@ -151,11 +152,26 @@ devbox profile ignore list --profile <profile-id>
 devbox profile ignore rm '**/.venv/' --profile <profile-id>
 ```
 
-Profile creation also accepts repeatable `--ignore <pattern>` flags. Rules are
-schema-versioned with the profile and applied to the selected sync root class. An
-existing paired session does not hot-reload profile policy: the command reports this
-explicitly, and the profile must be re-paired before the change is active; no live
-refresh command is exposed.
+Profile creation also accepts repeatable `--ignore <pattern>` flags. `sync.excludes` is
+the canonical exclude store for every profile; legacy `gitRoaming.ignorePatterns` is
+read and mirrored so older roaming records remain usable. Rules are schema-versioned
+with the profile. The `root-class` is retained as compatibility metadata, while canonical
+`sync.excludes` is applied to all newly created portable sessions. An existing paired session
+does not hot-reload profile policy: the command reports this explicitly, and the profile
+must be re-paired before the change is active; no live refresh command is exposed.
+
+Mutagen's scan ceiling is profile-configurable and defaults to 2,000,000 entries:
+
+```bash
+devbox profile sync-max-entry-count show --profile <profile-id>
+devbox profile sync-max-entry-count set 2000000 --profile <profile-id>
+devbox profile sync-max-entry-count --clear --profile <profile-id>
+```
+
+The value is stored at `sync.maxEntryCount` and is passed to Mutagen only when a new
+session is created. Changing it never re-pairs, disables, terminates, or refreshes a
+current session. The default is intentionally high enough for large workspaces; an
+operator can set a smaller value for a throwaway profile to make scan failures visible.
 
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned
@@ -210,7 +226,8 @@ promise that an embedded secret in an ordinary-looking source file will be found
 
 Mutagen is the intended hot backend for portable working and declarative files. Its
 session is configured as `two-way-safe`, with VCS ignored, neighboring staging, portable
-permissions/symlinks, a bounded entry count, and app-owned labels. A modify/modify,
+permissions/symlinks, a profile-configured entry count (2,000,000 by default), and
+app-owned labels. A modify/modify,
 delete/modify, type, permission, case, or Unicode conflict must remain visible; the
 backend must not silently choose a last writer. The app-private Mutagen namespace is
 separate from unrelated user Mutagen sessions, and the SSH transport is bound to the
@@ -242,9 +259,12 @@ backup, or resolution calls, so an operator cannot safely resolve a fallback con
 from the CLI alone.
 
 `devbox sync` starts or resumes the profile's supervisor; it is not a promise that a
-one-shot rsync transfer has just completed. `devbox disable` flushes and pauses each
-app-owned backend before it stops supervision. If the flush, pause, or ownership check
-cannot complete, disable fails closed rather than leaving an unverified active session.
+one-shot rsync transfer has just completed. `devbox status` reports `sync: degraded`
+when any session exposes a Mutagen `lastError`, problem, or conflict, and includes the
+actual last error plus per-session conflict/problem counts in human and JSON output.
+`devbox disable` flushes and pauses each app-owned backend before it stops supervision.
+If the flush, pause, or ownership check cannot complete, disable fails closed rather
+than leaving an unverified active session.
 
 ## Authority and handoff
 
@@ -394,10 +414,12 @@ with no extra mapping state. Unknown attach/remove targets fail without creating
 session and list the existing sessions. The legacy `--name`, `--list`, and
 `--kill <id-or-name>` flags remain accepted as hidden aliases.
 
-New sessions enable tmux extended keys on the invoking user's tmux server through the
-session-create SSH command; Devbox never edits `~/.tmux.conf`. New shells resolve their
-working directory as `--cwd`, then the profile shell directory, then the profile remote
-root. Configure the persistent preference with:
+New sessions enable tmux extended keys, mouse mode, and a 100,000-line history limit
+on the invoking user's tmux server through the session-create SSH command. The global
+history option is set before panes are created, so fresh panes receive the larger
+scrollback. Devbox never edits `~/.tmux.conf`. New shells resolve their working directory
+as `--cwd`, then the profile shell directory, then the profile remote root. Configure the
+persistent preference with:
 
 ```bash
 devbox profile shell-dir set /home/<user>/projects

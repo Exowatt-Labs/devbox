@@ -15,7 +15,7 @@ export type DevboxJsonEnvelope = {
 }
 
 const SECRET_KEY = /auth|credential|password|private|secret|token|capability|cookie/i
-const PUBLIC_STATUS_KEYS = new Set(['authorityScope', 'defaultAuthority', 'topology', 'owner', 'epochSequence', 'transition', 'witnesses', 'manifest', 'localGit', 'remoteGit', 'repositories', 'dirtyRepositories', 'unpublishedRepositories', 'passiveRefresh', 'syncBarrier', 'fence', 'enabled', 'parkedGitName', 'refreshStrategy', 'requireCleanHandoff', 'requirePublishedHead', 'excludeWorktrees'])
+const PUBLIC_STATUS_KEYS = new Set(['authorityScope', 'defaultAuthority', 'topology', 'owner', 'epochSequence', 'transition', 'witnesses', 'manifest', 'localGit', 'remoteGit', 'repositories', 'dirtyRepositories', 'unpublishedRepositories', 'passiveRefresh', 'syncBarrier', 'fence', 'enabled', 'parkedGitName', 'refreshStrategy', 'requireCleanHandoff', 'requirePublishedHead', 'excludeWorktrees', 'capability'])
 const ERROR_ENV_VALUE = /\b([A-Z_][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*\S+/gu
 
 export function printDevboxResult(
@@ -97,6 +97,24 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
     lines.push(`profile: ${stringValue(record.profileId)}`)
     lines.push(`state: ${stringValue(record.state)}`)
     lines.push(`generationId: ${stringValue(record.generationId, 'none')}`)
+    const sync = asRecord(record.sync)
+    if (Object.keys(sync).length > 0) {
+      lines.push(`sync: ${stringValue(sync.state)} (${stringValue(sync.capability)}; ${stringValue(sync.watchMode)} watch)`)
+      lines.push(`  conflicts: ${stringValue(sync.conflictCount, '0')}; problems: ${syncProblemCount(sync)}`)
+      if (sync.degradation !== undefined) {
+        lines.push(`  degradation: ${stringValue(sync.degradation)}`)
+      }
+      const sessions = Array.isArray(sync.sessions) ? sync.sessions : []
+      for (const item of sessions) {
+        const session = asRecord(item)
+        const identity = asRecord(session.session)
+        const name = stringValue(identity.name, stringValue(identity.sessionId, 'session'))
+        lines.push(`  session ${name}: ${stringValue(session.phase)}; conflicts ${stringValue(session.conflictCount, '0')}; problems ${stringValue(session.problemCount, '0')}`)
+        if (typeof session.lastError === 'string' && session.lastError.length > 0) {
+          lines.push(`    Last error: ${session.lastError}`)
+        }
+      }
+    }
     const roaming = asRecord(record.gitRoaming)
     if (Object.keys(roaming).length > 0) {
       lines.push(`git roaming: ${stringValue(roaming.owner)} authority, ${stringValue(roaming.transition)} (${stringValue(roaming.repositories)} repositories)`)
@@ -230,6 +248,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {}
+}
+
+function syncProblemCount(sync: Record<string, unknown>): string {
+  const sessions = Array.isArray(sync.sessions) ? sync.sessions : []
+  const total = sessions.reduce((sum, item) => {
+    const session = asRecord(item)
+    return sum + (typeof session.problemCount === 'number' ? session.problemCount : 0)
+  }, 0)
+  return String(total)
 }
 
 function stringValue(value: unknown, fallback = 'unknown'): string {

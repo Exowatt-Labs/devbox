@@ -115,7 +115,9 @@ describe('T-006 adversarial audit', () => {
         lastChangeAt: 1,
         lastSynchronizedAt: 1
       },
-      conflictCount: 0
+      conflictCount: 0,
+      problemCount: 0,
+      lastError: null
     })
     const backend: DevboxSyncBackend = {
       create: async () => session,
