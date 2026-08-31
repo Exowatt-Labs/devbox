@@ -103,7 +103,9 @@ async function discover(host: DevboxGitRoamingHost, path = host.root, found = ne
 
 export async function inventoryGitRoamingRoot(host: DevboxGitRoamingHost, side: DevboxGitRoamingSide, now = Date.now): Promise<DevboxGitRoamingInventory> {
   const paths = [...await discover(host)].sort()
-  const results = await mapBounded(paths, (path) => repository(host, host.root, path))
+  // Keep one repository probe in flight per host. Each probe fans out its independent
+  // read-only Git checks; opening several SSH batches at once trips remote MaxStartups.
+  const results = await mapBounded(paths, (path) => repository(host, host.root, path), 1)
   const repositories = results.map((result) => result.value)
   const blockers = results.flatMap((result) => result.blockers)
   const manifestDigest = hash(JSON.stringify(repositories.map((item) => ({ path: item.relativePath, kind: item.metadataKind, branch: item.branch, head: item.head })).sort((a, b) => a.path.localeCompare(b.path))))
