@@ -186,6 +186,9 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     printResult('profile shell-dir set', 'profile.shell-dir.set', value, flags, json)
   },
   'profile shell-dir show': async ({ flags, service, json }) => { const value = service.showProfileShellDir(profile(flags)); printResult('profile shell-dir show', 'profile.shell-dir.show', value, flags, json) },
+  'profile ignore add': async ({ flags, service, positionalArgs, json }) => { const patterns = positionalArgs ?? []; if (patterns.length === 0) {throw new CliArgumentError('Usage: devbox profile ignore add <pattern...> [--root-class <class>]')}; const value = await service.addProfileIgnores(profile(flags), patterns, getOptionalStringFlag(flags, 'root-class')); printResult('profile ignore add', 'profile.ignore.add', value, flags, json) },
+  'profile ignore list': async ({ flags, service, positionalArgs, json }) => { if ((positionalArgs ?? []).length > 0) {throw new CliArgumentError('Usage: devbox profile ignore list')}; const value = service.listProfileIgnores(profile(flags)); printResult('profile ignore list', 'profile.ignore.list', value, flags, json) },
+  'profile ignore rm': async ({ flags, service, positionalArgs, json }) => { const patterns = positionalArgs ?? []; if (patterns.length === 0) {throw new CliArgumentError('Usage: devbox profile ignore rm <pattern...>')}; const value = await service.removeProfileIgnores(profile(flags), patterns); printResult('profile ignore rm', 'profile.ignore.rm', value, flags, json) },
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
       profileId: getRequiredStringFlag(flags, 'profile'),
@@ -198,7 +201,8 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
       yes: flags.get('yes') === true,
       force: flags.get('force') === true,
       gitRoaming: flags.get('git-roaming') === true,
-      dryRun: flags.get('dry-run') === true
+      dryRun: flags.get('dry-run') === true,
+      ignore: getRepeatedStringFlag(flags, 'ignore')
     }
     if (!Number.isSafeInteger(input.port) || input.port < 1 || input.port > 65535) {
       throw new CliArgumentError('--port must be an integer between 1 and 65535.')

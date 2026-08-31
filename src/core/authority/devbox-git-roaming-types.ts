@@ -15,6 +15,14 @@ export type DevboxGitRoamingCommandResult = {
   stderr: string
   exitCode: number
 }
+
+export type DevboxGitRoamingWarning = {
+  code: 'origin-missing' | 'fetch-failed' | 'passive-object-missing' | 'handoff-required'
+  message: string
+  side?: DevboxGitRoamingSide
+  repository?: string
+  stderr?: string
+}
 export type DevboxGitRoamingCommand = (
   cwd: string,
   args: readonly string[],
@@ -115,6 +123,7 @@ export type DevboxGitRoamingStatus = {
   syncBarrier: 'running' | 'paused' | 'stopped' | 'unknown'
   fence: 'cooperative'
   blockers: readonly DevboxGitRoamingBlocker[]
+  warnings: readonly DevboxGitRoamingWarning[]
 }
 
 export type DevboxGitRoamingMarker = {
@@ -146,7 +155,7 @@ export type DevboxGitRoamingOptions = {
   stateRoot: string
   defaultOwner?: DevboxGitRoamingSide
   now?: () => number
-  refresh?: (side: DevboxGitRoamingSide, repositories: readonly DevboxGitRoamingRepository[]) => Promise<void>
+  refresh?: (side: DevboxGitRoamingSide, repositories: readonly DevboxGitRoamingRepository[]) => Promise<readonly DevboxGitRoamingWarning[] | void>
   marker?: {
     read(): Promise<DevboxGitRoamingMarker | undefined>
     write(marker: DevboxGitRoamingMarker): Promise<void>
@@ -167,6 +176,7 @@ export type DevboxGitRoamingHandoffResult = {
   transition: DevboxGitRoamingTransition
   elapsedMs: number
   blockers: readonly DevboxGitRoamingBlocker[]
+  warnings: readonly DevboxGitRoamingWarning[]
 }
 
 export type DevboxGitRoamingGitResult = DevboxGitRoamingCommandResult & {

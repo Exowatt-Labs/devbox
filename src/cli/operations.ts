@@ -7,6 +7,7 @@ import type { DevboxPreflightResult } from '../core/devbox-preflight'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { MutagenCli } from '../sync/mutagen-cli'
 import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from './profile-create'
+import { addProfileIgnores, listProfileIgnores, removeProfileIgnores, type DevboxProfileIgnoreResult } from './profile-ignore'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
 import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunInventory, type DevboxProfileRuntime } from './service-runtime'
@@ -109,6 +110,9 @@ export type DevboxServiceLike = {
   showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult
   setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult>
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult
+  addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult>
+  listProfileIgnores(profileId: string): DevboxProfileIgnoreResult
+  removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult>
   preflight(profileId: string): Promise<DevboxPreflightResult>
   dispose?: () => Promise<void>
 }
@@ -240,6 +244,10 @@ export class DevboxService implements DevboxServiceLike {
   async setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult> { return setDevboxProfileShellDir(this.profileRoot, this.env, profileId, shellDir) }
 
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult { return showDevboxProfileShellDir(this.profileRoot, this.env, profileId) }
+
+  async addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult> { return addProfileIgnores(this.profileRoot, this.env, profileId, patterns, rootClass) }
+  listProfileIgnores(profileId: string): DevboxProfileIgnoreResult { return listProfileIgnores(this.profileRoot, this.env, profileId) }
+  async removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult> { return removeProfileIgnores(this.profileRoot, this.env, profileId, patterns) }
 
   async preflight(profileId: string): Promise<DevboxPreflightResult> {
     return runPreflight(profileId, { profileRoot: this.profileRoot, env: this.env })

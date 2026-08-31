@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { DevboxGitRoamingHost, DevboxGitRoamingMarker, DevboxGitRoamingRepository, DevboxGitRoamingSide } from './devbox-git-roaming-types'
+import type { DevboxGitRoamingHost, DevboxGitRoamingMarker, DevboxGitRoamingRepository, DevboxGitRoamingSide, DevboxGitRoamingWarning } from './devbox-git-roaming-types'
 
 const unsigned = (marker: DevboxGitRoamingMarker): Omit<DevboxGitRoamingMarker, 'checksum'> => {
   const { checksum: _checksum, ...value } = marker
@@ -50,14 +50,44 @@ export function createHostGitRoamingMarkerStore(host: DevboxGitRoamingHost, path
     }
   }
 }
-export async function refreshOriginForRepositories(host: DevboxGitRoamingHost, repositories: readonly DevboxGitRoamingRepository[], side: DevboxGitRoamingSide): Promise<void> {
+export async function refreshOriginForRepositories(host: DevboxGitRoamingHost, repositories: readonly DevboxGitRoamingRepository[], side: DevboxGitRoamingSide): Promise<readonly DevboxGitRoamingWarning[]> {
+  const warnings: DevboxGitRoamingWarning[] = []
   for (const repo of repositories) {
+    if (!repo.origin) {
+      warnings.push({
+        code: 'origin-missing',
+        side,
+        repository: repo.relativePath,
+        message: `Pair-time passive refresh skipped ${side}/${repo.relativePath}: repository has no origin; handoff still requires a published origin.`
+      })
+      continue
+    }
     const gitPath = repo.parkedPath
     const result = await host.run(repo.path, [`--git-dir=${gitPath}`, `--work-tree=${repo.path}`, 'fetch', '--prune', '--tags', 'origin'])
-    if (result.exitCode !== 0) {throw new Error(`git_passive_refresh_required:${side}:${repo.relativePath}`)}
+    if (result.exitCode !== 0) {
+      const stderr = result.stderr.trim() || `git fetch exited with ${result.exitCode}`
+      warnings.push({
+        code: 'fetch-failed',
+        side,
+        repository: repo.relativePath,
+        stderr,
+        message: `Pair-time passive refresh failed for ${side}/${repo.relativePath}: ${stderr}`
+      })
+      continue
+    }
     if (repo.branch && repo.head) {
       const present = await host.run(repo.path, [`--git-dir=${gitPath}`, `--work-tree=${repo.path}`, 'cat-file', '-e', `${repo.head}^{commit}`])
-      if (present.exitCode !== 0) {throw new Error(`git_passive_refresh_required:${side}:${repo.relativePath}`)}
+      if (present.exitCode !== 0) {
+        const stderr = present.stderr.trim() || `git cat-file exited with ${present.exitCode}`
+        warnings.push({
+          code: 'passive-object-missing',
+          side,
+          repository: repo.relativePath,
+          stderr,
+          message: `Pair-time passive refresh could not verify ${side}/${repo.relativePath} HEAD ${repo.head}: ${stderr}`
+        })
+      }
     }
   }
+  return warnings
 }

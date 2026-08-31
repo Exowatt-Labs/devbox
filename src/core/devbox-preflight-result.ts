@@ -92,7 +92,8 @@ export function finishPreflight(
     blockers,
     ...(blockedReason ? { blockedReason } : {}),
     ...(capacity ? { capacity } : {}),
-    pathIssues: issues
+    pathIssues: issues,
+    pathSafety: issues.some((issue) => issue.severity === 'block') ? 'block' : issues.length > 0 ? 'warn' : 'pass'
   }
 }
 

@@ -61,7 +61,8 @@ export const defaultDevboxGitRoamingConfig = (): DevboxGitRoamingConfig => ({
   refreshStrategy: 'origin',
   requireCleanHandoff: true,
   requirePublishedHead: true,
-  excludeWorktrees: true
+  excludeWorktrees: true,
+  ignorePatterns: []
 })
 
 function validGitRoaming(value: unknown): value is DevboxGitRoamingConfig {
@@ -74,7 +75,9 @@ function validGitRoaming(value: unknown): value is DevboxGitRoamingConfig {
     value.refreshStrategy === 'origin' &&
     value.requireCleanHandoff === true &&
     value.requirePublishedHead === true &&
-    value.excludeWorktrees === true
+    value.excludeWorktrees === true &&
+    Array.isArray(value.ignorePatterns) &&
+    value.ignorePatterns.every((item) => object(item) && relative(item.pattern) && (item.rootClass === 'all' || safeId(item.rootClass)))
   )
 }
 
@@ -134,7 +137,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   if (!object(input)) {
     return { ok: false, reason: 'malformed', message: 'Devbox profile must be an object.' }
   }
-  if (input.schemaVersion !== 1 && input.schemaVersion !== DEVBOX_PROFILE_SCHEMA_VERSION) {
+  if (input.schemaVersion !== 1 && input.schemaVersion !== 2 && input.schemaVersion !== DEVBOX_PROFILE_SCHEMA_VERSION) {
     return {
       ok: false,
       reason: typeof input.schemaVersion === 'number' && input.schemaVersion > DEVBOX_PROFILE_SCHEMA_VERSION ? 'newer-version' : 'malformed',
@@ -143,8 +146,8 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   }
   // A v2 profile is intentionally explicit. This also keeps an old test/fixture
   // which merely changes the version number from looking like a valid migration.
-  if (input.schemaVersion === DEVBOX_PROFILE_SCHEMA_VERSION && !Object.hasOwn(input, 'gitRoaming')) {
-    return { ok: false, reason: 'newer-version', message: 'Devbox profile is missing its v2 contract.' }
+  if ((input.schemaVersion === 2 || input.schemaVersion === DEVBOX_PROFILE_SCHEMA_VERSION) && !Object.hasOwn(input, 'gitRoaming')) {
+    return { ok: false, reason: 'newer-version', message: 'Devbox profile is missing its versioned Git-roaming contract.' }
   }
   if (!noSecrets(input)) {
     return {
@@ -206,7 +209,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     typeof toolchain.lockSha256 === 'string' &&
     /^[0-9a-f]{64}$/i.test(toolchain.lockSha256) &&
     validSync &&
-    validGitRoaming(input.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : input.gitRoaming) &&
+    validGitRoaming(input.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : { ...(input.gitRoaming as RecordValue), ignorePatterns: (input.gitRoaming as RecordValue).ignorePatterns ?? [] }) &&
     (input.defaultAuthority === 'local' || input.defaultAuthority === 'remote') &&
     object(projects) &&
     typeof projects.remoteTerminals === 'boolean' &&
@@ -229,7 +232,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     profile: {
       ...profile,
       schemaVersion: DEVBOX_PROFILE_SCHEMA_VERSION,
-      gitRoaming: profile.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : profile.gitRoaming,
+      gitRoaming: profile.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : { ...profile.gitRoaming!, ignorePatterns: profile.gitRoaming!.ignorePatterns ?? [] },
       id: profile.id.trim(),
       displayName: profile.displayName.trim(),
       ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),

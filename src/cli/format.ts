@@ -102,6 +102,14 @@ export function formatDevboxStage(value: unknown, operationId: string, command: 
       lines.push(`git roaming: ${stringValue(roaming.owner)} authority, ${stringValue(roaming.transition)} (${stringValue(roaming.repositories)} repositories)`)
       lines.push(`  topology: working-tree-only; local .git ${stringValue(roaming.localGit)}, remote .git ${stringValue(roaming.remoteGit)}`)
       lines.push(`  dirty: ${stringValue(roaming.dirtyRepositories, '0')}; unpublished: ${stringValue(roaming.unpublishedRepositories, '0')}; witnesses: ${stringValue(roaming.witnesses)}`)
+      const warnings = Array.isArray(roaming.warnings) ? roaming.warnings : []
+      if (warnings.length > 0) {
+        lines.push(`  warnings: ${warnings.length}`)
+        for (const warning of warnings.slice(0, 8)) {
+          const item = asRecord(warning)
+          lines.push(`    ${stringValue(item.repository, 'profile')}: ${stringValue(item.message)}`)
+        }
+      }
       lines.push('  private .git metadata; working-tree-only sync; fencing: cooperative')
     }
   } else if (command === 'handoff') {

@@ -7,6 +7,7 @@ import { DEVBOX_GIT_ROAMING_EXCLUSIONS, DEVBOX_PROFILE_SCHEMA_VERSION, type Devb
 import { defaultDevboxGitRoamingConfig } from '../core/devbox-profile-store'
 import { fingerprintSshSha256 } from '../ssh/known-hosts'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
+import { validateIgnorePattern } from './profile-ignore'
 
 export type ProfileCreateInput = {
   profileId: string
@@ -20,6 +21,7 @@ export type ProfileCreateInput = {
   force: boolean
   gitRoaming?: boolean
   dryRun?: boolean
+  ignore?: readonly string[]
 }
 
 export type ProfileCreateResult = {
@@ -43,6 +45,9 @@ export async function createProfile(
 ): Promise<ProfileCreateResult> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(input.profileId)) {
     throw cliDevboxError('operation_conflict', 'profile-id')
+  }
+  if ((input.ignore?.length ?? 0) > 0 && !input.gitRoaming) {
+    throw cliDevboxError('operation_conflict', 'ignore-requires-git-roaming', 'The --ignore flag requires --git-roaming.')
   }
   const profileStore = new DevboxProfileStore({ rootDir: options.profileRoot, env: options.env })
   const target = join(options.profileRoot, input.profileId)
@@ -96,6 +101,7 @@ function cliDevboxError(
 }
 
 function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): DevboxProfileV1 {
+  const ignore = [...new Set((input.ignore ?? []).map(validateIgnorePattern))]
   const classes = [
     ['portable-working', 'portable-working', 'mutagen', 'two-way-safe'],
     ['portable-declarative', 'portable-declarative', 'mutagen', 'two-way-safe'],
@@ -124,14 +130,15 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
     toolchain: { lockId: 'devbox-default', lockSha256: '0'.repeat(64) },
     sync: {
       classes: classes.map((item) => item.id === 'portable-working' && input.gitRoaming
-        ? { ...item, excludes: [...DEVBOX_GIT_ROAMING_EXCLUSIONS] }
+        ? { ...item, excludes: [...DEVBOX_GIT_ROAMING_EXCLUSIONS, ...ignore] }
         : item),
       defaultClassId: 'portable-working',
-      excludes: input.gitRoaming ? [...DEVBOX_GIT_ROAMING_EXCLUSIONS] : []
+      excludes: input.gitRoaming ? [...DEVBOX_GIT_ROAMING_EXCLUSIONS, ...ignore] : []
     },
     gitRoaming: input.gitRoaming ? {
       ...defaultDevboxGitRoamingConfig(),
-      enabled: true
+      enabled: true,
+      ignorePatterns: ignore.map((pattern) => ({ pattern, rootClass: 'portable-working' }))
     } : defaultDevboxGitRoamingConfig(),
     credentials: [{
       kind: 'ssh-transport', referenceId: 'ssh-transport',

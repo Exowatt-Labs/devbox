@@ -28,6 +28,9 @@ function fixture() {
     showProfileEnvFile: vi.fn((profileId) => ({ profileId, envFile: null })),
     setProfileShellDir: vi.fn(async (profileId, shellDir) => ({ profileId, shellDir: shellDir ?? null })),
     showProfileShellDir: vi.fn((profileId) => ({ profileId, shellDir: null })),
+    addProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'add' as const, patterns: [], requiresRePair: true, message: '' })),
+    listProfileIgnores: vi.fn(() => ({ profileId: 'p1', action: 'list' as const, patterns: [], requiresRePair: true, message: '' })),
+    removeProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'rm' as const, patterns: [], requiresRePair: true, message: '' })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }

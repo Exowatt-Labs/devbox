@@ -134,10 +134,28 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: COMMON
   },
   {
+    path: ['profile', 'ignore', 'add'],
+    summary: 'Add persisted Git-roaming ignore patterns',
+    usage: 'devbox profile ignore add <pattern...> [--root-class <class>] [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'root-class']
+  },
+  {
+    path: ['profile', 'ignore', 'list'],
+    summary: 'List persisted Git-roaming ignore patterns',
+    usage: 'devbox profile ignore list [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'ignore', 'rm'],
+    summary: 'Remove persisted Git-roaming ignore patterns',
+    usage: 'devbox profile ignore rm <pattern...> [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
     path: ['profile', 'create'],
     summary: 'Enroll a pinned SSH Devbox profile',
     usage:
-      'devbox profile create --profile <id> --host <h> --user <u> --local-root <abs> --remote-root <abs> [--yes]',
+      'devbox profile create --profile <id> --host <h> --user <u> --local-root <abs> --remote-root <abs> [--git-roaming] [--ignore <pattern>] [--yes]',
     allowedFlags: [
       'profile',
       'host',
@@ -149,7 +167,8 @@ export const COMMAND_SPECS: CommandSpec[] = [
       'yes',
       'force',
       'git-roaming',
-      'dry-run'
+      'dry-run',
+      'ignore'
     ]
   },
   {

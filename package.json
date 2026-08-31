@@ -1,6 +1,6 @@
 {
   "name": "devbox",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Standalone Devbox: resilient roaming dev workspaces (pair/sync/jobs/ports over SSH + Mutagen). Own CLI + binaries.",
   "type": "module",

@@ -15,8 +15,7 @@ import type { DevboxProfileSshTarget } from './profile-ssh'
 import type { MutagenCli } from '../sync/mutagen-cli'
 import { DevboxGitRoamingController } from '../core/authority/devbox-git-roaming'
 import { createLocalGitRoamingHost, createSshGitRoamingHost } from '../core/authority/devbox-git-roaming-host'
-import { createHostGitRoamingMarkerStore } from '../core/authority/devbox-git-roaming-remote'
-import { createDevboxError } from '../shared/devbox-errors'
+import { createHostGitRoamingMarkerStore, refreshOriginForRepositories } from '../core/authority/devbox-git-roaming-remote'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
 import { runGitRoamingPreflight } from '../core/devbox-git-roaming-preflight'
 import type { ScannedKey } from './profile-create'
@@ -79,12 +78,5 @@ export async function createGitRoamingController(profile: DevboxProfileV1, ssh: 
   } catch { /* witness health is surfaced as missing and handoff fails closed */ }
   const holdStage = process.env.DEVBOX_GIT_ROAMING_HOLD_STAGE
   const holdMs = Number(process.env.DEVBOX_GIT_ROAMING_HOLD_MS ?? 0)
-  return new DevboxGitRoamingController({ profileId: profile.id, config: profile.gitRoaming, local: localHost, remote: remoteHost, stateRoot, defaultOwner: profile.defaultAuthority, ...(marker ? { marker } : {}), ...(holdStage === 'quiesced' || holdStage === 'reconciling' ? { holdStage, holdMs } : {}), refresh: async (side, repositories) => {
-    const host = side === 'local' ? localHost : remoteHost
-    for (let index = 0; index < repositories.length; index += 4) {
-      const batch = repositories.slice(index, index + 4)
-      const results = await Promise.all(batch.map((repo) => host.run(repo.path, [`--git-dir=${repo.parkedPath}`, `--work-tree=${repo.path}`, 'fetch', '--prune', '--tags', 'origin'])))
-      if (results.some((result) => result.exitCode !== 0)) { throw createDevboxError('offline', { context: { profileId: profile.id, side } }) }
-    }
-  } })
+  return new DevboxGitRoamingController({ profileId: profile.id, config: profile.gitRoaming, local: localHost, remote: remoteHost, stateRoot, defaultOwner: profile.defaultAuthority, ...(marker ? { marker } : {}), ...(holdStage === 'quiesced' || holdStage === 'reconciling' ? { holdStage, holdMs } : {}), refresh: async (side, repositories) => refreshOriginForRepositories(side === 'local' ? localHost : remoteHost, repositories, side) })
 }

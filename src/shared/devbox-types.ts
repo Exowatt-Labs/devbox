@@ -1,6 +1,10 @@
-export const DEVBOX_PROFILE_SCHEMA_VERSION = 2 as const
-export type DevboxProfileSchemaVersion = 1 | typeof DEVBOX_PROFILE_SCHEMA_VERSION
+export const DEVBOX_PROFILE_SCHEMA_VERSION = 3 as const
+export type DevboxProfileSchemaVersion = 1 | 2 | typeof DEVBOX_PROFILE_SCHEMA_VERSION
 
+export type DevboxGitRoamingIgnore = {
+  pattern: string
+  rootClass: string
+}
 export type DevboxGitRoamingConfig = {
   enabled: boolean
   topology: 'working-tree-only'
@@ -10,6 +14,7 @@ export type DevboxGitRoamingConfig = {
   requireCleanHandoff: true
   requirePublishedHead: true
   excludeWorktrees: true
+  ignorePatterns: readonly DevboxGitRoamingIgnore[]
 }
 
 export { DEVBOX_GIT_ROAMING_EXCLUSIONS } from './devbox-git-roaming-exclusions'

@@ -33,7 +33,7 @@ export const BOOLEAN_FLAGS = new Set([
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
-const REPEATABLE_FLAGS = new Set(['env', 'label'])
+const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore'])
 
 function setFlag(flags: Map<string, FlagValue>, name: string, value: FlagValue): void {
   const previous = flags.get(name)
@@ -58,7 +58,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
         commandPath[0] === 'profile' &&
         (commandPath[1] === 'use' ||
           (commandPath[1] === 'env-file' && commandPath[2] === 'set') ||
-          (commandPath[1] === 'shell-dir' && commandPath[2] === 'set'))
+          (commandPath[1] === 'shell-dir' && commandPath[2] === 'set') ||
+          (commandPath[1] === 'ignore' && commandPath.length >= 3))
       ) {
         positionalArgs.push(token)
       } else if (commandPath[0] === 'shell' && commandPath.length === 1) {

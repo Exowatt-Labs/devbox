@@ -38,7 +38,7 @@ export async function runPreflight(
     try {
       const stdout = await ssh.command(
         [request.command, ...request.args].map(shellQuote).join(' '),
-        30_000
+        120_000
       )
       return { exitCode: 0, stdout, stderr: '', identity }
     } catch (error) {
@@ -64,13 +64,17 @@ export async function runPreflight(
   const check = {
     id: 'git-roaming' as const,
     status: roaming.status === 'ready' ? 'pass' as const : 'fail' as const,
-    remediation: roaming.status === 'ready' ? 'The two clone sets are ready for whole-profile Git roaming.' : roaming.blockers[0]?.message ?? 'Resolve Git roaming blockers before pairing.',
-    blocking: true,
+    remediation: roaming.status === 'ready' ? 'The two clone sets can pair; dirty, unpublished, and linked-worktree findings remain handoff-time constraints.' : roaming.blockers[0]?.message ?? 'Resolve the pair-time Git roaming blockers before pairing.',
+    blocking: roaming.blockers.length > 0,
     details: {
       repositories: roaming.local.repositories.length,
       localManifest: roaming.local.manifestDigest,
       remoteManifest: roaming.remote.manifestDigest,
-      blockers: roaming.blockers.map((item) => item.repository ? `${item.repository}: ${item.code}` : item.code)
+      dirtyRepositories: roaming.local.dirtyRepositories + roaming.remote.dirtyRepositories,
+      unpublishedRepositories: roaming.local.unpublishedRepositories + roaming.remote.unpublishedRepositories,
+      blockers: roaming.blockers.map((item) => item.repository ? `${item.repository}: ${item.code}` : item.code),
+      informational: roaming.informational.map((item) => item.repository ? `${item.repository}: ${item.code}` : item.code),
+      warnings: roaming.warnings.map((item) => item.repository ? `${item.repository}: ${item.message}` : item.message)
     }
   }
   return {
@@ -85,7 +89,8 @@ export async function runPreflight(
 export async function localExec(request: DevboxExecRequest): Promise<DevboxExecResult> {
   try {
     const result = await commandExecFileAsync(request.command, request.args, {
-      signal: request.signal
+      signal: request.signal,
+      maxBuffer: 128 * 1024 * 1024
     })
     return { exitCode: 0, stdout: result.stdout, stderr: result.stderr }
   } catch (error) {

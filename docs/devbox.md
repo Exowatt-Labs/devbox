@@ -97,7 +97,8 @@ explicit read-only adoption gate before pairing:
 devbox profile create --profile exowatt-roam \
   --host <ssh-host> --port 22 --user <user> \
   --local-root /Users/<user>/exowatt --remote-root /home/<user>/exowatt \
-  --fingerprint SHA256:<reviewed-host-key> --git-roaming --yes
+  --fingerprint SHA256:<reviewed-host-key> --git-roaming \
+  --ignore '**/.venv/' --ignore '**/node_modules/' --yes
 
 devbox profile create --profile exowatt-roam --host <ssh-host> --user <user> \
   --local-root /Users/<user>/exowatt --remote-root /home/<user>/exowatt \
@@ -106,11 +107,25 @@ devbox profile create --profile exowatt-roam --host <ssh-host> --user <user> \
 
 `--git-roaming --dry-run` inventories both real clone sets without writing a profile,
 known-hosts file, marker, or workspace byte. A roaming profile is working-tree-only:
-`.git` and `.git.devbox-parked` remain private and excluded from Mutagen. Resolve every
-named preflight blocker (dirty/unpublished HEAD, detached work, linked worktree,
-uninitialized submodule, excluded tracked path, origin/object absence, or manifest
-mismatch) before pairing. Ordinary non-roaming profiles still require empty roots for
-adoption.
+`.git` and `.git.devbox-parked` remain private and excluded from Mutagen. Pairing does
+not require a clean tree, a published HEAD, or a worktree-free clone: those findings
+are named informational warnings at pair time and strict refusal conditions at handoff.
+Genuine pair-time hazards (missing roots/repositories, topology/path-safety hard
+collisions, or an inability to park/unpark metadata) still block. Ordinary non-roaming
+profiles still require empty roots for adoption.
+
+Pair-time and handoff-time are deliberately different contracts:
+
+| Finding | Pair | Handoff |
+| --- | --- | --- |
+| Dirty or unpublished repository | Informational warning, pair continues | Refuse with repository evidence |
+| Origin-less repository or passive `git fetch` failure | Named warning with git stderr, pair continues | Refuse; published origin is required |
+| Linked worktree, active operation, or excluded tracked path | Informational warning where inventory can continue | Refuse |
+| Missing remote root/repository, hard in-scope path collision, park/unpark failure | Block | Block |
+
+Pair warnings are present in the `pair` result envelope and `devbox status --json`.
+They are not an offline classification: fetch failures include the repository and the
+actual Git stderr.
 
 `devbox preflight` is a read-only check of the exact endpoint and pinned host key,
 platform, prerequisites, capacity, and path safety. It must report `status: ready` and
@@ -119,6 +134,28 @@ no blockers before pairing:
 ```bash
 devbox preflight [--profile <profile-id>] [--json]
 ```
+
+Path safety has three outcomes. A hard case/Unicode collision or path-type conflict
+inside the sync scope is `block`. An out-of-root symlink, unsupported filesystem
+entry, or collision entirely below an ignored path is `warn`; the issue carries its
+category and both candidate paths. A successful inventory with no findings is `pass`.
+Use `--json` to obtain the complete `pathIssues` listing and the blocking/warning
+counts; the human output reports the same status without treating warnings as
+blockers.
+
+Persist Git-roaming ignores instead of editing profile JSON by hand:
+
+```bash
+devbox profile ignore add '**/.venv/' --root-class portable-working --profile <profile-id>
+devbox profile ignore list --profile <profile-id>
+devbox profile ignore rm '**/.venv/' --profile <profile-id>
+```
+
+Profile creation also accepts repeatable `--ignore <pattern>` flags. Rules are
+schema-versioned with the profile and applied to the selected sync root class. An
+existing paired session does not hot-reload profile policy: the command reports this
+explicitly, and the profile must be re-paired before the change is active; no live
+refresh command is exposed.
 
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned

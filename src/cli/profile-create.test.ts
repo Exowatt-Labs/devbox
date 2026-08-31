@@ -32,6 +32,16 @@ describe('profile create', () => {
     await expect(stat(join(root, 'roam', 'known_hosts'))).rejects.toThrow()
   })
 
+  it('persists repeatable create-time ignore patterns', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-ignore-'))
+    const result = await createProfile({ profileId: 'roam', host: 'example.test', port: 22, username: 'dev', localRoot: '/workspace', remoteRoot: '/remote/workspace', yes: true, force: false, gitRoaming: true, ignore: ['.env', '**/ignored/'] }, { profileRoot: root, env, keyscan: async () => [key] })
+    expect(result.profile.gitRoaming?.ignorePatterns).toEqual([
+      { pattern: '.env', rootClass: 'portable-working' },
+      { pattern: '**/ignored/', rootClass: 'portable-working' }
+    ])
+    expect(result.profile.sync.excludes).toContain('.env')
+  })
+
   it('persists an accepted profile and pinned known_hosts with restrictive modes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'devbox-cli-'))
     const result = await createProfile({

@@ -100,7 +100,7 @@ export type DevboxPreflightBlockReason =
 
 export type DevboxPreflightCheck = {
   id: DevboxPreflightCheckId
-  status: 'pass' | 'fail' | 'unknown'
+  status: 'pass' | 'warn' | 'fail' | 'unknown'
   remediation: string
   blocking: boolean
   details?: Record<string, string | number | boolean | readonly string[]>
@@ -151,6 +151,7 @@ export type DevboxMeasuredCapacity = DevboxCapacityEstimate & {
 export type DevboxPathIssue = {
   path: string
   reason: string
+  severity: 'warn' | 'block'
   candidates?: readonly string[]
 }
 
@@ -164,4 +165,5 @@ export type DevboxPreflightResult = {
   blockers: readonly DevboxPreflightCheck[]
   capacity?: DevboxMeasuredCapacity
   pathIssues: readonly DevboxPathIssue[]
+  pathSafety: 'pass' | 'warn' | 'block'
 }

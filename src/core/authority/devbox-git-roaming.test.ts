@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { refreshOriginForRepositories } from './devbox-git-roaming-remote'
 import { DevboxGitRoamingController } from './devbox-git-roaming'
 import type { DevboxGitRoamingConfig } from '../../shared/devbox-types'
 
-const config: DevboxGitRoamingConfig = { enabled: true, topology: 'working-tree-only', authorityScope: 'profile', parkedGitName: '.git.devbox-parked', refreshStrategy: 'origin', requireCleanHandoff: true, requirePublishedHead: true, excludeWorktrees: true }
+const config: DevboxGitRoamingConfig = { enabled: true, topology: 'working-tree-only', authorityScope: 'profile', parkedGitName: '.git.devbox-parked', refreshStrategy: 'origin', requireCleanHandoff: true, requirePublishedHead: true, excludeWorktrees: true, ignorePatterns: [] }
 function command(command: string, cwd: string, ...args: string[]): string { return execFileSync(command, args, { cwd, encoding: 'utf8' }).trim() }
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'devbox-git-roaming-')), origin = join(root, 'origin.git'), local = join(root, 'local'), remote = join(root, 'remote')
@@ -74,6 +74,47 @@ describe('DevboxGitRoamingController', () => {
     const recovered = new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: createLocalGitRoamingHost(f.remote), stateRoot: f.root })
     const status = await recovered.status()
     expect(status.owner).toBe('remote'); expect(status.transition).toBe('idle'); expect(existsSync(join(f.remote, '.git'))).toBe(true); expect(existsSync(join(f.local, '.git.devbox-parked'))).toBe(true)
+  })
+
+  it('keeps pair-time origin refresh warnings named and non-fatal', async () => {
+    const f = fixture()
+    const controller = new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: createLocalGitRoamingHost(f.remote), stateRoot: f.root, refresh: async () => [{ code: 'origin-missing', side: 'remote', repository: '.', message: 'Pair-time passive refresh skipped remote/.: repository has no origin; handoff still requires a published origin.' }] })
+    await controller.initialize()
+    const status = await controller.status()
+    expect(status.transition).toBe('idle')
+    expect(status.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'origin-missing', repository: '.' })]))
+    expect(existsSync(join(f.remote, '.git.devbox-parked'))).toBe(true)
+  })
+
+  it('recovers all parked metadata after pair initialization interruption', async () => {
+    const f = fixture()
+    const interrupted = new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: createLocalGitRoamingHost(f.remote), stateRoot: f.root, failureStage: 'candidate' })
+    await expect(interrupted.initialize()).rejects.toThrow('pair initialization interruption')
+    const recovered = new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: createLocalGitRoamingHost(f.remote), stateRoot: f.root })
+    const status = await recovered.status()
+    expect(status.transition).toBe('idle')
+    expect(existsSync(join(f.local, '.git'))).toBe(true)
+    expect(existsSync(join(f.remote, '.git'))).toBe(true)
+    expect(existsSync(join(f.remote, '.git.devbox-parked'))).toBe(false)
+  })
+
+  it('skips origin-less repositories without invoking fetch', async () => {
+    const f = fixture()
+    const host = createLocalGitRoamingHost(f.remote)
+    const inventory = await new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: host, stateRoot: f.root }).inventory('remote')
+    const runner = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))
+    const warnings = await refreshOriginForRepositories({ ...host, run: runner }, [{ ...inventory.repositories[0]!, origin: null }], 'remote')
+    expect(runner).not.toHaveBeenCalled()
+    expect(warnings).toEqual([expect.objectContaining({ code: 'origin-missing', side: 'remote', repository: '.' })])
+  })
+
+  it('surfaces actual fetch stderr instead of an offline error', async () => {
+    const f = fixture()
+    const host = createLocalGitRoamingHost(f.remote)
+    const inventory = await new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: host, stateRoot: f.root }).inventory('remote')
+    const runner = vi.fn(async () => ({ exitCode: 128, stdout: '', stderr: 'fatal: repository unavailable' }))
+    const warnings = await refreshOriginForRepositories({ ...host, run: runner }, [inventory.repositories[0]!], 'remote')
+    expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'fetch-failed', repository: '.', message: expect.stringContaining('repository unavailable'), stderr: 'fatal: repository unavailable' })]))
   })
 
   it('rejects a checksum-tampered peer marker', async () => {

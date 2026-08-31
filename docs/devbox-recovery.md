@@ -4,7 +4,7 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The v0.2.1 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
+The v0.2.2 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
 and Phase 1 whole-profile Git handoff operations. Doctor, repair, conflict, auth, and
 support remain blocked contracts. A blocked command is not a recovery procedure.
 
@@ -24,7 +24,7 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
 If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
-is no `devbox open` command in v0.2.1. Identify the profile ID from local Devbox state.
+is no `devbox open` command in v0.2.2. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
 
@@ -280,7 +280,31 @@ the JSON error and escalate rather than editing marker files.
 Phase 2 intentionally remains out of this runbook: per-repository authority, peer
 object/bundle fetch, dirty handoff, and conflict-resolution tooling are not implemented.
 
-### 7. Failed or interrupted detached job
+### 7. Pair initialization interrupted while parking metadata
+
+Pairing is allowed to continue with dirty, unpublished, origin-less, or linked-worktree
+repositories; those are handoff constraints. Pair still blocks on a missing remote root,
+a hard path-safety collision, or a park/unpark failure. During pair initialization Devbox
+writes a candidate transition before changing passive metadata. If the process is killed
+or an error occurs after one or more `.git` directories are parked, the next `pair` or
+`status` replays the candidate recovery and restores the old active/parked-consistent
+topology. The recovery path never deletes Git metadata and does not require a manual
+parking helper.
+
+**Diagnose and recover:**
+
+```bash
+devbox status --profile <profile-id> --json
+devbox pair --profile <profile-id> --json
+```
+
+Confirm `gitRoaming.transition` returns to `idle`, the old authority has active `.git`
+metadata, and the passive side has `.git.devbox-parked`. If a named warning is present,
+it is a pair-time refresh warning; origin-less repositories and fetch stderr remain
+visible in `gitRoaming.warnings` and must be resolved before handoff. Do not manually
+rename, delete, or copy `.git` and `.git.devbox-parked` directories.
+
+### 8. Failed or interrupted detached job
 
 The remote job registry is keyed by job ID and a complete specification hash. This is
 what makes retry after an app/relay crash an attach operation instead of a duplicate

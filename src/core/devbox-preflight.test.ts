@@ -5,6 +5,7 @@ import {
   type DevboxExecRequest,
   type DevboxExecResult
 } from './devbox-preflight'
+import type { DevboxInventoryEntry } from './devbox-preflight-types'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 
 const identity = {
@@ -55,8 +56,9 @@ type FakeOptions = {
   identity?: typeof identity
   freeBytes?: number
   freeInodes?: number
-  local?: typeof localEntries
-  remote?: typeof remoteEntries
+  local?: readonly DevboxInventoryEntry[]
+  remote?: readonly DevboxInventoryEntry[]
+  excludes?: readonly string[]
 }
 function fakeExecs(options: FakeOptions = {}): {
   remote: DevboxExec
@@ -138,7 +140,7 @@ function make(
 ): { preflight: DevboxPreflight; requests: DevboxExecRequest[] } {
   const fakes = fakeExecs(options)
   return {
-    preflight: new DevboxPreflight(profile, {
+    preflight: new DevboxPreflight(options.excludes ? { ...profile, sync: { ...profile.sync, excludes: options.excludes } } : profile, {
       remoteExec: fakes.remote,
       localExec: fakes.local,
       clock
@@ -262,6 +264,23 @@ describe('DevboxPreflight', () => {
         })
       ])
     )
+  })
+
+  it('warns, rather than blocks, for ignored collisions and out-of-root symlinks', async () => {
+    const { result: assessment } = await run({
+      excludes: ['ignored/'],
+      local: [
+        { path: '/Users/felipe/exowatt/ignored/Foo', kind: 'file' },
+        { path: '/Users/felipe/exowatt/ignored/foo', kind: 'file' },
+        { path: '/Users/felipe/exowatt/link', kind: 'symlink', target: '/outside' }
+      ]
+    })
+    expect(assessment.status).toBe('ready')
+    expect(assessment.checks.find(({ id }) => id === 'path-safety')).toMatchObject({ status: 'warn', blocking: false })
+    expect(assessment.pathIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: 'ignored-case-or-unicode-collision', severity: 'warn' }),
+      expect.objectContaining({ reason: 'out-of-root-link', severity: 'warn' })
+    ]))
   })
 
   it('returns a resumable stage list after cancellation mid-stage', async () => {
