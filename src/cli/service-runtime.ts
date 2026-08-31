@@ -81,9 +81,10 @@ export async function createGitRoamingController(profile: DevboxProfileV1, ssh: 
   const holdMs = Number(process.env.DEVBOX_GIT_ROAMING_HOLD_MS ?? 0)
   return new DevboxGitRoamingController({ profileId: profile.id, config: profile.gitRoaming, local: localHost, remote: remoteHost, stateRoot, defaultOwner: profile.defaultAuthority, ...(marker ? { marker } : {}), ...(holdStage === 'quiesced' || holdStage === 'reconciling' ? { holdStage, holdMs } : {}), refresh: async (side, repositories) => {
     const host = side === 'local' ? localHost : remoteHost
-    for (const repo of repositories) {
-      const result = await host.run(repo.path, [`--git-dir=${repo.parkedPath}`, `--work-tree=${repo.path}`, 'fetch', '--prune', '--tags', 'origin'])
-      if (result.exitCode !== 0) { throw createDevboxError('offline', { context: { profileId: profile.id, side } }) }
+    for (let index = 0; index < repositories.length; index += 4) {
+      const batch = repositories.slice(index, index + 4)
+      const results = await Promise.all(batch.map((repo) => host.run(repo.path, [`--git-dir=${repo.parkedPath}`, `--work-tree=${repo.path}`, 'fetch', '--prune', '--tags', 'origin'])))
+      if (results.some((result) => result.exitCode !== 0)) { throw createDevboxError('offline', { context: { profileId: profile.id, side } }) }
     }
   } })
 }

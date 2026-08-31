@@ -38,11 +38,11 @@ describe('DevboxGitRoamingController', () => {
     expect(status.witnesses).toBe('agree')
   })
 
-  it('uses the non-terminating flush, verify, pause, resume barrier order', async () => {
+  it('uses the non-terminating flush, pause, verify, resume barrier order', async () => {
     const f = fixture(); const eventsList: string[] = []
     const controller = new DevboxGitRoamingController({ profileId: 'fixture', config, local: createLocalGitRoamingHost(f.local), remote: createLocalGitRoamingHost(f.remote), stateRoot: f.root, refresh: async () => undefined, supervisor: { flush: async () => { eventsList.push('flush') }, verify: async () => { eventsList.push('verify'); return { conflictCount: 0, fresh: true } }, pause: async () => { eventsList.push('pause') }, resume: async () => { eventsList.push('resume') } } })
     await controller.initialize(); expect((await controller.handoff('remote')).status).toBe('committed')
-    expect(eventsList).toEqual(['flush', 'verify', 'pause', 'resume'])
+    expect(eventsList).toEqual(['flush', 'pause', 'verify', 'resume'])
   })
 
   it('refuses dirty and detached authorities without changing topology', async () => {

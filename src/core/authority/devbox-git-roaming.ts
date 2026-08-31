@@ -70,8 +70,9 @@ export class DevboxGitRoamingController {
     this.state = { ...this.state, transition: 'candidate', transitionId, manifestDigest: source.manifestDigest }
     await this.persist()
     try {
-      await supervisor?.flush(); const verified = await supervisor?.verify(); if (verified && (!verified.fresh || verified.conflictCount > 0)) {throw new Error('sync conflict or stale working-tree barrier')}
+      await supervisor?.flush()
       await supervisor?.pause(); this.state = { ...this.state, transition: 'quiesced' }; await this.persist()
+      const verified = await supervisor?.verify(); if (verified && (!verified.fresh || verified.conflictCount > 0)) {throw new Error('sync conflict or stale working-tree barrier')}
       await this.hold('quiesced')
       if (this.options.failureStage === 'quiesced') {throw new Error('injected handoff interruption')}
       await (this.options.refresh ?? (async () => undefined))(targetOwner, targetBefore.repositories)
