@@ -6,6 +6,7 @@ import {
   assertDevboxShellSessionName,
   buildDevboxShellAttachCommand,
   buildDevboxShellCredentialPrepareScript,
+  devboxShellSocketName,
   buildDevboxShellKillCommand,
   buildDevboxShellListCommand,
   buildDevboxShellSessionName,
@@ -13,11 +14,13 @@ import {
   ensureDevboxTmux,
   ensureDevboxShellDirectory,
   listDevboxShellSessions,
+  parseDevboxLegacyShellSessionName,
   parseDevboxShellSessionLine,
   parseDevboxShellSessionName,
   sanitizeDevboxShellComponent,
   selectMostRecentDevboxShellSession,
   resolveDevboxShellCwd,
+  killAllDevboxShells,
   killDevboxShell
 } from './shell'
 
@@ -47,29 +50,52 @@ describe('devbox shell session names and remote argv', () => {
       name: 'worker-one',
       sessionName
     })
-    const attach = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam')
-    expect(attach).toContain('tmux new-session -d -s "$session" -c "$cwd"')
-    expect(attach).toContain('tmux set-option -g extended-keys on')
-    expect(attach).toContain('tmux set-option -s extended-keys on')
-    expect(attach).toContain('tmux set-option -g mouse on')
-    expect(attach).toContain('tmux set-option -g history-limit 100000')
-    expect(attach.indexOf('tmux set-option -g history-limit 100000')).toBeLessThan(attach.indexOf('tmux new-session'))
+    const socket = devboxShellSocketName('roam')
+    expect(socket).toBe('devbox-01ff033d051e')
+    const attach = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket)
+    expect(attach).toContain(`socket='${socket}'`)
+    expect(attach).toContain(`tmux -f /dev/null -L "$socket" new-session -d -s "$session" -c "$cwd"`)
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g extended-keys on')
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -s extended-keys on')
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g mouse on')
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')
+    expect(attach).toContain('set-option -g set-clipboard on')
+    expect(attach).toContain("set-option -g terminal-features 'clipboard'")
+    expect(attach).not.toContain('extended-keys-format')
+    expect(attach).toContain("bind-key -n WheelUpPane if-shell -F '#{||:#{pane_in_mode},#{mouse_any_flag}}'")
+    expect(attach).toContain("bind-key -n MouseDrag1Pane if-shell")
+    expect(attach).toContain("bind-key -T copy-mode WheelUpPane select-pane -t = '\\;'")
+    expect(attach).toContain('MouseDragEnd1Pane send-keys -X copy-selection-and-cancel')
+    expect(attach).toContain('status-left')
+    expect(attach).toContain('DEVBOX')
+    expect(attach).toContain('#{pane_current_command}')
+    expect(attach).toContain('#{=-40:pane_current_path}')
+    expect(attach).toContain('#{?client_prefix')
+    expect(attach).toContain('%H:%M')
+    expect(attach).not.toContain('MouseDown2Pane')
+    expect(attach).not.toContain('bind-key -n C-')
+    expect(attach.indexOf('set-option -g history-limit 100000')).toBeLessThan(attach.indexOf('new-session'))
     expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
-    const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam')
+    const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket)
     expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
     expect(credentialCommand).not.toContain('synthetic-credential-value')
-    const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam')
+    const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam', socket)
     expect(prepare).toContain('set-environment -t')
     // Why: `tmux -C` with no attach target mints a session per invocation; the
     // credential prepare path must never reintroduce it (leaked 293 orphans).
     expect(prepare).not.toContain('tmux -C')
-    expect(prepare).toContain('tmux set-option -g extended-keys on')
-    expect(prepare).toContain('tmux set-option -g mouse on')
-    expect(prepare).toContain('tmux set-option -g history-limit 100000')
-    expect(prepare.indexOf('tmux set-option -g history-limit 100000')).toBeLessThan(prepare.indexOf('tmux new-session'))
+    expect(prepare).toContain('tmux -f /dev/null -L "$socket" set-option -g extended-keys on')
+    expect(prepare).toContain('tmux -f /dev/null -L "$socket" set-option -g mouse on')
+    expect(prepare).toContain('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')
+    expect(() => execFileSync('bash', ['-n', '-c', prepare])).not.toThrow()
+    expect(prepare.indexOf('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')).toBeLessThan(prepare.indexOf('tmux -f /dev/null -L "$socket" new-session'))
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
+    expect(buildDevboxShellListCommand(socket)).toContain(`tmux -f /dev/null -L '${socket}' list-sessions`)
     expect(buildDevboxShellKillCommand(sessionName)).toBe(
       "tmux kill-session -t 'devbox-roam-3-worker-one'"
+    )
+    expect(buildDevboxShellKillCommand(sessionName, socket, true)).toBe(
+      `tmux -f /dev/null -L '${socket}' kill-session -t 'devbox-roam-3-worker-one' 2>/dev/null || true`
     )
   })
 
@@ -87,6 +113,12 @@ describe('devbox shell session names and remote argv', () => {
     )
     expect(parseDevboxShellSessionName('roam', 'devbox-roam-1-')).toBeUndefined()
     expect(parseDevboxShellSessionName('roam', 'devbox-other-1')).toBeUndefined()
+    expect(parseDevboxLegacyShellSessionName('roam', 'devbox-roam-main')).toEqual({
+      name: 'main',
+      sessionName: 'devbox-roam-main'
+    })
+    expect(parseDevboxLegacyShellSessionName('roam', 'devbox-roam-1')).toBeUndefined()
+    expect(parseDevboxLegacyShellSessionName('roam', 'devbox-roam-bad/name')).toBeUndefined()
   })
 
   it('allocates the lowest free positive id and reuses ids after removal', () => {
@@ -145,13 +177,15 @@ describe('devbox shell tmux prerequisite and listing', () => {
   })
 
   it('lists only profile-owned sessions with ids, names, activity, and pane metadata', async () => {
-    const { runner } = runnerFor(async (command) => {
+    const { runner, calls } = runnerFor(async (command) => {
       if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
       return [
         'devbox-roam-1\t1710000000\t1\t1710000010\tbash\tmain',
         'devbox-roam-2-worker\t1710000001\t0\t1710000020\tphi\tworker',
         'devbox-other-9\t1710000002\t0\t1710000030\tzsh\tforeign',
         'devbox-roam-malformed\t1710000003\t0\t1710000040\tbad\tbad',
+        'devbox-roam-old-shell\t1710000004\t0\t1710000050\tsh\tlegacy',
+        'foreign-roam-shell\t1710000005\t0\t1710000060\tsh\tforeign',
         ''
       ].join('\n')
     })
@@ -182,6 +216,41 @@ describe('devbox shell tmux prerequisite and listing', () => {
         }
       ]
     })
+    expect(calls[1]).toContain("tmux -f /dev/null -L 'devbox-01ff033d051e' list-sessions")
+    expect(calls[2]).toContain("tmux list-sessions -F")
+  })
+
+  it('removes canonical and legacy sessions from their originating sockets without touching foreign names', async () => {
+    const calls: string[] = []
+    const privateOutput = 'devbox-roam-1-worker\t1710000000\t0\t1710000001\tbash\tworker\n'
+    const defaultOutput = 'devbox-roam-1-worker\t1710000000\t0\t1710000001\tbash\tduplicate\ndevbox-roam-old-shell\t1710000000\t0\t1710000001\tsh\tlegacy\nforeign-1\t1710000000\t0\t1710000001\tsh\tforeign\n'
+    const runner: DevboxSshRunner = {
+      command: vi.fn(async (command: string) => {
+        calls.push(command)
+        if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+        if (command.includes("-L 'devbox-")) {return privateOutput}
+        return defaultOutput
+      }),
+      script: vi.fn(async () => '')
+    }
+
+    await expect(killDevboxShell('roam', 'old-shell', runner)).resolves.toMatchObject({
+      profileId: 'roam',
+      name: 'old-shell',
+      sessionName: 'devbox-roam-old-shell',
+      killed: true
+    })
+    expect(calls).toContain("tmux kill-session -t 'devbox-roam-old-shell' 2>/dev/null || true")
+    expect(calls.some((call) => call.includes('foreign-1'))).toBe(false)
+
+    calls.length = 0
+    await expect(killAllDevboxShells('roam', runner)).resolves.toMatchObject({
+      count: 3,
+      sessions: ['devbox-roam-1-worker', 'devbox-roam-1-worker', 'devbox-roam-old-shell']
+    })
+    expect(calls.filter((call) => call.includes('kill-session'))).toHaveLength(3)
+    expect(calls.join('\n')).not.toContain('kill-server')
+    expect(calls.join('\n')).not.toContain('devbox-roam-*')
   })
 
   it('lists existing sessions when an attach target is unknown', async () => {

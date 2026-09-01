@@ -23,6 +23,11 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
+The terminal UX release is Devbox `0.2.4`. It adds deterministic private profile tmux
+servers while retaining default-socket transition discovery and cleanup for sessions
+created by older binaries. The release does not require a user tmux-config migration;
+new servers use `-f /dev/null`, and existing shared servers are not rewritten.
+
 Release from a clean `main` checkout after the normal CI checks are green:
 
 1. Bump `version` in `package.json` and update `pnpm-lock.yaml` if the package metadata
@@ -49,10 +54,17 @@ For a local preflight, use:
 
 ```sh
 bash -n scripts/devbox-install.sh
-node config/scripts/check-release-tag.mjs v0.1.0
+node config/scripts/check-release-tag.mjs v0.2.4
 pnpm bundle
 pnpm build:sea
 ```
+
+Before promotion, manually verify a v0.2.4 shell on a tmux 3.4 host: the private
+`devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>` socket is used for a new session,
+status/mouse/clipboard defaults are present, an existing default-socket session remains
+attachable, and repeated `shell rm --all` removes only canonical and validated v0.1.5
+sessions on both sockets. Never use `kill-server` or a wildcard as a release cleanup
+step.
 
 ## Rollback
 

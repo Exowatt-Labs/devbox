@@ -8,6 +8,11 @@ export type DevboxShellSessionIdentity = {
   sessionName: string
 }
 
+export type DevboxLegacyShellSessionIdentity = {
+  name: string
+  sessionName: string
+}
+
 export type DevboxShellSession = DevboxShellSessionIdentity & {
   created: number
   attached: boolean
@@ -30,7 +35,7 @@ export type DevboxShellAttachResult = DevboxShellSessionIdentity & {
 
 export type DevboxShellKillResult = {
   profileId: string
-  id: number
+  id?: number
   name?: string
   sessionName: string
   killed: true
@@ -62,6 +67,14 @@ export function buildDevboxShellSessionName(profileId: string, id: number, name?
   return `${devboxShellSessionPrefix(profileId)}${id}${friendlyName === undefined ? '' : `-${friendlyName}`}`
 }
 
+/**
+ * Build the v0.1.5 name shape. It is intentionally not used for creation: old
+ * names are a cleanup-only compatibility surface.
+ */
+export function buildDevboxLegacyShellSessionName(profileId: string, name: string): string {
+  return `${devboxShellSessionPrefix(profileId)}${sanitizeDevboxShellComponent(name)}`
+}
+
 export function parseDevboxShellSessionName(profileId: string, sessionName: string): DevboxShellSessionIdentity | undefined {
   const prefix = devboxShellSessionPrefix(profileId)
   if (!sessionName.startsWith(prefix)) {return undefined}
@@ -76,6 +89,27 @@ export function parseDevboxShellSessionName(profileId: string, sessionName: stri
     return undefined
   }
   return { id, ...(name === undefined ? {} : { name }), sessionName }
+}
+
+/**
+ * Recognize only the old, name-only v0.1.5 namespace. A suffix that can be a
+ * canonical numeric id is deliberately excluded because it is ambiguous and
+ * must not be deleted as a legacy resource.
+ */
+export function parseDevboxLegacyShellSessionName(
+  profileId: string,
+  sessionName: string
+): DevboxLegacyShellSessionIdentity | undefined {
+  const prefix = devboxShellSessionPrefix(profileId)
+  if (!sessionName.startsWith(prefix)) {return undefined}
+  const name = sessionName.slice(prefix.length)
+  if (name.length === 0 || parseDevboxShellSessionName(profileId, sessionName)) {return undefined}
+  try {
+    if (buildDevboxLegacyShellSessionName(profileId, name) !== sessionName) {return undefined}
+  } catch {
+    return undefined
+  }
+  return { name, sessionName }
 }
 
 export function assertDevboxShellSessionName(profileId: string, sessionName: string): void {

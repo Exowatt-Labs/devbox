@@ -4,6 +4,7 @@ import {
   allocateDevboxShellId,
   buildDevboxShellAttachCommand,
   buildDevboxShellSessionName,
+  devboxShellSocketName,
   devboxShellSessionPrefix,
   parseDevboxShellSessionName,
   sanitizeDevboxShellComponent
@@ -33,27 +34,38 @@ describe('docs/INTEROP.md contract', () => {
     expect(allocateDevboxShellId([{ id: 1 }, { id: 3 }])).toBe(2)
   })
 
-  it('keeps the exact tmux option lines before new-session', () => {
+  it('keeps the private tmux option and status contract before new-session', () => {
     const sessionName = buildDevboxShellSessionName('roam', 3, 'worker')
-    const attach = buildDevboxShellAttachCommand(sessionName, '/remote/root')
+    const socket = devboxShellSocketName('roam')
+    const attach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
     const lines = attach.split('\n')
-    const options = lines.slice(3, 6)
-    const newSessionIndex = lines.findIndex((line) => line.includes('tmux new-session'))
+    const newSessionIndex = lines.findIndex((line) => line.includes('new-session'))
+    const options = lines.slice(3, newSessionIndex)
 
-    expect(options).toEqual([
-      'tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on',
-      'tmux set-option -g mouse on 2>/dev/null || tmux set-option -s mouse on',
-      'tmux set-option -g history-limit 100000'
-    ])
-    expect(newSessionIndex).toBe(7)
+    expect(socket).toBe('devbox-01ff033d051e')
+    expect(options).toEqual(expect.arrayContaining([
+      'tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s extended-keys on',
+      'tmux -f /dev/null -L "$socket" set-option -g mouse on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s mouse on',
+      'tmux -f /dev/null -L "$socket" set-option -g history-limit 100000',
+      'tmux -f /dev/null -L "$socket" set-option -g set-clipboard on',
+      "tmux -f /dev/null -L \"$socket\" set-option -g terminal-features 'clipboard'"
+    ]))
     for (const option of options) {
       expect(lines.indexOf(option)).toBeLessThan(newSessionIndex)
     }
-    expect(lines[newSessionIndex]).toBe('  tmux new-session -d -s "$session" -c "$cwd"')
+    expect(lines[newSessionIndex]).toBe(
+      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+    )
+    expect(attach).not.toContain('extended-keys-format')
+    expect(attach).toContain("bind-key -T copy-mode WheelUpPane select-pane -t = '\\;'")
+    expect(attach).toContain('bind-key -T copy-mode MouseDragEnd1Pane send-keys -X copy-selection-and-cancel')
+    expect(attach).toContain('#{?client_prefix')
+    expect(attach).toContain('#{=-40:pane_current_path}')
+    expect(attach).not.toContain('MouseDown2Pane')
 
-    const credentialAttach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam')
-    expect(credentialAttach.split('\n')[7]).toBe(
-      "  tmux new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+    const credentialAttach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
+    expect(credentialAttach.split('\n')[newSessionIndex]).toBe(
+      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
     )
   })
 })

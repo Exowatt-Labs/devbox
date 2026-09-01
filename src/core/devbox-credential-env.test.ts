@@ -64,7 +64,10 @@ describe('credential env-file parser and staging', () => {
 
   it('constructs a value-free tmux refresh command and sources the env file only in the attached shell', () => {
     const refresh = buildDevboxShellEnvironmentRefreshScript('roam', 'devbox-roam-1-smoke')
+    const privateRefresh = buildDevboxShellEnvironmentRefreshScript('roam', 'devbox-roam-1-smoke', 'devbox-01ff033d051e')
     execFileSync('bash', ['-n'], { input: refresh })
+    execFileSync('bash', ['-n'], { input: privateRefresh })
+    expect(privateRefresh).toContain("tmux -f /dev/null -L 'devbox-01ff033d051e' set-environment -t")
     const source = buildDevboxShellSourceCommand('roam')
     expect(refresh).toContain('set-environment -t')
     expect(refresh).not.toContain(TOKEN)
@@ -89,7 +92,7 @@ describe('credential env-file parser and staging', () => {
 
     const socket = `devbox-test-${process.pid}-${Date.now()}`
     const tmux = (...args: string[]) =>
-      execFileSync('tmux', ['-L', socket, ...args], { encoding: 'utf8' })
+      execFileSync('tmux', ['-f', '/dev/null', '-L', socket, ...args], { encoding: 'utf8' })
     const sessionCount = () =>
       tmux('list-sessions', '-F', '#{session_name}').trim().split('\n').filter(Boolean).length
 
@@ -103,9 +106,8 @@ describe('credential env-file parser and staging', () => {
       const envPath = temporaryEnvFile(
         ["PLAIN='value'", "SPACED='two words'", "QUOTED='with'\\''quote'", "EMPTY=''", ''].join('\n')
       )
-      const refresh = buildDevboxShellEnvironmentRefreshScript('roam', session)
+      const refresh = buildDevboxShellEnvironmentRefreshScript('roam', session, socket)
         .replace('/dev/shm/devbox-roam.env', envPath)
-        .replaceAll('tmux ', `tmux -L ${socket} `)
       execFileSync('bash', ['-c', refresh], { stdio: 'ignore' })
 
       // The leak regression: a refresh must not add sessions.
@@ -115,9 +117,9 @@ describe('credential env-file parser and staging', () => {
       expect(tmux('show-environment', '-t', session, 'QUOTED').trim()).toBe("QUOTED=with'quote")
     } finally {
       try {
-        tmux('kill-server')
+        tmux('kill-session', '-t', session)
       } catch {
-        /* server already gone */
+        /* session already gone */
       }
     }
   })

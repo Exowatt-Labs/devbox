@@ -107,14 +107,18 @@ export function buildDevboxCredentialEnvStageScript(
 
 export function buildDevboxShellEnvironmentRefreshScript(
   profileId: string,
-  sessionName: string
+  sessionName: string,
+  socketName?: string
 ): string {
   const remotePath = devboxCredentialEnvRemotePath(profileId)
+  const tmux = socketName === undefined
+    ? 'tmux'
+    : `tmux -f /dev/null -L ${shellQuote(socketName)}`
   return [
     'set -Eeuo pipefail',
     `session=${shellQuote(sessionName)}`,
     `env_file=${shellQuote(remotePath)}`,
-    'tmux has-session -t "$session" 2>/dev/null',
+    `${tmux} has-session -t "$session" 2>/dev/null`,
     'set -a; . "$env_file" 2>/dev/null; set +a',
     'while IFS= read -r line || [ -n "$line" ]; do',
     '  [ -n "$line" ] || continue',
@@ -125,7 +129,7 @@ export function buildDevboxShellEnvironmentRefreshScript(
     // every shell attach (293 orphans found on one host). Direct set-environment
     // leaks none, and needs no %q quoting because tmux receives the value as a
     // single argv entry rather than a parsed control-mode line.
-    '  tmux set-environment -t "$session" "$key" "$value"',
+    `  ${tmux} set-environment -t "$session" "$key" "$value"`,
     'done < "$env_file"'
   ].join('\n')
 }

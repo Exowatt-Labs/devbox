@@ -57,32 +57,64 @@ re-discover before reuse.
 
 Devbox parses only names with the selected profile's `devbox-<sanitized-profile-id>-`
 prefix. Foreign-prefixed or malformed tmux sessions are ignored by discovery, not
-reported as Devbox sessions (`src/cli/shell-sessions.ts:65-78`, `src/cli/shell.ts:276-284`).
+reported as Devbox sessions (`src/cli/shell-sessions.ts:65-78`, `src/cli/shell-lifecycle.ts`).
 **A host MUST NOT invent a second naming scheme.** If it does, `devbox shell ls` and
 the host will disagree about what exists.
+
+### Profile tmux sockets and legacy transition
+
+New Devbox sessions live on a private tmux server whose socket name is deterministic
+but does not expose the profile id:
+
+```text
+devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>
+```
+
+Devbox starts that server with `tmux -f /dev/null -L <socket>`. It probes the private
+socket first and the user's legacy default socket second. Canonical sessions found on
+either socket keep the same list/attach JSON identity; a private duplicate wins for
+attachment, while cleanup addresses each socket independently. Hosts must not infer a
+socket from a session name or attach through the default socket for a new session.
+
+The v0.1.5 name-only shape `devbox-<sanitized-profile-id>-<sanitized-name>` is
+recognized only as a narrowly validated cleanup candidate. It is never returned by
+canonical `shell ls`, never allocated for `shell new`, and never used for bare attach.
+`rm <id-or-name>` accepts its friendly name or complete tmux name. Foreign prefixes,
+malformed names, and ambiguous numeric-only legacy names are never cleanup targets.
 
 ## Creation and attachment command
 
 The remote attach script first sets `set -e`, assigns the validated session and cwd,
-sets the three tmux defaults below, creates the session only when it does not already
-exist, and finally runs `exec tmux attach-session -t "$session"`
-(`src/cli/shell.ts:51-67`). The session name is therefore the identity used both for
-creation and reattachment.
+configures the private socket, creates the session only when it does not already exist,
+and finally runs `exec tmux -f /dev/null -L "$socket" attach-session -t "$session"`
+(`src/cli/shell.ts`, `src/cli/shell-tmux.ts`). The session name is therefore the
+identity used both for creation and reattachment. Existing canonical sessions on the
+default socket use plain `tmux` so Devbox does not rewrite a user's shared tmux server.
 
-Every creation path emits these option lines, in this exact order, before the
-`new-session` line (`src/cli/shell.ts:97-120`):
+Every private-server creation path emits these option lines, in this exact order,
+before the `new-session` line:
 
 ```sh
-tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on
-tmux set-option -g mouse on 2>/dev/null || tmux set-option -s mouse on
-tmux set-option -g history-limit 100000
+tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s extended-keys on
+tmux -f /dev/null -L "$socket" set-option -g mouse on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s mouse on
+tmux -f /dev/null -L "$socket" set-option -g history-limit 100000
+tmux -f /dev/null -L "$socket" set-option -g set-clipboard on
+tmux -f /dev/null -L "$socket" set-option -g terminal-features 'clipboard'
 ```
 
-For `extended-keys` and `mouse`, `-g` is attempted first and `-s` is the fallback.
-`history-limit` has no fallback. These commands are applied before `tmux new-session -d`;
-an attaching host must not fight, overwrite, or reorder them.
-The credential preparation path uses the same three lines before its `new-session`
-(`src/cli/shell.ts:97-112`).
+`extended-keys` is on, with no `extended-keys-format` override. Mouse mode and
+100,000 lines of history are enabled. The private server uses tmux 3.4-compatible
+stock-style root wheel/drag guards: an active pane/application mouse mode forwards
+`send-keys -M`; otherwise wheel/drag enters copy mode. Copy-mode wheel bindings select
+the pane under the pointer before scrolling, and drag release runs
+`copy-selection-and-cancel`. Normal keyboard bindings and middle-click paste are not
+overridden. The credential preparation path uses the same private socket and options
+before its `new-session`.
+
+The plugin-free status bar uses built-in formats only: `DEVBOX`, host and session on
+the left; the active window in the window list; pane command, a tail-truncated current
+working directory, `COPY`/`PREFIX` state, and `%H:%M` on the right. No user config,
+plugin, external executable, or default shared-server option is required.
 
 ## Machine-readable discovery
 
@@ -129,10 +161,10 @@ sessions: array, sorted by ascending id
 Each session has these fields and types: `id: number`, optional `name: string`,
 `sessionName: string`, `created: number`, `attached: boolean`, `lastUsed: number`,
 `currentCommand: string`, `currentTitle: string`, and `mostRecent: boolean`
-(`src/cli/shell-sessions.ts:11-24`, `src/cli/shell.ts:229-241`). `created` and
-`lastUsed` are tmux epoch-second values from `session_created` and
-`session_activity`; the pane fields come from `pane_current_command` and `pane_title`
-(`src/cli/shell.ts:123-125`). `mostRecentId` identifies the same session whose
+(`src/cli/shell-sessions.ts:11-24`, `src/cli/shell.ts`). `created` and `lastUsed`
+are tmux epoch-second values from `session_created` and `session_activity`; the pane
+fields come from `pane_current_command` and `pane_title` (`src/cli/shell-tmux.ts`).
+`mostRecentId` identifies the same session whose
 `mostRecent` is `true`; Devbox chooses it by last-used time, then creation time, then
 id (`src/cli/shell-sessions.ts:99-107`).
 
@@ -228,11 +260,11 @@ This probe has **no JSON mode**. On the current binary it exits successfully and
 writes this human output, including the trailing newline:
 
 ```text
-devbox 0.2.3 (previously devbox 0.1.8)
+devbox 0.2.4 (previously devbox 0.1.8)
 ```
 
 `-v` and `version` are accepted aliases (`src/cli/index.ts:38-40`), and the current
-version constant is `0.2.3` (`src/cli/version.ts:1`). The version token changes when
+version constant is `0.2.4` (`src/cli/version.ts:1`). The version token changes when
 the binary changes, so parsing this human line is best-effort: use command success and
 the `devbox ` prefix for a presence check, and treat the version as informational.
 
@@ -276,9 +308,10 @@ For a newly created credential-bearing session, the exact command appended to
 set -a; . /dev/shm/devbox-<profile-id>.env 2>/dev/null; set +a; exec $SHELL
 ```
 
-(`src/core/devbox-credential-env.ts:132-135`, `src/cli/shell.ts:57-65`). Devbox also
-refreshes the existing tmux session environment through `tmux -C` after staging
-(`src/core/devbox-credential-env.ts:108-129`). A host must treat this file as opaque:
+(`src/core/devbox-credential-env.ts:132-135`, `src/cli/shell.ts:57-65`). Devbox also refreshes the existing tmux session environment with targeted
+`set-environment -t` calls after staging. Private sessions use the same
+`tmux -f /dev/null -L <profile-socket>` invocation; legacy default-socket sessions
+use plain `tmux` (`src/core/devbox-credential-env.ts`). A host must treat this file as opaque:
 it must not read, copy, or log the file's contents or values. Pass only the configured
 env-file path to Devbox and rely on Devbox's staging/redaction boundary.
 
@@ -326,4 +359,6 @@ returned message verbatim instead of reducing it to an opaque SSH failure.
 - Do not cache ids across removal; re-discover before attaching to a cached identity.
 - Apply `cwdOverride ?? profileShellDir ?? remoteRoot`, and reject relative, NUL-containing, or tilde paths.
 - Let Devbox own tmux options and present its exact prerequisite remediation without replacement.
+- For a new shell, let Devbox derive and use the private profile socket; do not invent a socket or session namespace.
+- Treat `shell ls` as canonical-only; use `shell rm`/`shell rm --all` for cleanup of validated v0.1.5 legacy names. `rm --all` is idempotent and may report one canonical name for each socket when both exist.
 - Allowlist `DEVBOX_BRIDGE_CAPABILITY` only for approved interactive processes; never pass it to detached jobs or log credential contents.

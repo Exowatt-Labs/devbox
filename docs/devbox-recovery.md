@@ -4,7 +4,7 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The v0.2.3 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
+The v0.2.4 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
 and Phase 1 whole-profile Git handoff operations. Doctor, repair, conflict, auth, and
 support remain blocked contracts. A blocked command is not a recovery procedure.
 
@@ -24,7 +24,7 @@ after authenticating to the private GitHub repository with `gh auth login` or se
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
 If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
-is no `devbox open` command in v0.2.3. Identify the profile ID from local Devbox state.
+is no `devbox open` command in v0.2.4. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
 
@@ -55,6 +55,24 @@ mutating commands: re-verify the exact SSH endpoint and host key in Devbox first
 - When a recovery command is retried, use the same profile and job IDs unless this
   runbook explicitly says to choose a new job ID. The job registry is designed to
   attach to an already-created job rather than duplicate it.
+- Devbox shell cleanup is ownership-scoped. New shells use a private profile tmux
+  socket named `devbox-${sha256(profileId UTF-8).hex.slice(0,12)}`; do not use
+  `kill-server`, a wildcard target, or a global tmux cleanup command.
+
+## Terminal session recovery
+
+`devbox shell ls --profile <profile-id> --json` probes the private profile socket first
+and the legacy default socket second. It reports only canonical
+`devbox-<profile>-<id>[-<name>]` sessions. A session made by v0.1.5 with the validated
+name-only shape `devbox-<profile>-<sanitized-name>` is intentionally absent from `ls`
+but remains a targeted `devbox shell rm <name>` cleanup candidate. If both sockets
+contain the same canonical name, `rm --all` attempts each socket separately.
+
+`devbox shell rm --all --profile <profile-id> --json` is the safe repeatable cleanup
+boundary for these resources. A session disappearing between discovery and its kill is
+success; rerun the command if the remote connection failed. Never replace this with a
+server-wide kill or wildcard deletion, and never remove a foreign prefix or malformed
+session.
 
 ## Failure modes
 
