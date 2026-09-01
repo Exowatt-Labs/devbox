@@ -10,16 +10,40 @@ import {
 
 export const DEVBOX_SHELL_INSTALL_COMMAND =
   'sudo -n apt-get install -y --no-install-recommends tmux'
+import { assertDevboxShellSessionName } from './shell-sessions'
 import {
-  DEVBOX_SHELL_SESSION_ID_PATTERN,
+  buildDevboxShellKillCommand,
+  buildDevboxTmuxDefaults,
+  buildDevboxTmuxInvocation,
+  devboxShellSocketName
+} from './shell-tmux'
+import {
+  canonicalSessions,
+  createNextShellIdentity,
+  listOwnedDevboxShellSessions,
+  resolveDevboxShellTarget,
+  selectMostRecentCanonicalSession
+} from './shell-lifecycle'
+import type {
+  DevboxShellAttachResult,
+  DevboxShellKillAllResult,
+  DevboxShellKillResult,
+  DevboxShellListResult
+} from './shell-sessions'
+export {
   assertDevboxShellSessionName,
   allocateDevboxShellId,
+  buildDevboxLegacyShellSessionName,
   buildDevboxShellSessionName,
+  devboxShellSessionPrefix,
+  parseDevboxLegacyShellSessionName,
   parseDevboxShellSessionLine,
+  parseDevboxShellSessionName,
   selectMostRecentDevboxShellSession,
   sanitizeDevboxShellComponent
 } from './shell-sessions'
-import type {
+export type {
+  DevboxLegacyShellSessionIdentity,
   DevboxShellAttachResult,
   DevboxShellKillAllResult,
   DevboxShellKillResult,
@@ -28,42 +52,32 @@ import type {
   DevboxShellSessionIdentity
 } from './shell-sessions'
 export {
-  assertDevboxShellSessionName,
-  allocateDevboxShellId,
-  buildDevboxShellSessionName,
-  devboxShellSessionPrefix,
-  parseDevboxShellSessionLine,
-  parseDevboxShellSessionName,
-  selectMostRecentDevboxShellSession,
-  sanitizeDevboxShellComponent
-} from './shell-sessions'
-export type {
-  DevboxShellAttachResult,
-  DevboxShellKillAllResult,
-  DevboxShellKillResult,
-  DevboxShellListResult,
-  DevboxShellSession,
-  DevboxShellSessionIdentity
-} from './shell-sessions'
+  buildDevboxShellKillCommand,
+  buildDevboxShellListCommand,
+  devboxShellSocketName
+} from './shell-tmux'
 
-type ShellOutput = (line: string) => void
+export type ShellOutput = (line: string) => void
 
 /** Build the exact remote tmux command after the session name has been validated. */
 export function buildDevboxShellAttachCommand(
   sessionName: string,
   remoteCwd: string,
-  profileId?: string
+  profileId?: string,
+  socketName?: string
 ): string {
   const source = profileId === undefined ? '' : ` ${shellEscape(buildDevboxShellSourceCommand(profileId))}`
+  const tmux = buildDevboxTmuxInvocation(socketName, true)
   return [
     'set -e',
+    ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
     `session=${shellEscape(sessionName)}`,
     `cwd=${shellEscape(remoteCwd)}`,
-    ...buildDevboxTmuxDefaults(),
-    'if ! tmux has-session -t "$session" 2>/dev/null; then',
-    `  tmux new-session -d -s "$session" -c "$cwd"${source}`,
+    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
+    `if ! ${tmux} has-session -t "$session" 2>/dev/null; then`,
+    `  ${tmux} new-session -d -s "$session" -c "$cwd"${source}`,
     'fi',
-    'exec tmux attach-session -t "$session"'
+    `exec ${tmux} attach-session -t "$session"`
   ].join('\n')
 }
 
@@ -97,36 +111,22 @@ export async function ensureDevboxShellDirectory(
 export function buildDevboxShellCredentialPrepareScript(
   profileId: string,
   sessionName: string,
-  remoteRoot: string
+  remoteRoot: string,
+  socketName?: string
 ): string {
   const source = shellEscape(buildDevboxShellSourceCommand(profileId))
+  const tmux = buildDevboxTmuxInvocation(socketName, true)
   return [
     'set -Eeuo pipefail',
+    ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
     `session=${shellEscape(sessionName)}`,
     `root=${shellEscape(remoteRoot)}`,
-    ...buildDevboxTmuxDefaults(),
-    'if ! tmux has-session -t "$session" 2>/dev/null; then',
-    `  tmux new-session -d -s "$session" -c "$root" ${source}`,
+    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
+    `if ! ${tmux} has-session -t "$session" 2>/dev/null; then`,
+    `  ${tmux} new-session -d -s "$session" -c "$root" ${source}`,
     'fi',
-    buildDevboxShellEnvironmentRefreshScript(profileId, sessionName)
+    buildDevboxShellEnvironmentRefreshScript(profileId, sessionName, socketName)
   ].join('\n')
-}
-
-function buildDevboxTmuxDefaults(): string[] {
-  return [
-    'tmux set-option -g extended-keys on 2>/dev/null || tmux set-option -s extended-keys on',
-    'tmux set-option -g mouse on 2>/dev/null || tmux set-option -s mouse on',
-    'tmux set-option -g history-limit 100000'
-  ]
-}
-
-export function buildDevboxShellListCommand(): string {
-  const format = '#{session_name}\t#{session_created}\t#{session_attached}\t#{session_activity}\t#{pane_current_command}\t#{pane_title}'
-  return `tmux list-sessions -F ${shellEscape(format)} 2>/dev/null || true`
-}
-
-export function buildDevboxShellKillCommand(sessionName: string): string {
-  return `tmux kill-session -t ${shellEscape(sessionName)}`
 }
 
 export async function ensureDevboxTmux(
@@ -182,19 +182,25 @@ export async function attachDevboxShell(
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
-  const existing = target === undefined ? selectMostRecentDevboxShellSession(sessions) : resolveDevboxShellTarget(target, sessions)
-  const identity = existing ?? createNextShellIdentity(profileId, sessions)
+  const existing = target === undefined
+    ? selectMostRecentCanonicalSession(sessions)
+    : resolveDevboxShellTarget(target, sessions)
+  const identity = existing?.session ?? createNextShellIdentity(profileId, canonicalSessions(sessions))
+  const socketName = existing?.socketName ?? devboxShellSocketName(profileId)
   const remoteCwd = resolveDevboxShellCwd(remoteRoot, profileShellDir)
   if (existing === undefined) {
     await ensureDevboxShellDirectory(runner, remoteCwd)
   }
   if (envFile !== undefined) {
     await stageDevboxCredentialEnv(runner, profileId, envFile)
-    await runner.script(buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteCwd), 15_000)
+    await runner.script(
+      buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteCwd, socketName),
+      15_000
+    )
   }
   const exitCode = await runSystemSshInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, envFile === undefined ? undefined : profileId)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName)
   )
   return { ...identity, profileId, exitCode }
 }
@@ -212,16 +218,20 @@ export async function newDevboxShell(
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
-  const identity = createNextShellIdentity(profileId, sessions, name)
+  const identity = createNextShellIdentity(profileId, canonicalSessions(sessions), name)
+  const socketName = devboxShellSocketName(profileId)
   const remoteCwd = resolveDevboxShellCwd(remoteRoot, profileShellDir, cwdOverride)
   await ensureDevboxShellDirectory(runner, remoteCwd)
   if (envFile !== undefined) {
     await stageDevboxCredentialEnv(runner, profileId, envFile)
-    await runner.script(buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteCwd), 15_000)
+    await runner.script(
+      buildDevboxShellCredentialPrepareScript(profileId, identity.sessionName, remoteCwd, socketName),
+      15_000
+    )
   }
   const exitCode = await runSystemSshInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, envFile === undefined ? undefined : profileId)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName)
   )
   return { ...identity, profileId, exitCode }
 }
@@ -233,10 +243,11 @@ export async function listDevboxShellSessions(
 ): Promise<DevboxShellListResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
-  const mostRecent = selectMostRecentDevboxShellSession(sessions)
-  const marked = sessions.map((session) => ({
+  const canonical = canonicalSessions(sessions)
+  const mostRecent = selectMostRecentCanonicalSession(sessions)?.session
+  const marked = canonical.map((session) => ({
     ...session,
-    mostRecent: session.id === mostRecent?.id
+    mostRecent: session.sessionName === mostRecent?.sessionName
   }))
   return { profileId, mostRecentId: mostRecent?.id ?? null, sessions: marked }
 }
@@ -249,9 +260,16 @@ export async function killDevboxShell(
 ): Promise<DevboxShellKillResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
-  const identity = resolveDevboxShellTarget(target, sessions)
-  await runner.command(buildDevboxShellKillCommand(identity.sessionName))
-  return { ...identity, profileId, killed: true }
+  const identity = resolveDevboxShellTarget(target, sessions, true)
+  if (identity.canonical) {
+    assertDevboxShellSessionName(profileId, identity.session.sessionName)
+  }
+  await runner.command(buildDevboxShellKillCommand(identity.session.sessionName, identity.socketName, true))
+  return {
+    ...identity.session,
+    profileId,
+    killed: true
+  }
 }
 
 export async function killAllDevboxShells(
@@ -262,61 +280,17 @@ export async function killAllDevboxShells(
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
   for (const session of sessions) {
-    assertDevboxShellSessionName(profileId, session.sessionName)
-    await runner.command(buildDevboxShellKillCommand(session.sessionName))
+    if (session.canonical) {
+      assertDevboxShellSessionName(profileId, session.session.sessionName)
+    }
+    // The session may disappear between list and kill. A missing target is a
+    // successful cleanup outcome; never broaden this to kill-server or a glob.
+    await runner.command(buildDevboxShellKillCommand(session.session.sessionName, session.socketName, true))
   }
   return {
     profileId,
     count: sessions.length,
-    sessions: sessions.map((session) => session.sessionName),
+    sessions: sessions.map((session) => session.session.sessionName),
     killed: true
   }
-}
-
-async function listOwnedDevboxShellSessions(
-  profileId: string,
-  runner: DevboxSshRunner
-): Promise<DevboxShellSession[]> {
-  const sessions = (await runner.command(buildDevboxShellListCommand()))
-    .split('\n')
-    .map((line) => parseDevboxShellSessionLine(profileId, line))
-    .filter((session): session is DevboxShellSession => session !== undefined)
-  return sessions.sort((left, right) => left.id - right.id)
-}
-
-function createNextShellIdentity(
-  profileId: string,
-  sessions: readonly DevboxShellSession[],
-  name?: string
-): DevboxShellSessionIdentity {
-  const id = allocateDevboxShellId(sessions)
-  return { id, ...(name === undefined ? {} : { name: sanitizeDevboxShellComponent(name) }), sessionName: buildDevboxShellSessionName(profileId, id, name) }
-}
-
-function resolveDevboxShellTarget(
-  target: string,
-  sessions: readonly DevboxShellSession[]
-): DevboxShellSessionIdentity {
-  const numericTarget = DEVBOX_SHELL_SESSION_ID_PATTERN.test(target) ? Number(target) : undefined
-  const match = numericTarget === undefined
-    ? findSessionByName(target, sessions)
-    : sessions.find((session) => session.id === numericTarget)
-  if (match) {return match}
-  const existing = sessions.length === 0
-    ? 'none'
-    : sessions.map((session) => `${session.id}${session.name === undefined ? '' : ` (${session.name})`}`).join(', ')
-  throw new Error(`No Devbox shell session matches '${target}'. Existing sessions: ${existing}`)
-}
-
-function findSessionByName(
-  target: string,
-  sessions: readonly DevboxShellSession[]
-): DevboxShellSession | undefined {
-  let sanitized: string
-  try {
-    sanitized = sanitizeDevboxShellComponent(target)
-  } catch {
-    return undefined
-  }
-  return sessions.find((session) => session.name === sanitized)
 }

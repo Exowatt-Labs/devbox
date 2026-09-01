@@ -221,18 +221,30 @@ devbox shell rm --all    # close all sessions for this profile, without confirma
 
 The list shows ID, friendly name, creation time, attached state, last-used time, and
 pane command/title; `*` marks the most recently used session. IDs are stable for a
-session's lifetime, then the lowest free positive ID is reused. Session names are
-profile-scoped tmux names (`devbox-<profile>-<id>[-<name>]`), so there is no local
-mapping file to drift. `--profile <id>` applies to every verb. The old
-`--list`, `--kill <id-or-name>`, and `--name <name>` forms remain accepted as hidden
-aliases. `devbox shell ls --json` is also available for automation.
+session's lifetime, then the lowest free positive ID is reused. Canonical session names
+are profile-scoped tmux names (`devbox-<profile>-<id>[-<name>]`), so there is no local
+mapping file to drift. New sessions use the private socket
+`devbox-${sha256(profileId UTF-8).hex.slice(0,12)}` and are started with
+`tmux -f /dev/null -L <socket>`. Devbox probes that socket first and the legacy default socket second, so
+sessions made by older releases remain attachable and removable. `shell ls` reports only
+canonical sessions; validated v0.1.5 name-only sessions are cleanup-only. `rm <id-or-name>`
+accepts a canonical id/name or a legacy friendly/full name, and `rm --all` is safe to
+repeat and cleans both sockets without killing a server or matching a wildcard.
+`--profile <id>` applies to every verb. The old `--list`, `--kill <id-or-name>`, and
+`--name <name>` forms remain accepted as hidden aliases. `devbox shell ls --json` is also
+available for automation.
 
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
-unavailable, it prints the exact command to run and never prompts. Newly created Devbox
-sessions enable tmux extended keys and mouse mode, and set the global `history-limit` to
-100000 before panes are created. This supplies Phi-friendly keys and useful scrollback on
-fresh machines without changing `~/.tmux.conf`.
+unavailable, it prints the exact command to run and never prompts. New private Devbox
+servers enable tmux 3.4 extended keys (without `extended-keys-format`), mouse mode,
+100,000 lines of history, `set-clipboard on`, and the `clipboard` terminal feature
+before panes are created. Stock-compatible root mouse guards forward events when the
+pane/application owns mouse input and otherwise enter copy mode; copy-mode wheel selects
+the pane under the pointer and drag release copies/cancels. Normal keyboard and
+middle-click paste bindings remain stock. The plugin-free status bar shows DEVBOX,
+host/session, active window, pane command, tail-truncated cwd, COPY/PREFIX state, and time.
+Devbox never changes `~/.tmux.conf` or the user's shared default server.
 
 New shells use the profile's remote root by default. Set a persistent remote directory,
 inspect it, or clear it with:
@@ -268,8 +280,9 @@ On every `devbox shell` attach/new and every `devbox run`, Devbox reads the loca
 again and sends its parsed `KEY=VALUE` entries over the profile's pinned SSH channel as
 stdin. The remote side refuses a missing or non-tmpfs `/dev/shm`, writes
 `/dev/shm/devbox-<profile>.env` with `umask 077` and mode `0600`, and never falls back to
-the VM disk. Shell attaches refresh each tmux session's environment and source the file
-for the shell being attached; new panes/windows inherit the refreshed values. A process
+the VM disk. Shell attaches refresh each tmux session's environment with targeted tmux
+`set-environment -t` calls (using the same private profile socket for new sessions) and
+source the file for the shell being attached; new panes/windows inherit the refreshed values. A process
 that was already running keeps its old environment until it is restarted. `run` passes
 `--property=EnvironmentFile=/dev/shm/devbox-<profile>.env` to `systemd-run`; explicit
 filtered `--env` entries are applied first and the profile env-file is applied on top.

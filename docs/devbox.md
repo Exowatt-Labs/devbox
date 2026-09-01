@@ -409,17 +409,29 @@ devbox shell rm --all [--profile <id>]                # close this profile's ses
 The table reports ID, friendly name, CREATED, ATTACHED, LAST-USED, and the pane's
 current command/title; `*` marks the MRU session. IDs are stable until removal, and
 new sessions take the lowest free positive ID. Devbox encodes the profile, ID, and
-sanitized friendly name in the tmux session name (`devbox-<profile>-<id>[-<name>]`),
-with no extra mapping state. Unknown attach/remove targets fail without creating a
-session and list the existing sessions. The legacy `--name`, `--list`, and
+sanitized friendly name in the canonical tmux session name
+(`devbox-<profile>-<id>[-<name>]`), with no extra mapping state. New sessions use the
+private socket `devbox-${sha256(profileId UTF-8).hex.slice(0,12)}` and start their
+owned server with `tmux -f /dev/null -L <socket>`. Discovery probes that socket first,
+then the legacy default socket, preserving attach/remove access to existing sessions.
+Unknown attach/remove targets fail without creating a session and list the existing
+canonical sessions. `shell ls` never presents old name-only resources. A strictly
+validated v0.1.5 `devbox-<profile>-<sanitized-name>` is cleanup-only; targeted `rm`
+accepts its name, while `rm --all` idempotently cleans both sockets without
+`kill-server` or wildcard deletion. The legacy `--name`, `--list`, and
 `--kill <id-or-name>` flags remain accepted as hidden aliases.
 
-New sessions enable tmux extended keys, mouse mode, and a 100,000-line history limit
-on the invoking user's tmux server through the session-create SSH command. The global
-history option is set before panes are created, so fresh panes receive the larger
-scrollback. Devbox never edits `~/.tmux.conf`. New shells resolve their working directory
-as `--cwd`, then the profile shell directory, then the profile remote root. Configure the
-persistent preference with:
+The private server enables tmux 3.4 extended keys (without `extended-keys-format`),
+mouse mode, a 100,000-line history limit, `set-clipboard on`, and the `clipboard`
+terminal feature before panes are created. Root wheel/drag guards forward mouse events
+when pane/application mouse mode is active and otherwise enter copy mode. Copy-mode
+wheel bindings select the pointer's pane before scrolling; drag release copies and
+cancels. Normal keyboard and middle-click paste bindings remain stock. The plugin-free
+status bar shows DEVBOX/host/session, active window, pane command, tail-truncated cwd,
+COPY/PREFIX state, and time. The private server is the only server configured; Devbox
+never edits `~/.tmux.conf` or rewrites a shared default socket. New shells resolve their
+working directory as `--cwd`, then the profile shell directory, then the profile remote
+root. Configure the persistent preference with:
 
 ```bash
 devbox profile shell-dir set /home/<user>/projects
@@ -451,7 +463,8 @@ existing pinned OpenSSH channel. The remote script verifies `/dev/shm` is a `tmp
 uses `umask 077`, atomically replaces `/dev/shm/devbox-<profile>.env`, and verifies
 mode `0600`. It refuses to write a disk-backed fallback.
 
-For shells, each key refreshes the target tmux session environment and the attach
+For shells, each key refreshes the target tmux session environment with targeted
+`set-environment -t` calls using the session's private/default socket and the attach
 command sources the staged file with `set -a`; new panes/windows inherit the refresh.
 Already-running processes retain their old environment, so rotate the file locally and
 reattach or restart the process. For jobs, Devbox uses
