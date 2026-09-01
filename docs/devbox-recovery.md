@@ -14,10 +14,23 @@ is `$HOME/.local/state/devbox/<profile>`. Mutagen v0.18.1 is an external,
 managed binary and is not bundled. Devbox resolves it automatically, or accepts the
 optional `DEVBOX_MUTAGEN_BINARY` absolute-path override, and uses the app-private
 `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace. Install the
-standalone executable with
-`https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh`
-after authenticating to the private GitHub repository with `gh auth login` or setting
-`GH_TOKEN`; verify the release checksum before using a manually downloaded binary.
+standalone executable after authenticating GitHub CLI:
+
+```bash
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
+```
+
+If GitHub CLI is unavailable, use an authenticated GitHub browser/API client to
+download the private `devbox-install.sh` release asset and save it as
+`./devbox-install.sh`. A bare private-release URL, including one sent with a token
+header, returns 404. Then run it with the release-read token:
+
+```bash
+export GH_TOKEN='<release-read-token>'
+sh ./devbox-install.sh
+```
+
+Verify the release checksum before using a manually downloaded binary.
 
 ## Before any incident action
 

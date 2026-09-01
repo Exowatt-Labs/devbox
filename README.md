@@ -11,7 +11,7 @@ Releases are private. With GitHub CLI authenticated, install the latest release 
 this machine:
 
 ```sh
-gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 ```
 
 Or download a target archive (`devbox-darwin-arm64.tar.gz`,
@@ -25,14 +25,16 @@ Releases are private. With GitHub CLI already authenticated, install the latest
 published release for the current platform, then verify both command names:
 
 ```sh
-gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 devbox --version
 db --version
 ```
 
 The two version commands should report the same Devbox version. The installer
-retrieves the token from `gh auth token`; when GitHub CLI is unavailable, export
-`GH_TOKEN` and run the installer URL directly as shown in [`docs/INSTALL.md`](docs/INSTALL.md).
+retrieves the token from `gh auth token`; when GitHub CLI is unavailable, use an
+authenticated GitHub browser/API client to download the private `devbox-install.sh`
+asset, then export `GH_TOKEN` and run the downloaded installer as shown in
+[`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## Quick start
 

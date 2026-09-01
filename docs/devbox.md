@@ -33,18 +33,27 @@ managed binary and is not bundled in Devbox; supply its approved absolute path t
 `$HOME/.local/state/devbox/mutagen` path.
 
 
-Install a published binary with the private-release installer:
+Install a published binary with the private-release installer after authenticating
+GitHub CLI:
 
 ```bash
-curl --fail --location --proto '=https' --tlsv1.2 \
-  https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 ```
 
-Authenticate to the private GitHub repository first with `gh auth login`, or export a
-`GH_TOKEN` with permission to read releases. The installer also accepts that token as an
-Authorization bearer header when it downloads the archive and checksum file. For a
-manual install, download the target archive and `SHA256SUMS`, verify the archive before
-extracting it, and place the resulting `devbox` executable on `PATH`.
+If GitHub CLI is unavailable, use an authenticated GitHub browser/API client to
+download the private `devbox-install.sh` release asset and save it as
+`./devbox-install.sh`. A bare private-release URL, including one sent with a token
+header, returns 404. Then run it with the release-read token:
+
+```bash
+export GH_TOKEN='<release-read-token>'
+sh ./devbox-install.sh
+```
+
+The downloaded installer uses `GH_TOKEN` to authenticate its archive and checksum
+requests. For a manual install, download the target archive and `SHA256SUMS`, verify
+the archive before extracting it, and place the resulting `devbox` executable on
+`PATH`.
 
 ## What a profile contains
 

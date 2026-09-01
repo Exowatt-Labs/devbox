@@ -13,19 +13,28 @@ With `gh` authenticated, install the latest release for the current macOS or Lin
 architecture:
 
 ```sh
-curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 ```
 
-The installer also accepts a release-read token in `GH_TOKEN` and sends it as an
-`Authorization: Bearer` header. To pass an explicit token to the piped shell:
+Without GitHub CLI, use an authenticated GitHub browser/API client to download the
+private `devbox-install.sh` release asset and save it as `./devbox-install.sh`. A bare
+private-release URL, including one sent with a token header, returns 404. Then run the
+downloaded installer with an explicit release-read token:
 
 ```sh
 export GH_TOKEN='<release-read-token>'
-curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+sh ./devbox-install.sh
 ```
 
-Set `DEVBOX_VERSION=vX.Y.Z` to install a specific tag, or
-`DEVBOX_INSTALL_DIR=/path/to/bin` to choose the destination. The default destination is `$HOME/.local/bin`. The installer also creates or updates
+To install a specific tag, include the tag before the flags and pass it to the
+installer:
+
+```sh
+gh release download vX.Y.Z --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | DEVBOX_VERSION=vX.Y.Z sh
+```
+
+Set `DEVBOX_INSTALL_DIR=/path/to/bin` to choose the destination. The default
+destination is `$HOME/.local/bin`. The installer also creates or updates
 `$HOME/.local/bin/db` as a symlink to `devbox`. It never overwrites a regular file or a
 symlink pointing at a different target; those cases emit a warning and leave `db`
 untouched.
@@ -37,7 +46,7 @@ and run the latest-release installer. This is intentionally one command and alwa
 follows the latest published tag (v0.2.6 at the time of the v0.2.7 cut):
 
 ```sh
-gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 ```
 
 The installer obtains the bearer token from `gh auth token`, verifies the downloaded
@@ -49,13 +58,14 @@ devbox --version
 db --version
 ```
 
-Both commands must report the same version. If GitHub CLI is not available, export
-`GH_TOKEN` with permission to read `Exowatt-Labs/devbox` releases and run the installer
-without the `gh auth status` guard:
+Both commands must report the same version. If GitHub CLI is not available, use an
+authenticated GitHub browser/API client to download the private `devbox-install.sh`
+release asset and save it as `./devbox-install.sh`. A bare private-release URL,
+including one sent with a token header, returns 404:
 
 ```sh
 export GH_TOKEN='<release-read-token>'
-curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+sh ./devbox-install.sh
 ```
 
 ## Human output
@@ -79,12 +89,10 @@ TARGET=darwin-arm64 # darwin-arm64, darwin-x64, or linux-x64
 TAG=v0.2.6 # latest published tag at the time of the v0.2.7 cut
 mkdir -p /tmp/devbox-install
 cd /tmp/devbox-install
-curl --fail --location --proto '=https' --tlsv1.2 \
-  "https://github.com/Exowatt-Labs/devbox/releases/download/$TAG/devbox-$TARGET.tar.gz" \
-  --output "devbox-$TARGET.tar.gz"
-curl --fail --location --proto '=https' --tlsv1.2 \
-  "https://github.com/Exowatt-Labs/devbox/releases/download/$TAG/SHA256SUMS" \
-  --output SHA256SUMS
+gh release download "$TAG" --repo Exowatt-Labs/devbox \
+  --pattern "devbox-$TARGET.tar.gz" --output "devbox-$TARGET.tar.gz"
+gh release download "$TAG" --repo Exowatt-Labs/devbox \
+  --pattern SHA256SUMS --output SHA256SUMS
 
 grep "  devbox-$TARGET.tar.gz$" SHA256SUMS
 shasum -a 256 "devbox-$TARGET.tar.gz" # use sha256sum when shasum is unavailable
