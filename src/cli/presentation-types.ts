@@ -45,7 +45,7 @@ export type TableColumn<Row> = {
   readonly priority?: number
   /** Optional columns are removed when their minimum widths cannot fit. */
   readonly optional?: boolean
-  /** Minimum display width; defaults to one cell for required columns. */
+  /** Minimum display width; defaults to the full value width for adaptive tables. */
   readonly minWidth?: number
 }
 
@@ -80,6 +80,11 @@ export type StatusOptions = PresentationOptions & {
   readonly symbol?: boolean
 }
 
+export type WrapTextOptions = {
+  /** Repeat leading whitespace on continuation lines. */
+  readonly preserveIndent?: boolean
+}
+
 export type StatusKind = 'success' | 'warning' | 'error' | 'info' | 'muted'
 
 export type LocalTableOptions<Row> = Omit<
@@ -93,6 +98,11 @@ export type Presentation = {
   readonly color: boolean
   readonly width: number
   readonly style: (text: string, semanticStyle: SemanticStyle) => string
+  readonly wrap: (
+    text: string,
+    width?: number,
+    options?: WrapTextOptions
+  ) => readonly string[]
   readonly title: (text: string) => string
   readonly section: (text: string) => string
   readonly keyValue: (

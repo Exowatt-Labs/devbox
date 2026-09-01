@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stripAnsi, visibleWidth } from './presentation'
 import { devboxExitCode, formatDevboxError, formatDevboxStage, printDevboxError, printDevboxResult } from './format'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations'
+import { createDevboxError } from '../shared/devbox-errors'
 
 const plain = {
   color: 'never' as const,
@@ -56,17 +57,100 @@ describe('Devbox CLI format', () => {
     }, 'status-key', 'status', plain)
     expect(output).toContain('Devbox profile status')
     expect(output).toContain('[warn] sync: degraded')
-    expect(output).toContain('conflicts: 2')
-    expect(output).toContain('problems: 1')
-    expect(output).toContain('Last error: beta scan error: remote error: exceeded allowed entry count')
+    expect(output).toMatch(/^conflicts\s+: 2$/mu)
+    expect(output).toMatch(/^problems\s+: 1$/mu)
+    expect(output).toContain('SESSION  PHASE')
+    expect(output).not.toContain('session:')
+    expect(output).not.toMatch(/[|+]/u)
+
+    const wide = formatDevboxStage({
+      profileId: 'p1',
+      state: 'degraded',
+      generationId: 'g1',
+      sync: {
+        state: 'degraded',
+        capability: 'two-way-safe',
+        watchMode: 'Native',
+        conflictCount: 2,
+        sessions: [{
+          session: { name: 'working' },
+          phase: 'watching-native',
+          conflictCount: 2,
+          problemCount: 1,
+          lastError: 'beta scan error: remote error: exceeded allowed entry count'
+        }]
+      }
+    }, 'status-wide-key', 'status', { ...plain, width: 120 })
+    expect(wide).toContain('ERROR')
+    expect(wide).toContain('beta scan error: remote error: exceeded allowed entry count')
     expect(output).toContain('operationKey: status-key')
     expect(output.trimEnd().endsWith('operationKey: status-key')).toBe(true)
+  })
+
+  it('bounds long status, last-error, warning, footer, and context lines at common widths', () => {
+    const longError = 'remote synchronization failed while scanning the very long repository entry list'
+    const longWarning = 'repository warning explains that the remote working tree needs a fresh fenced handoff'
+    const value = {
+      profileId: 'p1',
+      state: 'degraded',
+      sync: {
+        state: 'degraded',
+        capability: 'two-way-safe',
+        watchMode: 'Native',
+        conflictCount: 2,
+        sessions: [{
+          session: { name: 'working' },
+          phase: 'watching-native',
+          conflictCount: 2,
+          problemCount: 1,
+          lastError: longError
+        }]
+      },
+      gitRoaming: {
+        owner: 'remote',
+        transition: 'degraded',
+        repositories: 1,
+        localGit: 'ready',
+        remoteGit: 'ready',
+        warnings: [{ repository: 'workspace', message: longWarning }],
+        witnesses: 'remote witness'
+      }
+    }
+
+    for (const width of [60, 80]) {
+      const options = { ...plain, width, color: 'always' as const, isTTY: true }
+      const rendered = formatDevboxStage(value, `long-${width}`, 'status', options)
+      expect(rendered.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+      const normalized = stripAnsi(rendered).replace(/\s+/gu, ' ')
+      expect(normalized).toContain(longError)
+      expect(normalized).toContain(longWarning)
+      expect(rendered).toContain('Last error')
+      expect(rendered).toContain('\u001b[')
+
+      const error = createDevboxError('offline', {
+        message: longError,
+        context: { field: longWarning }
+      })
+      const formattedError = formatDevboxError(error, options)
+      expect(formattedError.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+      expect(stripAnsi(formattedError).replace(/\s+/gu, ' ')).toContain(longWarning)
+    }
+  })
+
+  it('formats unattached shell removal as a counted bulk result', () => {
+    for (const killed of [true, false]) {
+      const rendered = formatDevboxStage({ profileId: 'p1', count: 3, killed }, 'shell-key', 'shell rm --unattached', plain)
+      expect(rendered).toContain('Devbox shell sessions')
+      expect(rendered).toContain('sessions: 3')
+      expect(rendered).not.toContain('without displayable details')
+      expect(rendered).toContain(killed ? 'Shell sessions closed' : 'Shell sessions were not closed')
+    }
   })
 
   it('renders lifecycle commands with semantic completion and aligned profile fields', () => {
     const output = formatDevboxStage({ profileId: 'p1', state: 'ready', generationId: 'g7' }, 'pair-key', 'pair', plain)
     expect(output).toContain('[ok] Pair · ready')
-    expect(output).toContain('profile: p1')
+    expect(output).toMatch(/^profile\s+: p1$/mu)
     expect(output).toContain('generationId: g7')
     expect(output).toContain('operationKey: pair-key')
   })
@@ -79,11 +163,17 @@ describe('Devbox CLI format', () => {
         { id: 'lab', displayName: 'Lab', username: 'dev', host: 'lab.example', localRoot: '/local/lab', remoteRoot: '/remote/lab' }
       ]
     }
+    for (const width of [60, 80, 100, 120]) {
+      const rendered = formatDevboxStage(profiles, `profiles-${width}`, 'profile list', { ...plain, width })
+      expect(rendered).toContain('Profiles')
+      expect(rendered).toContain('* work')
+      expect(rendered).toContain('USER')
+      expect(rendered).toContain('HOST')
+      expect(rendered).not.toMatch(/[|+]/u)
+      expect(rendered.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+    }
     const wide = formatDevboxStage(profiles, 'profiles-key', 'profile list', { ...plain, width: 120 })
-    expect(wide).toContain('Profiles')
-    expect(wide).toContain('* work')
     expect(wide).toContain('REMOTE ROOT')
-    expect(wide.split('\n').filter((line) => line.includes('|')).every((line) => visibleWidth(line) <= 120)).toBe(true)
 
     const empty = formatDevboxStage({ defaultProfile: null, profiles: [] }, 'empty-key', 'profile list', plain)
     expect(empty).toContain('[-]')
@@ -100,17 +190,25 @@ describe('Devbox CLI format', () => {
         { id: 2, created: 1_735_725_700, attached: true, lastUsed: 1_735_725_760, currentCommand: 'bash', currentTitle: '', mostRecent: true }
       ]
     }
+    for (const width of [60, 80, 100, 120]) {
+      const rendered = formatDevboxStage(value, `shell-${width}`, 'shell ls', { ...plain, width })
+      expect(rendered).toContain('CREATED (UTC)')
+      expect(rendered).toContain('Jan 01 10:00')
+      expect(rendered).toContain('LIVE')
+      expect(rendered).toContain('idle')
+      expect(rendered).not.toMatch(/[|+]/u)
+      expect(rendered.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+    }
     const wide = formatDevboxStage(value, 'shell-wide', 'shell ls', { ...plain, width: 120 })
     expect(wide).toContain('COMMAND/TITLE')
-    expect(wide).toContain('2025-01-01 10:00Z')
     expect(wide).toContain('* 2')
-    expect(wide.split('\n').filter((line) => line.includes('|')).every((line) => visibleWidth(line) <= 120)).toBe(true)
 
     const narrow = formatDevboxStage(value, 'shell-narrow', 'shell ls', { ...plain, width: 34 })
     expect(narrow).toContain('ID')
-    expect(narrow).toContain('CREATED')
+    expect(narrow).toContain('CREATED (UTC)')
     expect(narrow).not.toContain('COMMAND/TITLE')
-    expect(narrow.split('\n').filter((line) => line.includes('|')).every((line) => visibleWidth(line) <= 34)).toBe(true)
+    const narrowTableLines = narrow.split('\n').filter((line) => /^(?:ID|---|\s*\*?\s*\d)/u.test(line))
+    expect(narrowTableLines.every((line) => visibleWidth(line) <= 34)).toBe(true)
 
     const empty = formatDevboxStage({ profileId: 'p1', mostRecentId: null, sessions: [] }, 'shell-empty', 'shell ls', plain)
     expect(empty).toContain('No shell sessions.')
@@ -119,7 +217,7 @@ describe('Devbox CLI format', () => {
   it('renders settings, ignore rules, and generic results without changing their values', () => {
     const settings = formatDevboxStage({ profileId: 'p1', envFile: null }, 'env-key', 'profile env-file show', plain)
     expect(settings).toContain('Credential env-file')
-    expect(settings).toContain('path: none')
+    expect(settings).toMatch(/^path\s+: none$/mu)
     expect(settings).toContain('operationKey: env-key')
 
     const ignore = formatDevboxStage({
@@ -135,7 +233,7 @@ describe('Devbox CLI format', () => {
     expect(ignore).toContain('Apply on the next session.')
 
     const generic = formatDevboxStage({ id: 'x1', state: 'ready', status: 'ok', knownHostsFile: '/tmp/known_hosts' }, 'generic-key', 'git', plain)
-    expect(generic).toContain('id: x1')
+    expect(generic).toMatch(/^id\s+: x1$/mu)
     expect(generic).toContain('knownHostsFile: /tmp/known_hosts')
     expect(generic).toContain('operationKey: generic-key')
   })
@@ -145,7 +243,7 @@ describe('Devbox CLI format', () => {
     const output = formatDevboxError(error, plain)
     expect(output).toContain('Devbox error')
     expect(output).toContain('[error] remote failure SMOKE_TOKEN=[redacted:env-value]')
-    expect(output).toContain('code: unknown')
+    expect(output).toMatch(/^code\s+: unknown$/mu)
     expect(output).not.toContain('synthetic-credential-value-7f2a')
     expect(devboxExitCode({ code: 'operation_conflict' })).toBe(6)
     expect(devboxExitCode({ code: 'cancelled' })).toBe(130)

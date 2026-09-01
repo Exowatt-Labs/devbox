@@ -9,7 +9,7 @@ import { devboxExitCode, printDevboxError } from './format'
 import { DevboxService, resolveDevboxStateRoot } from './operations'
 import { resolveDevboxProfile } from './profile-resolution'
 import { COMMAND_SPECS } from './specs'
-import { createPresentation, truncateText, type Presentation, type PresentationOptions } from './presentation'
+import { createPresentation, truncateText, visibleWidth, wrapText, type Presentation, type PresentationOptions } from './presentation'
 import { DEVBOX_VERSION } from './version'
 
 export { COMMAND_SPECS }
@@ -167,16 +167,16 @@ function renderCommandHelp(spec: CommandSpec, presentation: Presentation): strin
   const lines = [
     fitHelpLine(presentation.title(`devbox ${spec.path.join(' ')}`), presentation.width),
     '',
-    fitHelpLine(labelledHelpLine('Summary', spec.summary, presentation), presentation.width),
-    fitHelpLine(labelledHelpLine('Usage', spec.usage, presentation, 'accent'), presentation.width)
+    ...labelledHelpLines('Summary', spec.summary, presentation),
+    ...labelledHelpLines('Usage', spec.usage, presentation, 'accent')
   ]
   if (spec.notes && spec.notes.length > 0) {
     lines.push('', fitHelpLine(presentation.section('Notes:'), presentation.width))
-    lines.push(...spec.notes.map((note) => fitHelpLine(`  ${presentation.style(note, 'muted')}`, presentation.width)))
+    lines.push(...spec.notes.flatMap((note) => wrapStyledHelpLines(`  ${note}`, presentation, 'muted')))
   }
   if (spec.examples && spec.examples.length > 0) {
     lines.push('', fitHelpLine(presentation.section('Examples:'), presentation.width))
-    lines.push(...spec.examples.map((example) => fitHelpLine(`  ${presentation.style(example, 'accent')}`, presentation.width)))
+    lines.push(...spec.examples.flatMap((example) => wrapStyledHelpLines(`  ${example}`, presentation, 'accent')))
   }
   return lines.join('\n')
 }
@@ -184,29 +184,21 @@ function renderCommandHelp(spec: CommandSpec, presentation: Presentation): strin
 function renderCommandListing(presentation: Presentation): string {
   if (presentation.width < STACKED_COMMANDS_WIDTH) {
     return COMMAND_SPECS.map((spec) => {
-      const command = fitHelpLine(`  ${presentation.style(spec.usage, 'accent')}`, presentation.width)
-      const summary = fitHelpLine(`    ${presentation.style(spec.summary, 'muted')}`, presentation.width)
-      return `${command}\n${summary}`
+      const command = wrapStyledHelpLines(
+        `  devbox ${spec.path.join(' ')}`,
+        presentation,
+        'accent'
+      )
+      const summary = wrapStyledHelpLines(`    ${spec.summary}`, presentation, 'muted')
+      return [...command, ...summary].join('\n')
     }).join('\n')
   }
-  const table = presentation.table as unknown as (options: {
-    readonly rows: readonly CommandSpec[]
-    readonly columns: readonly {
-      readonly header: string
-      readonly get: (spec: CommandSpec) => unknown
-      readonly format?: (value: unknown, spec: CommandSpec) => string
-      readonly priority?: number
-      readonly minWidth?: number
-    }[]
-    readonly gap?: number
-    readonly headerStyle?: 'section'
-  }) => string
-  return table({
+  return presentation.table({
     rows: COMMAND_SPECS,
     columns: [
       {
         header: 'COMMAND',
-        get: (spec) => spec.usage,
+        get: (spec) => `devbox ${spec.path.join(' ')}`,
         format: (value) => presentation.style(String(value), 'accent'),
         priority: 4,
         minWidth: 24
@@ -232,6 +224,40 @@ function labelledHelpLine(
 ): string {
   const styledValue = valueStyle ? presentation.style(value, valueStyle) : value
   return `${presentation.section(`${label}:`)} ${styledValue}`
+}
+
+function labelledHelpLines(
+  label: string,
+  value: string,
+  presentation: Presentation,
+  valueStyle?: 'accent' | 'muted'
+): string[] {
+  const prefix = `${label}: `
+  const available = Math.max(1, presentation.width - visibleWidth(prefix))
+  const valueLines = wrapPlainText(value, available)
+  const continuation = ' '.repeat(visibleWidth(prefix))
+  return valueLines.map((line, index) => {
+    const labelText = index === 0 ? presentation.section(`${label}:`) : continuation
+    const valueText = valueStyle ? presentation.style(line, valueStyle) : line
+    return `${labelText}${index === 0 ? ' ' : ''}${valueText}`
+  })
+}
+
+function wrapStyledHelpLines(
+  line: string,
+  presentation: Presentation,
+  style: 'accent' | 'muted'
+): string[] {
+  return wrapPlainLine(line, presentation.width)
+    .map((part) => presentation.style(part, style))
+}
+
+function wrapPlainText(value: string, width: number): string[] {
+  return wrapText(value, width, { preserveIndent: false })
+}
+
+function wrapPlainLine(line: string, width: number): string[] {
+  return wrapText(line, width)
 }
 
 function fitHelpLine(line: string, width: number): string {

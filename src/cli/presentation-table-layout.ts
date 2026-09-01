@@ -92,20 +92,18 @@ export function allocateWidths<Row>(
   }
 }
 
+/**
+ * Tables use whitespace as the column gutter rather than box-drawing
+ * characters. Keeping this in the layout module makes the data and header
+ * rows share exactly the same cell boundaries.
+ */
 export function tableGapText(gap: number): string {
-  if (gap <= 0) {
-    return '|'
-  }
-  const left = Math.floor((gap - 1) / 2)
-  return `${' '.repeat(left)}|${' '.repeat(gap - left - 1)}`
+  return ' '.repeat(Math.max(0, Math.floor(gap)))
 }
 
+/** Underline each header cell while leaving the gutter quiet. */
 export function tableSeparator(gap: number): string {
-  if (gap <= 1) {
-    return '+'
-  }
-  const left = Math.ceil((gap - 1) / 2)
-  return `${'-'.repeat(left)}+${'-'.repeat(gap - left - 1)}`
+  return ' '.repeat(Math.max(0, Math.floor(gap)))
 }
 
 export function formatTableCell(

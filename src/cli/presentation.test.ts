@@ -13,7 +13,8 @@ import {
   stripAnsi,
   truncateText,
   unicodeEnabled,
-  visibleWidth
+  visibleWidth,
+  wrapText
 } from './presentation'
 
 describe('Devbox CLI presentation foundation', () => {
@@ -81,8 +82,13 @@ describe('Devbox CLI presentation foundation', () => {
     expect(table).not.toContain('DETAILS')
     expect(table.split('\n').every((line) => !/\s$/u.test(line))).toBe(true)
     expect(table.split('\n').every((line) => visibleWidth(line) <= 20)).toBe(true)
-    expect(table).toContain(' | ')
-    expect(table).toContain('-+-')
+    expect(table).toBe([
+      'ID   NAME    STATUS',
+      '--   -----   ------',
+      'a1   alpha   ready',
+      'b2   beta    paused'
+    ].join('\n'))
+    expect(table).not.toMatch(/[|+]/u)
   })
 
   it('retains alignment for wide values without emitting trailing spaces', () => {
@@ -97,14 +103,40 @@ describe('Devbox CLI presentation foundation', () => {
     const lines = table.split('\n')
     expect(lines.every((line) => !/\s$/u.test(line))).toBe(true)
     expect(lines[0]).toContain('NAME')
-    expect(lines[2]).toMatch(/\|\s+12$/u)
-    expect(lines[3]).toMatch(/\|\s+ 3$/u)
+    expect(lines[2]).toBe('a         12')
+    expect(lines[3]).toBe('long       3')
+    expect(table).not.toMatch(/[|+]/u)
+  })
+
+  it('checks exact whitespace alignment across terminal widths', () => {
+    for (const width of [60, 80, 100, 120]) {
+      const table = renderTable({
+        width,
+        rows: [{ id: 'profile-roam', user: 'felipe', host: 'devbox.example' }],
+        columns: [
+          { key: 'id', header: 'ID' },
+          { key: 'user', header: 'USER' },
+          { key: 'host', header: 'HOST' }
+        ],
+        gap: 2
+      })
+      const lines = table.split('\n')
+      expect(lines).toEqual([
+        `ID${' '.repeat(12)}USER${' '.repeat(4)}HOST`,
+        `${'-'.repeat(12)}  ${'-'.repeat(6)}  ${'-'.repeat(14)}`,
+        'profile-roam  felipe  devbox.example'
+      ])
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true)
+      expect(lines.every((line) => !/[|+]/u.test(line))).toBe(true)
+      expect(lines.every((line) => !line.endsWith(' '))).toBe(true)
+    }
   })
 
   it('provides plain, composable title, section, key-value, status, and empty helpers', () => {
     const plain = { env: { LANG: 'C', TERM: 'dumb' }, isTTY: false, unicode: false }
     expect(styleText('Title', 'title', plain)).toBe('Title')
     expect(renderKeyValue({ profile: 'local', retries: 2, missing: null }, plain)).toBe('profile: local\nretries: 2\nmissing: -')
+    expect(renderKeyValue({ profile: 'roam', generationId: 'g1' }, plain)).toBe('profile     : roam\ngenerationId: g1')
     expect(renderStatus('success', 'Ready', plain)).toBe('[ok] Ready')
     expect(renderEmptyState('Nothing to show.', plain)).toBe('- Nothing to show.')
 
@@ -114,6 +146,49 @@ describe('Devbox CLI presentation foundation', () => {
     expect(presentation.title('Devbox')).toBe('Devbox')
     expect(presentation.section('Status')).toBe('Status')
     expect(presentation.emptyState()).toBe('- No items found.')
+  })
+
+  it('wraps long statuses and aligned values at terminal widths without losing style', () => {
+    const message = 'remote failure while synchronizing the very long repository path safely'
+    for (const width of [60, 80]) {
+      const status = renderStatus('error', message, {
+        width,
+        color: 'always',
+        env: { TERM: 'xterm-256color' },
+        isTTY: true,
+        unicode: false
+      })
+      const lines = status.split('\n')
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true)
+      expect(stripAnsi(lines[0]!)).toMatch(/^\[error\] /u)
+      if (lines.length > 1) {
+        expect(stripAnsi(lines[1]!)).toMatch(/^        /u)
+      }
+      expect(stripAnsi(status).replace(/\s+/gu, ' ')).toContain(message)
+      expect(status).toContain(ANSI_STYLES.error)
+
+      const keyValue = renderKeyValue({ error: message }, {
+        width,
+        color: 'always',
+        env: { TERM: 'xterm-256color' },
+        isTTY: true
+      })
+      expect(keyValue.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+      expect(stripAnsi(keyValue).replace(/\s+/gu, ' ')).toContain(message)
+    }
+  })
+
+  it('wraps ANSI text at word and grapheme boundaries without truncation', () => {
+    const value = `${ANSI_STYLES.warning}alpha beta gamma 👨‍👩‍👧‍👦 delta${ANSI_STYLES.reset}`
+    const lines = wrapText(value, 12, { preserveIndent: false })
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.every((line) => visibleWidth(line) <= 12)).toBe(true)
+    expect(stripAnsi(lines.join('\n')).replace(/\s+/gu, ' ').trim()).toBe('alpha beta gamma 👨‍👩‍👧‍👦 delta')
+    expect(lines.every((line) => line.includes(ANSI_STYLES.warning))).toBe(true)
+
+    const hard = wrapText('abcdefghijk', 4, { preserveIndent: false })
+    expect(hard.join('')).toBe('abcdefghijk')
+    expect(hard.every((line) => visibleWidth(line) <= 4)).toBe(true)
   })
 
   it('only uses Unicode status symbols when the environment is Unicode-capable', () => {

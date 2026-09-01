@@ -1,8 +1,7 @@
 import { RESET } from './presentation-ansi'
-
 const ESC = '\u001b'
 
-type TextToken = {
+export type TextToken = {
   readonly text: string
   readonly ansi: boolean
 }
@@ -106,7 +105,7 @@ export function padText(
 
 export const padAnsi = padText
 
-function textTokens(value: string): TextToken[] {
+export function textTokens(value: string): TextToken[] {
   const tokens: TextToken[] = []
   let index = 0
   while (index < value.length) {
@@ -206,7 +205,7 @@ function nextGrapheme(
   return { text, end }
 }
 
-function graphemeWidth(value: string): number {
+export function graphemeWidth(value: string): number {
   let hasVisibleCharacter = false
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0

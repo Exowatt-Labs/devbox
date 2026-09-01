@@ -17,7 +17,10 @@ export type HumanTableOptions = {
 }
 
 export function section(presentation: Presentation, title: string, content: string): string {
-  return `${presentation.section(title)}\n${content}`
+  const boundedContent = content.split('\n')
+    .flatMap((line) => presentation.wrap(line))
+    .join('\n')
+  return `${presentation.section(title)}\n${boundedContent}`
 }
 
 export function keyValue(
@@ -46,14 +49,21 @@ export function stringValue(value: unknown, fallback = 'unknown'): string {
     : fallback
 }
 
+const UTC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
 export function formatShellTimestamp(value: unknown): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     return '-'
   }
   const date = new Date(value * 1000)
-  return Number.isFinite(date.getTime())
-    ? `${date.toISOString().slice(0, 16).replace('T', ' ')}Z`
-    : '-'
+  if (!Number.isFinite(date.getTime())) {
+    return '-'
+  }
+  const month = UTC_MONTHS[date.getUTCMonth()]
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  const hour = String(date.getUTCHours()).padStart(2, '0')
+  const minute = String(date.getUTCMinutes()).padStart(2, '0')
+  return `${month} ${day} ${hour}:${minute}`
 }
 
 export function formatShape(value: Record<string, string | boolean>): string {
@@ -97,7 +107,8 @@ export function commandTitle(command: string): string {
     'profile list': 'Devbox profiles',
     'shell ls': 'Devbox shell sessions',
     'shell rm': 'Devbox shell session',
-    'shell rm --all': 'Devbox shell sessions'
+    'shell rm --all': 'Devbox shell sessions',
+    'shell rm --unattached': 'Devbox shell sessions'
   }
   return titles[command] ?? `Devbox ${humanize(command)}`
 }
@@ -125,18 +136,48 @@ export function syncSection(presentation: Presentation, sync: FormatRecord): str
   if (sessions.length === 0) {
     parts.push(presentation.emptyState('No synchronization sessions.'))
   } else {
-    parts.push(presentation.section('Sessions'))
-    for (const session of sessions) {
+    const rows = sessions.map((session) => {
       const identity = asRecord(session.session)
-      parts.push(presentation.keyValue({
+      return {
         session: stringValue(identity.name, stringValue(identity.sessionId, 'session')),
         phase: stringValue(session.phase),
         conflicts: stringValue(session.conflictCount, '0'),
-        problems: stringValue(session.problemCount, '0')
-      }))
-      if (typeof session.lastError === 'string' && session.lastError) {
-        parts.push(`Last error: ${session.lastError}`)
+        problems: stringValue(session.problemCount, '0'),
+        error: typeof session.lastError === 'string' ? session.lastError : ''
       }
+    })
+    parts.push(
+      section(
+        presentation,
+        'Sessions',
+        table(presentation, {
+          rows,
+          columns: [
+            { key: 'session', header: 'SESSION', priority: 10 },
+            { key: 'phase', header: 'PHASE', priority: 9 },
+            { key: 'conflicts', header: 'CONFLICTS', priority: 8, align: 'right' },
+            { key: 'problems', header: 'PROBLEMS', priority: 8, align: 'right' },
+            { key: 'error', header: 'ERROR', optional: true, priority: 1 }
+          ],
+          gap: 2,
+          headerStyle: 'section'
+        })
+      )
+    )
+    const lastErrors = sessions.flatMap((session) => {
+      if (typeof session.lastError !== 'string' || session.lastError.length === 0) {
+        return []
+      }
+      const identity = asRecord(session.session)
+      const name = stringValue(identity.name, stringValue(identity.sessionId, 'session'))
+      return [`${name}: ${session.lastError}`]
+    })
+    if (lastErrors.length > 0) {
+      parts.push(section(
+        presentation,
+        'Last error',
+        lastErrors.map((error) => presentation.wrap(error).join('\n')).join('\n')
+      ))
     }
   }
 
@@ -170,7 +211,7 @@ export function roamingSection(presentation: Presentation, roaming: FormatRecord
   if (warnings.length > 0) {
     parts.push(
       presentation.section(`Warnings (${warnings.length})`),
-      ...warnings.slice(0, 8).map((warning) => (
+      ...warnings.slice(0, 8).flatMap((warning) => presentation.wrap(
         `${stringValue(warning.repository, 'profile')}: ${stringValue(warning.message)}`
       ))
     )
@@ -178,10 +219,9 @@ export function roamingSection(presentation: Presentation, roaming: FormatRecord
     parts.push(presentation.emptyState('No Git-roaming warnings.'))
   }
 
-  parts.push(presentation.style(
-    'Private .git metadata · working-tree-only sync · fencing: cooperative',
-    'muted'
-  ))
+  parts.push(presentation.wrap(
+    'Private .git metadata · working-tree-only sync · fencing: cooperative'
+  ).map((line) => presentation.style(line, 'muted')).join('\n'))
   return section(presentation, 'Git roaming', parts.join('\n'))
 }
 
@@ -192,11 +232,13 @@ export function renderResult(
   body: readonly string[],
   operationId: string
 ): string {
+  const operationLines = presentation.wrap(`operationKey: ${operationId}`)
+    .map((line) => presentation.style(line, 'muted'))
   return [
     presentation.title(title),
     presentation.status(status.kind, status.message),
     ...body.flatMap((item) => ['', item]),
     '',
-    presentation.style(`operationKey: ${operationId}`, 'muted')
+    ...operationLines
   ].join('\n')
 }

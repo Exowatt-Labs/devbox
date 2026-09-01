@@ -91,14 +91,13 @@ export function formatDevboxStage(
             {
               header: 'ID',
               get: (profile) => `${profile.id === record.defaultProfile ? '* ' : '  '}${stringValue(profile.id)}`,
-              priority: 10,
-              minWidth: 4
+              priority: 10
             },
-            { key: 'displayName', header: 'NAME', optional: true, priority: 8, minWidth: 4 },
-            { key: 'username', header: 'USER', optional: true, priority: 7, minWidth: 4 },
-            { key: 'host', header: 'HOST', optional: true, priority: 6, minWidth: 4 },
-            { key: 'localRoot', header: 'LOCAL ROOT', optional: true, priority: 3, minWidth: 5 },
-            { key: 'remoteRoot', header: 'REMOTE ROOT', optional: true, priority: 2, minWidth: 5 }
+            { key: 'username', header: 'USER', priority: 9 },
+            { key: 'host', header: 'HOST', priority: 8 },
+            { key: 'displayName', header: 'NAME', optional: true, priority: 5 },
+            { key: 'localRoot', header: 'LOCAL ROOT', optional: true, priority: 2 },
+            { key: 'remoteRoot', header: 'REMOTE ROOT', optional: true, priority: 1 }
           ],
           gap: 2,
           headerStyle: 'section'
@@ -214,13 +213,19 @@ export function formatDevboxStage(
             {
               header: 'ID',
               get: (session) => `${session.mostRecent === true ? '* ' : '  '}${stringValue(session.id)}`,
-              priority: 10,
-              minWidth: 4
+              priority: 10
             },
-            { key: 'name', header: 'NAME', optional: true, priority: 8, minWidth: 4 },
-            { key: 'created', header: 'CREATED', format: (value) => formatShellTimestamp(value), priority: 7, minWidth: 7 },
-            { header: 'ATTACHED', get: (session) => session.attached === true ? 'yes' : 'no', optional: true, priority: 5, minWidth: 3 },
-            { key: 'lastUsed', header: 'LAST USED', format: (value) => formatShellTimestamp(value), optional: true, priority: 4, minWidth: 7 },
+            { key: 'name', header: 'NAME', optional: true, priority: 7 },
+            { key: 'created', header: 'CREATED (UTC)', format: (value) => formatShellTimestamp(value), priority: 9 },
+            {
+              header: 'STATUS',
+              get: (session) => session.attached === true
+                ? presentation.style('LIVE', 'success')
+                : presentation.style('idle', 'muted'),
+              optional: true,
+              priority: 8
+            },
+            { key: 'lastUsed', header: 'LAST USED (UTC)', format: (value) => formatShellTimestamp(value), optional: true, priority: 4 },
             {
               header: 'COMMAND/TITLE',
               get: (session) => [
@@ -228,8 +233,7 @@ export function formatDevboxStage(
                 stringValue(session.currentTitle, '')
               ].filter((part) => part.length > 0).join(' / '),
               optional: true,
-              priority: 2,
-              minWidth: 7
+              priority: 1
             }
           ],
           gap: 2,
@@ -237,25 +241,26 @@ export function formatDevboxStage(
         })
       ))
     }
-  } else if (command === 'shell rm' || command === 'shell rm --all') {
+  } else if (command === 'shell rm' || command === 'shell rm --all' || command === 'shell rm --unattached') {
+    const bulk = command !== 'shell rm'
     body.push(keyValue(
       presentation,
-      command === 'shell rm' ? 'Shell session' : 'Shell sessions',
-      command === 'shell rm'
+      bulk ? 'Shell sessions' : 'Shell session',
+      bulk
         ? {
-          profile: stringValue(record.profileId),
-          session: stringValue(record.sessionName),
-          killed: record.killed === true ? 'yes' : 'no'
-        }
-        : {
           profile: stringValue(record.profileId),
           sessions: stringValue(record.count, '0'),
           killed: record.killed === true ? 'yes' : 'no'
         }
+        : {
+          profile: stringValue(record.profileId),
+          session: stringValue(record.sessionName),
+          killed: record.killed === true ? 'yes' : 'no'
+        }
     ))
     status = record.killed === true
-      ? { kind: 'success', message: command === 'shell rm' ? 'Shell session closed' : 'Shell sessions closed' }
-      : { kind: 'warning', message: command === 'shell rm' ? 'Shell session was not closed' : 'Shell sessions were not closed' }
+      ? { kind: 'success', message: bulk ? 'Shell sessions closed' : 'Shell session closed' }
+      : { kind: 'warning', message: bulk ? 'Shell sessions were not closed' : 'Shell session was not closed' }
   } else if (Object.keys(record).length === 0) {
     body.push(presentation.emptyState('Operation completed without additional details.'))
     status = { kind: 'success', message: 'Operation completed' }

@@ -12,12 +12,14 @@ import type {
   PresentationOptions,
   StatusKind,
   StatusOptions,
-  TableRenderOptions
+  TableRenderOptions,
+  WrapTextOptions
 } from './presentation-types'
 import { renderTable } from './presentation-table'
-import { padText, visibleWidth } from './presentation-width'
+import { wrapText } from './presentation-wrap'
+import { padText, truncateText, visibleWidth } from './presentation-width'
 
-/** Render aligned `label: value` lines without padding the right edge. */
+/** Render left-aligned labels with a stable colon/value column. */
 export function renderKeyValue(
   entries: Readonly<Record<string, unknown>> | readonly KeyValueEntry[],
   options: KeyValueOptions = {}
@@ -42,13 +44,19 @@ export function renderKeyValue(
       ? pair.label
       : styleText(pair.label, options.labelStyle ?? 'label', options)
     const value = displayValue(pair.value) || options.emptyValue || '-'
-    const styledValue = options.valueStyle === false
-      ? value
-      : options.valueStyle === undefined
-        ? value
-        : styleText(value, options.valueStyle, options)
-    return `${padText(label, labelWidth, 'right')}${separator}${styledValue}`
-      .replace(/\s+$/u, '')
+    const prefix = `${padText(label, labelWidth, 'left')}${separator}`
+    const valueWidth = Math.max(1, getTerminalWidth(options) - visibleWidth(prefix))
+    return wrapText(value, valueWidth, { preserveIndent: false })
+      .map((line, index) => {
+        const styledValue = options.valueStyle === false
+          ? line
+          : options.valueStyle === undefined
+            ? line
+            : styleText(line, options.valueStyle, options)
+        const continuation = index === 0 ? prefix : ' '.repeat(visibleWidth(prefix))
+        return `${continuation}${styledValue}`.replace(/\s+$/u, '')
+      })
+      .join('\n')
   }).join('\n')
 }
 
@@ -59,10 +67,24 @@ export function renderStatus(
   options: StatusOptions = {}
 ): string {
   const unicode = options.unicode ?? unicodeEnabled(options)
-  const symbol = options.symbol === false ? '' : statusSymbol(kind, unicode)
-  const content = message === undefined ? kind : displayValue(message)
-  const line = statusLine(symbol, content)
-  return styleText(singleLine(line), kind, options)
+  const requestedSymbol = options.symbol === false ? '' : statusSymbol(kind, unicode)
+  const width = getTerminalWidth(options)
+  const symbol = requestedSymbol.length === 0
+    ? ''
+    : truncateText(requestedSymbol, Math.max(0, width - 1), '')
+  const prefixWidth = symbol.length === 0 ? 0 : visibleWidth(symbol) + 1
+  const content = singleLine(message === undefined ? kind : displayValue(message))
+  if (content.length === 0) {
+    return styleText(symbol, kind, options)
+  }
+  const contentWidth = Math.max(1, width - prefixWidth)
+  const wrapped = wrapText(content, contentWidth, { preserveIndent: false })
+  const lines = wrapped.map((line, index) => (
+    index === 0
+      ? statusLine(symbol, line)
+      : `${' '.repeat(prefixWidth)}${line}`
+  ))
+  return styleText(lines.join('\n'), kind, options)
 }
 
 /** Render a quiet, non-error result when a collection has no rows. */
@@ -114,6 +136,9 @@ export function createPresentation(options: PresentationOptions = {}): Presentat
     color,
     width,
     style: (text, semanticStyle) => styleText(text, semanticStyle, { ...options, color }),
+    wrap: (text, localWidth = width, wrapOptions: WrapTextOptions = {}) => (
+      wrapText(text, localWidth, wrapOptions)
+    ),
     title: (text) => renderTitle(text, { ...options, color }),
     section: (text) => renderSection(text, { ...options, color }),
     keyValue: (entries, localOptions = {}) => renderKeyValue(entries, bind(localOptions)),

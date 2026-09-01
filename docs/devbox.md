@@ -361,6 +361,23 @@ The global flags exposed by the standalone CLI are `--help`, `--json`, and `--ve
 `run` additionally accepts repeated `--env KEY=VALUE` entries for the remote job.
 `--json` returns a stable envelope with secret-shaped fields redacted. The CLI retries
 transient runtime failures up to two times; it does not retry a semantic safety refusal.
+The installer also creates the `db` command as a symlink to `devbox` when that path is
+available; both names use the same CLI and version.
+
+### Human output and terminal modes
+
+The default human renderer is an adaptive, terminal-aware presentation: it uses a
+clear title and semantic status line, aligned key/value sections, and whitespace
+separated tables. Tables read the available terminal width, remove lower-priority
+optional columns before narrowing required columns, and truncate long cells without
+wrapping. Use `--json` for the stable automation envelope; JSON output is never ANSI
+styled.
+
+Automatic colour is enabled only on a TTY. `NO_COLOR` disables ANSI colour whenever it
+is present, even when its value is empty, and `TERM=dumb` disables colour as well.
+Dumb terminals and non-UTF-8 locales use ASCII status symbols instead of Unicode.
+`FORCE_COLOR=1` explicitly enables colour (including in a non-TTY or `TERM=dumb`
+environment), while `FORCE_COLOR=0`, `false`, or `no` disables it.
 
 Manage the preference without editing state files:
 
@@ -403,7 +420,9 @@ devbox shell new [name] [--cwd <remote-dir>] [--profile <id>] # create at an ove
 devbox shell <id-or-name> [--profile <id>]            # attach an existing session
 devbox shell ls [--profile <id>] [--json]             # list and mark MRU
 devbox shell rm <id-or-name> [--profile <id>]         # close one
-devbox shell rm --all [--profile <id>]                # close this profile's sessions
+devbox shell rm this [--profile <id>]                 # close the current session
+devbox shell rm --unattached [--profile <id>]         # close detached sessions only
+devbox shell rm --all [--profile <id>]                # close all owned sessions
 ```
 
 The table reports ID, friendly name, CREATED, ATTACHED, LAST-USED, and the pane's
@@ -416,10 +435,30 @@ owned server with `tmux -f /dev/null -L <socket>`. Discovery probes that socket 
 then the legacy default socket, preserving attach/remove access to existing sessions.
 Unknown attach/remove targets fail without creating a session and list the existing
 canonical sessions. `shell ls` never presents old name-only resources. A strictly
-validated v0.1.5 `devbox-<profile>-<sanitized-name>` is cleanup-only; targeted `rm`
-accepts its name, while `rm --all` idempotently cleans both sockets without
-`kill-server` or wildcard deletion. The legacy `--name`, `--list`, and
-`--kill <id-or-name>` flags remain accepted as hidden aliases.
+validated v0.1.5 `devbox-<profile>-<sanitized-name>` is cleanup-only.
+
+`db shell rm this` requires inherited `TMUX` and `TMUX_PANE`. It resolves exactly one
+current session through the local tmux client, refuses to continue if it is outside tmux,
+if lookup fails, or if the session is not owned by the selected profile, and only then
+uses the observed private/default socket to remove that exact session. `this` is not an
+MRU selector, a name wildcard, or a request to close more than one session.
+
+`db shell rm --unattached` inventories both the deterministic private socket and the
+legacy default socket, then considers only profile-owned canonical sessions and strictly
+validated v0.1.5 name-only cleanup sessions. It removes a session only when tmux reports
+its attachment field as exactly `0`; rows missing required session metadata are not
+cleanup candidates, and any present attachment value other than exact `0` (including
+unknown or malformed values) is treated as attached. The kill is guarded by a second
+server-side detached check, so a session that becomes attached during the operation is
+skipped. Each removal is an exact
+`kill-session`; the command never uses `kill-server` or a wildcard and leaves foreign
+or attached sessions untouched.
+
+`db shell rm --all` removes every discovered owned canonical or validated legacy session,
+including attached sessions, from both sockets. It is safe to repeat and to race with a
+session disappearing, and it never kills either tmux server or touches foreign names.
+The legacy `--name`, `--list`, and `--kill <id-or-name>` flags remain accepted as hidden
+aliases.
 
 The private server enables tmux 3.4 extended keys (without `extended-keys-format`),
 mouse mode, a 100,000-line history limit, `set-clipboard on`, and the `clipboard`
@@ -478,6 +517,7 @@ staging file. `devbox disable`, `devbox shell rm --all`, and clearing the prefer
 best-effort remove it. OAuth-MCP grants remain per-machine grants and are not changed by
 this file passthrough; only the local env-file delivery path changes.
 
+```bash
 devbox phi [--profile <id>] --path <local-path> \
   --session-id <id> --relay-epoch <epoch> [--json]
 devbox run [--profile <id>] [--id <job-id>] [--cwd <path>] \

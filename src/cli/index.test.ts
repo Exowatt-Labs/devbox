@@ -52,6 +52,8 @@ describe('standalone CLI entry', () => {
     expect(text).toContain('COMMAND')
     expect(text).toContain('SUMMARY')
     expect(text).toContain('devbox status')
+    expect(text).toContain('devbox profile create')
+    expect(text).not.toContain('devbox profile create --profile <id> --host')
     expect(text).toContain('Global flags: --help --json --version')
     expect(text).not.toContain('\u001b[')
     expect(text.split('\n').every((line) => visibleWidth(line) <= 120)).toBe(true)
@@ -64,8 +66,42 @@ describe('standalone CLI entry', () => {
     })
     const text = output.mock.calls.flat().map(String).join('\n')
     expect(text).not.toContain('COMMAND')
-    expect(text).toMatch(/devbox pair \[--profile <id>\] \[--json\]\n    Pair and start a Devbox profile/u)
+    expect(text).toContain('devbox pair\n    Pair and start a Devbox profile')
+    expect(text).toContain('devbox shell\n    Manage persistent tmux shells on the Devbox host')
+    expect(text).not.toContain('devbox pair [--profile <id>] [--json]')
     expect(text.split('\n').every((line) => visibleWidth(line) <= 64)).toBe(true)
+  })
+
+  it('keeps generic help paths and summaries readable at common widths', async () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    for (const width of [60, 80, 100, 120]) {
+      output.mockClear()
+      await main(['--help'], '/tmp', () => undefined as never, {
+        presentation: { width, env: { TERM: 'xterm-256color' }, isTTY: false }
+      })
+      const text = output.mock.calls.flat().map(String).join('\n')
+      expect(text).toContain('devbox shell')
+      if (width >= 96) {
+        expect(text).toContain('devbox profile create')
+      }
+      expect(text.split('\n').every((line) => visibleWidth(line) <= width)).toBe(true)
+      if (width < 96) {
+        expect(text).not.toContain('devbox shell [<id-or-name>]')
+      }
+    }
+  })
+
+  it('wraps detailed usage, notes, and examples without replacing the full command text', async () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await main(['help', 'shell'], '/tmp', () => undefined as never, {
+      presentation: { width: 60, env: { TERM: 'xterm-256color' }, isTTY: false }
+    })
+    const text = output.mock.calls.flat().map(String).join('\n')
+    expect(text).toContain('devbox shell [<id-or-name>]')
+    expect(text).toContain('rm --unattached')
+    expect(text).toContain('Detach with Ctrl-b d')
+    expect(text).toContain('devbox shell rm agents')
+    expect(text.split('\n').every((line) => visibleWidth(line) <= 60)).toBe(true)
   })
 
   it('uses semantic colour only for an explicitly TTY presentation', async () => {

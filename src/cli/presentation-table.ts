@@ -51,14 +51,11 @@ export function renderTable<Row>(
       visibleWidth(column.header),
       ...values.map((value) => visibleWidth(value))
     )
+    // Keep columns intact while optional columns are considered so that
+    // low-value fields disappear before core fields are mangled.
     const minimumWidth = Math.max(
       1,
-      Math.min(
-        desiredWidth,
-        column.minWidth ?? (
-          column.optional === true ? visibleWidth(column.header) : 1
-        )
-      )
+      Math.min(desiredWidth, column.minWidth ?? desiredWidth)
     )
     return {
       source: column,
@@ -97,7 +94,14 @@ export function renderTable<Row>(
         : tableOptions.headerStyle ?? 'section'
     ))
     if (tableOptions.separator !== false) {
-      lines.push(active.map((column) => '-'.repeat(column.width)).join(tableSeparator(gap)))
+      const underline = active.map((column) => '-'.repeat(column.width)).join(tableSeparator(gap))
+      lines.push(styleText(underline, 'muted', {
+        color: tableOptions.color,
+        env: tableOptions.env,
+        isTTY: tableOptions.isTTY,
+        output: tableOptions.output,
+        unicode: tableOptions.unicode
+      }))
     }
   }
 
