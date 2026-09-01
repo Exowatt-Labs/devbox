@@ -66,9 +66,59 @@ describe('credential env-file parser and staging', () => {
     const refresh = buildDevboxShellEnvironmentRefreshScript('roam', 'devbox-roam-1-smoke')
     execFileSync('bash', ['-n'], { input: refresh })
     const source = buildDevboxShellSourceCommand('roam')
-    expect(refresh).toContain('tmux -C')
     expect(refresh).toContain('set-environment -t')
     expect(refresh).not.toContain(TOKEN)
+    // Why: `tmux -C` with no attach target mints a session per invocation, which
+    // leaked one orphan per env var on every attach. Never reintroduce it here.
+    expect(refresh).not.toContain('tmux -C')
     expect(source).toBe('set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL')
+  })
+
+  it('refreshes the environment without creating any tmux session', () => {
+    const tmuxAvailable = (() => {
+      try {
+        execFileSync('tmux', ['-V'], { stdio: 'ignore' })
+        return true
+      } catch {
+        return false
+      }
+    })()
+    if (!tmuxAvailable) {
+      return
+    }
+
+    const socket = `devbox-test-${process.pid}-${Date.now()}`
+    const tmux = (...args: string[]) =>
+      execFileSync('tmux', ['-L', socket, ...args], { encoding: 'utf8' })
+    const sessionCount = () =>
+      tmux('list-sessions', '-F', '#{session_name}').trim().split('\n').filter(Boolean).length
+
+    const session = 'devbox-roam-1-smoke'
+    try {
+      tmux('new-session', '-d', '-s', session, '-c', tmpdir())
+      expect(sessionCount()).toBe(1)
+
+      // Match the staged remote format exactly: values are shell-quoted (see
+      // stageDevboxCredentialEnv), which is what makes `. "$env_file"` safe.
+      const envPath = temporaryEnvFile(
+        ["PLAIN='value'", "SPACED='two words'", "QUOTED='with'\\''quote'", "EMPTY=''", ''].join('\n')
+      )
+      const refresh = buildDevboxShellEnvironmentRefreshScript('roam', session)
+        .replace('/dev/shm/devbox-roam.env', envPath)
+        .replaceAll('tmux ', `tmux -L ${socket} `)
+      execFileSync('bash', ['-c', refresh], { stdio: 'ignore' })
+
+      // The leak regression: a refresh must not add sessions.
+      expect(sessionCount()).toBe(1)
+      // And the values must survive exactly.
+      expect(tmux('show-environment', '-t', session, 'SPACED').trim()).toBe('SPACED=two words')
+      expect(tmux('show-environment', '-t', session, 'QUOTED').trim()).toBe("QUOTED=with'quote")
+    } finally {
+      try {
+        tmux('kill-server')
+      } catch {
+        /* server already gone */
+      }
+    }
   })
 })

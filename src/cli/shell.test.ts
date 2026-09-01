@@ -60,7 +60,9 @@ describe('devbox shell session names and remote argv', () => {
     expect(credentialCommand).not.toContain('synthetic-credential-value')
     const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam')
     expect(prepare).toContain('set-environment -t')
-    expect(prepare).toContain('tmux -C')
+    // Why: `tmux -C` with no attach target mints a session per invocation; the
+    // credential prepare path must never reintroduce it (leaked 293 orphans).
+    expect(prepare).not.toContain('tmux -C')
     expect(prepare).toContain('tmux set-option -g extended-keys on')
     expect(prepare).toContain('tmux set-option -g mouse on')
     expect(prepare).toContain('tmux set-option -g history-limit 100000')

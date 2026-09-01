@@ -116,15 +116,16 @@ export function buildDevboxShellEnvironmentRefreshScript(
     `env_file=${shellQuote(remotePath)}`,
     'tmux has-session -t "$session" 2>/dev/null',
     'set -a; . "$env_file" 2>/dev/null; set +a',
-    'tmux_quote() {',
-    '  local value=$1',
-    "  printf '%q' \"$value\"",
-    '}',
     'while IFS= read -r line || [ -n "$line" ]; do',
     '  [ -n "$line" ] || continue',
     '  key=${line%%=*}',
     '  value=${!key}',
-    '  printf "set-environment -t %s %s %s\\n" "$(tmux_quote "$session")" "$(tmux_quote "$key")" "$(tmux_quote "$value")" | tmux -C >/dev/null',
+    // Why: `tmux -C` with no attach target CREATES a session on every call, so the
+    // old per-var control-mode pipe leaked one orphan tmux session per env var on
+    // every shell attach (293 orphans found on one host). Direct set-environment
+    // leaks none, and needs no %q quoting because tmux receives the value as a
+    // single argv entry rather than a parsed control-mode line.
+    '  tmux set-environment -t "$session" "$key" "$value"',
     'done < "$env_file"'
   ].join('\n')
 }
