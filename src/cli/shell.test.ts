@@ -20,6 +20,7 @@ import {
   parseDevboxShellSessionName,
   sanitizeDevboxShellComponent,
   selectMostRecentDevboxShellSession,
+  resolveDevboxShellAttachSocket,
   resolveDevboxShellCwd,
   killAllDevboxShells,
   killCurrentDevboxShell,
@@ -111,6 +112,12 @@ describe('devbox shell session names and remote argv', () => {
     expect(killIfUnattached).toContain('devbox-roam-3-worker-one')
     expect(killIfUnattached).not.toContain('kill-server')
     expect(killIfUnattached).not.toContain('*')
+  })
+
+  it('preserves the legacy default socket when attaching an existing session', () => {
+    expect(resolveDevboxShellAttachSocket('roam', undefined)).toBe(devboxShellSocketName('roam'))
+    expect(resolveDevboxShellAttachSocket('roam', { socketName: undefined })).toBeUndefined()
+    expect(resolveDevboxShellAttachSocket('roam', { socketName: 'private-socket' })).toBe('private-socket')
   })
 
   it('resolves cwd in override, profile, then root order and validates absolute paths', () => {

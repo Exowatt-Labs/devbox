@@ -140,6 +140,13 @@ export function buildDevboxShellCredentialPrepareScript(
   ].join('\n')
 }
 
+export function resolveDevboxShellAttachSocket(
+  profileId: string,
+  existing: DevboxShellSocketSelection | undefined
+): string | undefined {
+  return existing === undefined ? devboxShellSocketName(profileId) : existing.socketName
+}
+
 export async function attachDevboxShell(
   profileId: string,
   target: string | undefined,
@@ -159,7 +166,7 @@ export async function attachDevboxShell(
   // New sessions always use the private socket. An existing canonical session
   // keeps the socket on which lifecycle discovery found it, including legacy
   // default-socket sessions during the transition.
-  const socketName = existing?.socketName ?? devboxShellSocketName(profileId)
+  const socketName = resolveDevboxShellAttachSocket(profileId, existing)
   const remoteCwd = resolveDevboxShellCwd(remoteRoot, profileShellDir)
   if (existing === undefined) {
     await ensureDevboxShellDirectory(runner, remoteCwd)
