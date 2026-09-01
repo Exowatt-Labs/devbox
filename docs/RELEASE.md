@@ -95,11 +95,19 @@ pointing users or automation at a prior release tag, then verify that prior arch
 checksum before installing it:
 
 ```sh
-curl --fail --location --proto '=https' --tlsv1.2 \
-  https://github.com/Exowatt-Labs/devbox/releases/download/vX.Y.Z/devbox-install.sh | DEVBOX_VERSION=vX.Y.Z sh
+gh release download vX.Y.Z --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | DEVBOX_VERSION=vX.Y.Z sh
 ```
 
-For a private release, authenticate with `gh auth login` or provide `GH_TOKEN` so the
-installer can send the GitHub bearer header. Rollback does not remove Devbox state;
-profiles, generations, Mutagen state, journals, and remote state remain available for
-the selected binary to recover. Do not delete state as part of a release rollback.
+With GitHub CLI unavailable, use an authenticated GitHub browser/API client to download
+the private `devbox-install.sh` asset for `vX.Y.Z` and save it as
+`./devbox-install.sh`. A bare private-release URL, including one sent with a token
+header, returns 404. Then run it with the release-read token:
+
+```sh
+export GH_TOKEN='<release-read-token>'
+DEVBOX_VERSION=vX.Y.Z sh ./devbox-install.sh
+```
+
+Rollback does not remove Devbox state; profiles, generations, Mutagen state, journals,
+and remote state remain available for the selected binary to recover. Do not delete
+state as part of a release rollback.

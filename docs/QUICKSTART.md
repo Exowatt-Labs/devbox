@@ -14,10 +14,17 @@ the installer a token that can read `Exowatt-Labs/devbox` releases:
 
 ```sh
 gh auth login
-# Or, in a shell where the token is already available:
-export GH_TOKEN=…
-curl --fail --location --proto '=https' --tlsv1.2 \
-  https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
+```
+
+If GitHub CLI is unavailable, use an authenticated GitHub browser/API client to
+download the private `devbox-install.sh` release asset and save it as
+`./devbox-install.sh`. A bare private-release URL, including one sent with a token
+header, returns 404. Then run it with the release-read token:
+
+```sh
+export GH_TOKEN='<release-read-token>'
+sh ./devbox-install.sh
 ```
 
 The installer places the standalone binary on your `PATH` (Felipe's install is
@@ -46,19 +53,21 @@ namespace.
 With GitHub CLI authenticated, upgrade to the latest private release in one command:
 
 ```sh
-gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
 devbox --version
 db --version
 ```
 
 The installer verifies the archive checksum and maintains the installed `db` alias.
 Both version commands should print the same release. If a secret manager provides
-`GH_TOKEN` instead of GitHub CLI authentication, export it and run the installer URL
-directly:
+`GH_TOKEN` instead of GitHub CLI authentication, use an authenticated GitHub
+browser/API client to download the private `devbox-install.sh` release asset and save
+it as `./devbox-install.sh`. A bare private-release URL, including one sent with a
+token header, returns 404. Then run it with the exported token:
 
 ```sh
 export GH_TOKEN='<release-read-token>'
-curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+sh ./devbox-install.sh
 ```
 
 ## Human output and terminal modes
