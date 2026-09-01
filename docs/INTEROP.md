@@ -84,15 +84,17 @@ malformed names, and ambiguous numeric-only legacy names are never cleanup targe
 
 ## Creation and attachment command
 
-The remote attach script first sets `set -e`, assigns the validated session and cwd,
-creates the session when it does not already exist, configures the now-running private
-server, and finally runs `exec tmux -f /dev/null -L "$socket" attach-session -t "$session"`
+The remote attach script first sets `set -e` and assigns the validated session and cwd.
+For a new private server it creates a temporary bootstrap session, configures the server,
+creates the requested session, removes the bootstrap, and finally runs
+`exec tmux -f /dev/null -L "$socket" attach-session -t "$session"`
 (`src/cli/shell.ts`, `src/cli/shell-tmux.ts`). The session name is therefore the
 identity used both for creation and reattachment. Existing canonical sessions on the
 default socket use plain `tmux` so Devbox does not rewrite a user's shared tmux server.
 
 Every private-server creation path emits these option lines, in this exact order,
-after the `new-session` guard has ensured the server exists:
+after the bootstrap has ensured the server exists and before the requested session is
+created:
 
 ```sh
 tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s extended-keys on
@@ -108,8 +110,8 @@ stock-style root wheel/drag guards: an active pane/application mouse mode forwar
 `send-keys -M`; otherwise wheel/drag enters copy mode. Copy-mode wheel bindings select
 the pane under the pointer before scrolling, and drag release runs
 `copy-selection-and-cancel`. Normal keyboard bindings and middle-click paste are not
-overridden. The credential preparation path uses the same private socket and likewise
-creates the first session before applying these server options.
+overridden. The credential preparation path uses the same private socket and bootstrap
+ordering. Cleanup traps prevent a failed creation from leaving a bootstrap session.
 
 The plugin-free status bar uses built-in formats only: `DEVBOX`, host and session on
 the left; the active window in the window list; pane command, a tail-truncated current

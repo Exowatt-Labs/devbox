@@ -39,10 +39,12 @@ describe('docs/INTEROP.md contract', () => {
     const socket = devboxShellSocketName('roam')
     const attach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
     const lines = attach.split('\n')
-    const newSessionIndex = lines.findIndex((line) => line.includes('new-session'))
-    const options = lines.filter((line) => line.includes('set-option'))
+    const bootstrapIndex = lines.findIndex((line) => line.includes('new-session -d -s "$bootstrap"'))
+    const newSessionIndex = lines.findIndex((line) => line.includes('new-session -d -s "$session"'))
+    const options = lines.slice(bootstrapIndex + 1, newSessionIndex).map((line) => line.trim())
 
     expect(socket).toBe('devbox-01ff033d051e')
+    expect(bootstrapIndex).toBeGreaterThan(-1)
     expect(options).toEqual(expect.arrayContaining([
       'tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s extended-keys on',
       'tmux -f /dev/null -L "$socket" set-option -g mouse on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s mouse on',
@@ -50,9 +52,7 @@ describe('docs/INTEROP.md contract', () => {
       'tmux -f /dev/null -L "$socket" set-option -g set-clipboard on',
       "tmux -f /dev/null -L \"$socket\" set-option -g terminal-features 'clipboard'"
     ]))
-    for (const option of options) {
-      expect(lines.indexOf(option)).toBeGreaterThan(newSessionIndex)
-    }
+    expect(options.some((line) => line.includes('set-option -g history-limit 100000'))).toBe(true)
     expect(lines[newSessionIndex]).toBe(
       "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
     )
