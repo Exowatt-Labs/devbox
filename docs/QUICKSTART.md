@@ -41,6 +41,40 @@ binary under `$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen`. The optio
 always uses a private data directory; it never adopts the default global Mutagen
 namespace.
 
+## Upgrade
+
+With GitHub CLI authenticated, upgrade to the latest private release in one command:
+
+```sh
+gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+devbox --version
+db --version
+```
+
+The installer verifies the archive checksum and maintains the installed `db` alias.
+Both version commands should print the same release. If a secret manager provides
+`GH_TOKEN` instead of GitHub CLI authentication, export it and run the installer URL
+directly:
+
+```sh
+export GH_TOKEN='<release-read-token>'
+curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+```
+
+## Human output and terminal modes
+
+The default human renderer is adaptive: titles and semantic status lines are easy to
+scan, key/value fields stay aligned, and whitespace tables use the available terminal
+width. At narrow widths, lower-priority optional columns disappear before required
+columns are narrowed; long cells are truncated rather than wrapping into a broken
+table. `--json` remains the machine-readable path and never includes ANSI styling.
+
+Automatic colour is enabled only for a TTY. `NO_COLOR` disables it whenever the
+variable is present, including `NO_COLOR=''`; `TERM=dumb` also disables colour and
+selects ASCII status symbols. A non-UTF-8 locale likewise uses ASCII symbols.
+`FORCE_COLOR=1` explicitly enables ANSI colour, while `FORCE_COLOR=0`, `false`, or
+`no` explicitly disables it.
+
 ## Create and pair a profile
 
 A profile pins one SSH endpoint, its host key, and an absolute local/remote root pair.
@@ -215,8 +249,10 @@ devbox shell new agents  # create a fresh session with the friendly name "agents
 devbox shell 1           # attach by stable numeric id
 devbox shell agents      # attach by friendly name; unknown names fail with a listing
 devbox shell ls          # list this profile's sessions; add --json for scripts
-devbox shell rm 2        # close one session
-devbox shell rm --all    # close all sessions for this profile, without confirmation
+devbox shell rm 2        # close one named/id session
+db shell rm this         # close exactly the current Devbox-owned session
+db shell rm --unattached # close only detached sessions for this profile
+db shell rm --all        # close every owned session on both supported sockets
 ```
 
 The list shows ID, friendly name, creation time, attached state, last-used time, and
@@ -225,14 +261,34 @@ session's lifetime, then the lowest free positive ID is reused. Canonical sessio
 are profile-scoped tmux names (`devbox-<profile>-<id>[-<name>]`), so there is no local
 mapping file to drift. New sessions use the private socket
 `devbox-${sha256(profileId UTF-8).hex.slice(0,12)}` and are started with
-`tmux -f /dev/null -L <socket>`. Devbox probes that socket first and the legacy default socket second, so
-sessions made by older releases remain attachable and removable. `shell ls` reports only
-canonical sessions; validated v0.1.5 name-only sessions are cleanup-only. `rm <id-or-name>`
-accepts a canonical id/name or a legacy friendly/full name, and `rm --all` is safe to
-repeat and cleans both sockets without killing a server or matching a wildcard.
-`--profile <id>` applies to every verb. The old `--list`, `--kill <id-or-name>`, and
-`--name <name>` forms remain accepted as hidden aliases. `devbox shell ls --json` is also
-available for automation.
+`tmux -f /dev/null -L <socket>`. Devbox probes that socket first and the legacy default
+socket second, so sessions made by older releases remain attachable and removable.
+`shell ls` reports only canonical sessions; validated v0.1.5 name-only sessions are
+cleanup-only. `rm <id-or-name>` accepts a canonical id/name or a legacy friendly/full
+name.
+
+`db shell rm this` is an exact current-session operation. It requires inherited `TMUX`
+and `TMUX_PANE`, resolves one session with the local tmux client, refuses a foreign or
+unresolvable session before SSH, and then removes only that profile-owned session on
+the socket from which it was observed. It never treats `this` as a wildcard or as an
+MRU shortcut.
+
+`db shell rm --unattached` inventories both the private profile socket and the legacy
+default socket, considers only profile-owned canonical sessions and strictly validated
+v0.1.5 name-only cleanup sessions, and removes only sessions whose tmux attachment
+field is exactly `0`. Rows missing required session metadata are not cleanup
+candidates; any present attachment value other than exact `0` (including unknown or
+malformed values) is treated as attached. A server-side exact-session check is repeated
+at kill time, so an attach race is skipped.
+It uses one exact `kill-session` per proven target, never `kill-server` or a wildcard,
+and leaves foreign and attached sessions alone.
+
+`db shell rm --all` removes every discovered profile-owned canonical or validated legacy
+session, including attached sessions, on both sockets. It is safe to repeat, handles a
+session disappearing during cleanup, never kills a tmux server, and never touches
+foreign names. `--profile <id>` applies to every verb. The old `--list`, `--kill
+<id-or-name>`, and `--name <name>` forms remain accepted as hidden aliases.
+`devbox shell ls --json` is also available for automation.
 
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
@@ -354,7 +410,7 @@ SHA-256-verified official download. The downloaded executable is cached permanen
 
 ## Uninstall and complete cleanup
 
-There is no `devbox uninstall` subcommand in v0.1.6. For a disposable profile, first
+There is no `devbox uninstall` subcommand in v0.2.7. For a disposable profile, first
 stop it and prove that the private Mutagen selector is empty. Only then remove the exact
 profile roots and profile state; inspect every path before running the destructive lines:
 

@@ -32,14 +32,14 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['shell'],
     summary: 'Manage persistent tmux shells on the Devbox host',
-    usage: 'devbox shell [<id-or-name>] | new [name] [--cwd <remote-dir>] | ls | rm <id-or-name> | rm --all',
-    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'cwd'],
-    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.'],
+    usage: 'devbox shell [<id-or-name>] | new [name] [--cwd <remote-dir>] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached',
+    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'unattached', 'cwd'],
+    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.', 'rm this closes only the current Devbox-owned tmux session; rm --unattached closes only detached sessions for the selected profile.'],
     examples: [
       'devbox shell             # attach to the most recently used (or create session 1)',
       'devbox shell new agents  # create and attach a fresh named session',
       'devbox shell ls          # list sessions and mark the most recently used',
-      'devbox shell rm agents   # close one session; use rm --all for this profile'
+      'devbox shell rm agents   # close one session; use rm this or rm --unattached for lifecycle cleanup'
     ]
   },
   {

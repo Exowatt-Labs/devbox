@@ -7,13 +7,32 @@ plain OpenSSH. Devbox is a standalone product with its own CLI and runtime.
 
 ## Install
 
+Releases are private. With GitHub CLI authenticated, install the latest release for
+this machine:
+
 ```sh
-curl -fsSL https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
 ```
 
 Or download a target archive (`devbox-darwin-arm64.tar.gz`,
 `devbox-darwin-x64.tar.gz`, `devbox-linux-x64.tar.gz`) and verify against
-`SHA256SUMS`.
+`SHA256SUMS`. The installer also creates or updates the `db` symlink beside
+`devbox`; it leaves a regular file or unrelated symlink at that path untouched.
+
+## Upgrade
+
+Releases are private. With GitHub CLI already authenticated, install the latest
+published release for the current platform, then verify both command names:
+
+```sh
+gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+devbox --version
+db --version
+```
+
+The two version commands should report the same Devbox version. The installer
+retrieves the token from `gh auth token`; when GitHub CLI is unavailable, export
+`GH_TOKEN` and run the installer URL directly as shown in [`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## Quick start
 
@@ -30,10 +49,21 @@ devbox shell                 # attach to the most recent (or create session 1)
 devbox shell new agents       # create another named shell
 devbox shell new agents --cwd /home/user/project  # one-off remote start directory
 devbox shell ls               # list sessions; rm <id-or-name> closes one
+db shell rm this              # close exactly the current Devbox-owned session
+db shell rm --unattached      # close only detached, profile-owned sessions
+db shell rm --all             # close all profile-owned sessions safely
 devbox run -- /bin/sh -c 'echo hello'
 devbox jobs log --job-id <job-id>
 devbox ports open --remote-port 8080
 ```
+
+Human output is terminal-aware: titles and status lines use restrained semantic
+colour on an interactive TTY, and tables adapt to the available width by dropping
+low-priority optional columns before truncating values. Use `--json` for a stable,
+ANSI-free machine-readable envelope. Automatic colour is disabled whenever
+`NO_COLOR` is present (even when empty) or `TERM=dumb`; status symbols also fall back
+to ASCII in a dumb or non-UTF-8 locale. `FORCE_COLOR=1` can explicitly opt back into
+ANSI colour, while `FORCE_COLOR=0`/`false`/`no` disables it.
 
 Use `--profile <id>` when selecting a different profile on a multi-profile machine;
 `DEVBOX_PROFILE` and `devbox profile use <id>` also set the default. For local-authoritative

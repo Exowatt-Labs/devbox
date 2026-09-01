@@ -30,6 +30,45 @@ Set `DEVBOX_VERSION=vX.Y.Z` to install a specific tag, or
 symlink pointing at a different target; those cases emit a warning and leave `db`
 untouched.
 
+## Upgrade
+
+To upgrade an existing installation, authenticate the private GitHub release request
+and run the latest-release installer. This is intentionally one command and always
+follows the latest published tag (v0.2.6 at the time of the v0.2.7 cut):
+
+```sh
+gh auth status >/dev/null 2>&1 && curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+```
+
+The installer obtains the bearer token from `gh auth token`, verifies the downloaded
+archive against `SHA256SUMS`, and refreshes the `db` symlink when it already points to
+Devbox. Verify both names after the upgrade:
+
+```sh
+devbox --version
+db --version
+```
+
+Both commands must report the same version. If GitHub CLI is not available, export
+`GH_TOKEN` with permission to read `Exowatt-Labs/devbox` releases and run the installer
+without the `gh auth status` guard:
+
+```sh
+export GH_TOKEN='<release-read-token>'
+curl --fail --location --proto '=https' --tlsv1.2 https://github.com/Exowatt-Labs/devbox/releases/latest/download/devbox-install.sh | sh
+```
+
+## Human output
+
+Non-JSON output is designed for people at the terminal: it has semantic titles and
+status lines, aligned key/value sections, and adaptive whitespace tables. Tables use
+the terminal width, remove low-priority optional columns before narrowing required
+columns, and truncate long cells at the remaining width. JSON output is stable and
+never contains ANSI escape sequences. In automatic mode colour is used only for a
+TTY; the presence of `NO_COLOR` (including an empty value) or `TERM=dumb` disables
+colour, and dumb/non-UTF-8 environments use ASCII status symbols. `FORCE_COLOR=1`
+can explicitly enable colour; `FORCE_COLOR=0`, `false`, or `no` disables it.
+
 ## Manual verification
 
 Download the archive and checksum manifest for your target from the private release,
@@ -37,7 +76,7 @@ then verify before extraction:
 
 ```sh
 TARGET=darwin-arm64 # darwin-arm64, darwin-x64, or linux-x64
-TAG=v0.1.0
+TAG=v0.2.6 # latest published tag at the time of the v0.2.7 cut
 mkdir -p /tmp/devbox-install
 cd /tmp/devbox-install
 curl --fail --location --proto '=https' --tlsv1.2 \

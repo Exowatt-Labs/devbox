@@ -22,7 +22,14 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
       printShellResult('shell rm --all', 'shell.kill-all', value, flags, json)
       return
     }
-    const value = await service.shellKill(profileId, command.target!)
+    if (command.unattached) {
+      const value = await service.shellKillUnattached(profileId)
+      printShellResult('shell rm --unattached', 'shell.kill-unattached', value, flags, json)
+      return
+    }
+    const value = command.target === 'this'
+      ? await service.shellKillCurrent(profileId)
+      : await service.shellKill(profileId, command.target!)
     printShellResult('shell rm', 'shell.kill', value, flags, json)
     return
   }

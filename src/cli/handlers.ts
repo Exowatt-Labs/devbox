@@ -6,6 +6,7 @@ import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalSt
 import type { DevboxServiceLike, ProfileCreateInput } from './operations'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './operations'
 import { formatDevboxStage, printDevboxResult } from './format'
+import { createPresentation, type PresentationOptions } from './presentation'
 import { handleShell } from './shell-handler'
 import { resolveDevboxEnvFilePath } from './profile-preferences'
 import { runWithCancellation } from './run-cancellation'
@@ -19,6 +20,7 @@ export type HandlerContext = {
   positionalArgs?: string[]
   rawArgs?: string[]
   holdForeground?: () => Promise<void>
+  presentation?: PresentationOptions
 }
 export type CommandHandler = (ctx: HandlerContext) => Promise<void>
 
@@ -222,12 +224,10 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = await service.handoff(profile(flags), target)
     printResult('handoff', 'handoff', value, flags, json)
   },
-  preflight: async ({ flags, service, json }) => {
+  preflight: async ({ flags, service, json, presentation }) => {
     const value = await service.preflight(profile(flags))
-    printDevboxPreflight(value, json)
-    if (value.status !== 'ready') {
-      process.exitCode = 1
-    }
+    printDevboxPreflight(value, json, presentation)
+    if (value.status !== 'ready') {process.exitCode = 1}
   },
   ...blockedHandlers()
 }
@@ -236,15 +236,18 @@ function printResult(command: string, operation: string, value: unknown, flags: 
   printDevboxResult(command, operation, value, operationKey(operation, value, getOptionalStringFlag(flags, 'operation-key')), json, formatDevboxStage)
 }
 
-function printDevboxPreflight(value: unknown, json: boolean): void {
-  if (json) {
-    console.log(JSON.stringify(value, null, 2))
-    return
-  }
+function printDevboxPreflight(value: unknown, json: boolean, options?: PresentationOptions): void {
+  // Keep JSON on the raw service path: presentation must never style or reshape it.
+  if (json) {console.log(JSON.stringify(value, null, 2)); return}
   const result = value as { status?: string; blockedReason?: string; blockers?: readonly { id: string; remediation: string }[] }
-  console.log(`status: ${result.status ?? 'unknown'}`)
-  if (result.blockedReason) {console.log(`blockedReason: ${result.blockedReason}`)}
-  for (const blocker of result.blockers ?? []) {console.log(`blocker: ${blocker.id} — ${blocker.remediation}`)}
+  const status = result.status === 'ready' || result.status === 'blocked' || result.status === 'cancelled' ? result.status : 'unknown'
+  const presentation = createPresentation(options ?? { output: process.stdout, env: process.env }); const statusKind = status === 'ready' ? 'success' : status === 'blocked' ? 'error' : status === 'cancelled' ? 'warning' : 'muted'
+  const reason = result.blockedReason ?? (status === 'ready' ? 'all checks passed' : status === 'cancelled' ? 'cancelled by user' : 'unknown')
+  const lines = [presentation.title('Devbox preflight'), `Status: ${presentation.status(statusKind, status.toUpperCase())}`, `Reason: ${reason}`]; const blockers = result.blockers ?? []
+  if (blockers.length > 0) {
+    lines.push('', presentation.section('Blockers'), presentation.table({ rows: blockers, columns: [{ header: 'ID', get: (blocker: { id: string }) => blocker.id, priority: 3, minWidth: 2 }, { header: 'REMEDIATION', get: (blocker: { remediation: string }) => blocker.remediation, priority: 2, minWidth: 1 }], gap: 2 } as never))
+  } else { const message = status === 'ready' ? 'No blockers.' : status === 'cancelled' ? 'No blockers recorded before cancellation.' : status === 'blocked' ? 'No blockers were reported.' : 'No blocker details were reported.'; lines.push('', presentation.emptyState(message)) }
+  console.log(lines.join('\n'))
 }
 
 function blockedHandlers(): Record<string, CommandHandler> {

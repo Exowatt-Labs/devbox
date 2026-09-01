@@ -23,15 +23,33 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The terminal UX release is Devbox `0.2.4`. It adds deterministic private profile tmux
-servers while retaining default-socket transition discovery and cleanup for sessions
-created by older binaries. The release does not require a user tmux-config migration;
-new servers use `-f /dev/null`, and existing shared servers are not rewritten.
+The next release is Devbox `0.2.7`. The latest published release and tag are `v0.2.6`;
+`origin/main` and the checkout's `package.json` are not publication history (the
+former currently reports `0.2.4`). The release number must advance from the latest
+published tag, not be chosen by blindly incrementing or trusting `package.json`.
+
+Before changing version metadata, verify the publication boundary with authenticated
+GitHub state:
+
+```sh
+gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
+```
+
+For this cut it must report `v0.2.6`. If it reports a newer tag, stop and recalculate
+the next version from that tag. Only after that check set both `package.json` and
+`src/cli/version.ts` to `0.2.7`; the package value alone is not enough because the
+binary's `--version` output reads `DEVBOX_VERSION`.
+
+Devbox `0.2.7` carries the polished adaptive/color human renderer and the explicit shell
+lifecycle cleanup semantics. It retains the private profile tmux socket transition:
+new sessions use `-f /dev/null -L <socket>`, discovery and cleanup probe that socket
+before the user's legacy default socket, and existing shared servers are never rewritten.
+No user `tmux.conf` migration is required.
 
 Release from a clean `main` checkout after the normal CI checks are green:
 
-1. Bump `version` in `package.json` and update `pnpm-lock.yaml` if the package metadata
-   requires it.
+1. Set `version` in `package.json` and `DEVBOX_VERSION` in `src/cli/version.ts` to
+   `0.2.7`; update `pnpm-lock.yaml` only if package metadata requires it.
 2. Install with `pnpm install --frozen-lockfile`, then run the local validation and
    current-platform SEA smoke check described below.
 3. Commit the version bump and merge it to `main` through the repository's normal
@@ -41,30 +59,34 @@ Release from a clean `main` checkout after the normal CI checks are green:
    ```sh
    git checkout main
    git pull --ff-only origin main
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
+   git tag v0.2.7
+   git push origin v0.2.7
    ```
 
 The release workflow rejects a tag unless it matches `^v\d+\.\d+\.\d+$` and exactly
-matches `v${package.json.version}`. A tag push starts verification, the three-platform
-build matrix, artifact uploads, and the final GitHub Release creation with generated
-notes.
+matches both `v${package.json.version}` and the `DEVBOX_VERSION` constant. A tag push
+starts verification, the three-platform build matrix, artifact uploads, and the final
+GitHub Release creation with generated notes.
 
 For a local preflight, use:
 
 ```sh
 bash -n scripts/devbox-install.sh
-node config/scripts/check-release-tag.mjs v0.2.4
+node config/scripts/check-release-tag.mjs v0.2.7
 pnpm bundle
 pnpm build:sea
 ```
 
-Before promotion, manually verify a v0.2.4 shell on a tmux 3.4 host: the private
+Before promotion, manually verify a v0.2.7 shell on a tmux 3.4 host: the private
 `devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>` socket is used for a new session,
 status/mouse/clipboard defaults are present, an existing default-socket session remains
-attachable, and repeated `shell rm --all` removes only canonical and validated v0.1.5
-sessions on both sockets. Never use `kill-server` or a wildcard as a release cleanup
-step.
+attachable, and repeated `shell rm --all` removes only owned canonical and validated
+v0.1.5 sessions on both sockets. Verify `shell rm this` requires the inherited current
+session and removes only that exact owned session; verify `shell rm --unattached` removes
+only sessions observed detached (`session_attached=0`) and skips attached/unknown races.
+Exercise human output in a TTY plus `NO_COLOR=1` and `TERM=dumb`, and verify both
+`devbox --version` and `db --version` report `0.2.7`. Never use `kill-server` or a
+wildcard as a release cleanup step.
 
 ## Rollback
 

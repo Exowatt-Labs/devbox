@@ -1,5 +1,52 @@
 import { createHash } from 'node:crypto'
+import type { DevboxSshRunner } from '../shared/ssh-runner-types'
 import { shellEscape } from '../ssh/shell-escape'
+
+export const DEVBOX_SHELL_INSTALL_COMMAND =
+  'sudo -n apt-get install -y --no-install-recommends tmux'
+
+export type TmuxOutput = (line: string) => void
+
+export async function ensureDevboxTmux(
+  runner: DevboxSshRunner,
+  output: TmuxOutput = (line) => console.error(line)
+): Promise<void> {
+  try {
+    if ((await runner.command('command -v tmux')).trim().length > 0) {
+      return
+    }
+  } catch {
+    // A missing command exits non-zero. Probe passwordless sudo before deciding
+    // whether the operator has a non-interactive installation path.
+  }
+
+  try {
+    await runner.command('sudo -n true')
+  } catch {
+    throw new Error(
+      `tmux is not installed and passwordless sudo is unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
+    )
+  }
+
+  output(`tmux not found; installing with: ${DEVBOX_SHELL_INSTALL_COMMAND}`)
+  try {
+    await runner.command(DEVBOX_SHELL_INSTALL_COMMAND)
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : ''
+    throw new Error(`tmux installation failed${detail}`)
+  }
+
+  try {
+    if ((await runner.command('command -v tmux')).trim().length > 0) {
+      return
+    }
+  } catch {
+    // Fall through to the same actionable remediation.
+  }
+  throw new Error(
+    `tmux installation completed but tmux is still unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
+  )
+}
 
 export type DevboxShellSocket = string | undefined
 

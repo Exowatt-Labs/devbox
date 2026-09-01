@@ -8,6 +8,7 @@ import {
   buildDevboxShellCredentialPrepareScript,
   devboxShellSocketName,
   buildDevboxShellKillCommand,
+  buildDevboxShellKillIfUnattachedCommand,
   buildDevboxShellListCommand,
   buildDevboxShellSessionName,
   DEVBOX_SHELL_INSTALL_COMMAND,
@@ -21,7 +22,9 @@ import {
   selectMostRecentDevboxShellSession,
   resolveDevboxShellCwd,
   killAllDevboxShells,
-  killDevboxShell
+  killCurrentDevboxShell,
+  killDevboxShell,
+  killUnattachedDevboxShells
 } from './shell'
 
 function runnerFor(
@@ -97,6 +100,17 @@ describe('devbox shell session names and remote argv', () => {
     expect(buildDevboxShellKillCommand(sessionName, socket, true)).toBe(
       `tmux -f /dev/null -L '${socket}' kill-session -t 'devbox-roam-3-worker-one' 2>/dev/null || true`
     )
+    const killIfUnattached = buildDevboxShellKillIfUnattachedCommand(sessionName)
+    expect(killIfUnattached).toContain('tmux if-shell -F')
+    expect(killIfUnattached).toContain('session_attached')
+    expect(killIfUnattached).toContain('kill-session -t')
+    expect(killIfUnattached).toContain('display-message -p -t')
+    expect(killIfUnattached).toContain('#{session_name}')
+    expect(killIfUnattached.indexOf('display-message -p')).toBeLessThan(killIfUnattached.indexOf('kill-session -t'))
+    expect(() => execFileSync('bash', ['-n', '-c', killIfUnattached])).not.toThrow()
+    expect(killIfUnattached).toContain('devbox-roam-3-worker-one')
+    expect(killIfUnattached).not.toContain('kill-server')
+    expect(killIfUnattached).not.toContain('*')
   })
 
   it('resolves cwd in override, profile, then root order and validates absolute paths', () => {
@@ -134,6 +148,20 @@ describe('devbox shell session names and remote argv', () => {
       parseDevboxShellSessionLine('roam', 'devbox-roam-3\t1710000002\t0\t1710000005\tzsh\tthree')!
     ]
     expect(selectMostRecentDevboxShellSession(sessions)?.id).toBe(2)
+  })
+
+  it('fails closed for malformed attachment metadata', () => {
+    for (const attachment of ['1', '2', 'unknown', '']) {
+      const session = parseDevboxShellSessionLine(
+        'roam',
+        `devbox-roam-1\t1710000000\t${attachment}\t1710000001\tbash\tunknown`
+      )
+      expect(session?.attached).toBe(true)
+    }
+    expect(parseDevboxShellSessionLine(
+      'roam',
+      'devbox-roam-1\t1710000000\t0\t1710000001\tbash\tdetached'
+    )?.attached).toBe(false)
   })
 })
 
@@ -261,5 +289,109 @@ describe('devbox shell tmux prerequisite and listing', () => {
     await expect(killDevboxShell('roam', 'missing', runner)).rejects.toThrow(
       "No Devbox shell session matches 'missing'. Existing sessions: 1"
     )
+  })
+
+  it('kills only detached owned sessions and counts server-side evidence', async () => {
+    const { runner, calls } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      if (command.startsWith('tmux list-sessions')) {
+        return [
+          'devbox-roam-1\t1710000000\t1\t1710000010\tbash\tattached',
+          'devbox-roam-2-worker\t1710000001\t0\t1710000020\tphi\tdetached',
+          'devbox-roam-3-idle\t1710000002\t0\t1710000030\tzsh\tidle',
+          'devbox-roam-4-unknown\t1710000003\tunknown\t1710000040\tzsh\tunknown',
+          'devbox-other-9\t1710000004\t0\t1710000050\tzsh\tforeign'
+        ].join('\n')
+      }
+      if (command.includes("'devbox-roam-2-worker'")) {return ''}
+      if (command.includes("'devbox-roam-3-idle'")) {return 'devbox-roam-3-idle\n'}
+      return ''
+    })
+
+    await expect(killUnattachedDevboxShells('roam', runner)).resolves.toEqual({
+      profileId: 'roam',
+      count: 1,
+      sessions: ['devbox-roam-3-idle'],
+      killed: true
+    })
+    expect(calls.filter((command) => command.includes('if-shell -F'))).toHaveLength(2)
+    expect(calls.filter((command) => command.includes('kill-session -t'))).toHaveLength(2)
+    const guardedKills = calls.filter((command) => command.includes('if-shell -F'))
+    expect(guardedKills.some((command) => command.includes('devbox-roam-1'))).toBe(false)
+    expect(guardedKills.some((command) => command.includes('devbox-roam-4-unknown'))).toBe(false)
+    expect(guardedKills.some((command) => command.includes('devbox-other-9'))).toBe(false)
+    expect(calls.every((command) => !command.includes('kill-server'))).toBe(true)
+  })
+
+  it('counts evidence before killing a sole detached last session', async () => {
+    const { runner, calls } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      if (command.startsWith('tmux list-sessions')) {
+        return 'devbox-roam-1\t1710000000\t0\t1710000001\tbash\tlast\n'
+      }
+      return 'devbox-roam-1\n'
+    })
+    await expect(killUnattachedDevboxShells('roam', runner)).resolves.toEqual({
+      profileId: 'roam',
+      count: 1,
+      sessions: ['devbox-roam-1'],
+      killed: true
+    })
+    const killCommand = calls.find((command) => command.includes('if-shell -F'))
+    expect(killCommand).toBeDefined()
+    expect(killCommand!.indexOf('display-message -p')).toBeLessThan(killCommand!.indexOf('kill-session -t'))
+  })
+
+  it('does not count a detached candidate when the server observes an attached race', async () => {
+    const { runner, calls } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      if (command.startsWith('tmux list-sessions')) {
+        return 'devbox-roam-1\t1710000000\t0\t1710000001\tbash\trace\n'
+      }
+      // An empty response models if-shell skipping its branch after a client
+      // attaches between the inventory and the server-side condition check.
+      return ''
+    })
+    await expect(killUnattachedDevboxShells('roam', runner)).resolves.toEqual({
+      profileId: 'roam',
+      count: 0,
+      sessions: [],
+      killed: true
+    })
+    expect(calls.filter((command) => command.includes('if-shell -F'))).toHaveLength(1)
+    expect(calls.every((command) => !command.startsWith('tmux kill-session'))).toBe(true)
+  })
+
+  it('resolves rm this locally before any remote command and kills the exact owned session', async () => {
+    const { runner, calls } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      return 'devbox-roam-4\t1710000000\t1\t1710000001\tbash\tcurrent\n'
+    })
+    const displayMessage = vi.fn((_args: readonly string[], _env: NodeJS.ProcessEnv) => 'devbox-roam-4\n')
+    await expect(killCurrentDevboxShell('roam', runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, displayMessage)).resolves.toMatchObject({
+      profileId: 'roam',
+      sessionName: 'devbox-roam-4',
+      killed: true
+    })
+    expect(displayMessage).toHaveBeenCalledWith(
+      ['display-message', '-p', '-t', '%7', '#{session_name}'],
+      { TMUX: 'socket,1,0', TMUX_PANE: '%7' }
+    )
+    expect(calls.some((call) => call.startsWith("tmux kill-session -t 'devbox-roam-4'"))).toBe(true)
+  })
+
+  it('rejects rm this outside tmux, on lookup failure, or for a foreign profile before SSH', async () => {
+    const outside = runnerFor(async () => { throw new Error('remote must not run') })
+    await expect(killCurrentDevboxShell('roam', outside.runner, {})).rejects.toThrow('TMUX and TMUX_PANE')
+    expect(outside.calls).toEqual([])
+
+    const failedLookup = runnerFor(async () => { throw new Error('remote must not run') })
+    const lookup = vi.fn(() => { throw new Error('tmux unavailable') })
+    await expect(killCurrentDevboxShell('roam', failedLookup.runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, lookup)).rejects.toThrow('could not resolve')
+    expect(failedLookup.calls).toEqual([])
+
+    const foreign = runnerFor(async () => { throw new Error('remote must not run') })
+    await expect(killCurrentDevboxShell('roam', foreign.runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, () => 'devbox-other-1\n')).rejects.toThrow('not owned by selected')
+    expect(foreign.calls).toEqual([])
   })
 })
