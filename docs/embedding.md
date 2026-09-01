@@ -41,7 +41,7 @@ JSON request/response objects with the following operations:
 
 Successful responses are `ready`, `opened`, or `closed`; failures use the
 bounded error code set in `src/shared/remote-mcp-oauth-contract.ts`. OAuth
-leases last five minutes, callback paths are `/oauth/callback`, authorization
+leases last thirty minutes, callback paths are `/oauth/callback`, authorization
 URLs must be HTTPS without embedded credentials or fragments, and request,
 response, URL, server-name, request-ID, lease-ID, and state sizes are bounded
 by the constants in that module. Keep the protocol fixtures there unchanged

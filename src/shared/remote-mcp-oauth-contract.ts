@@ -10,7 +10,7 @@ export const REMOTE_MCP_OAUTH_MAX_LEASE_ID_LENGTH = 128
 export const REMOTE_MCP_OAUTH_MAX_STATE_LENGTH = 2048
 export const REMOTE_MCP_OAUTH_MIN_PORT = 1024
 export const REMOTE_MCP_OAUTH_MAX_PORT = 65535
-export const REMOTE_MCP_OAUTH_LEASE_TTL_MS = 5 * 60_000
+export const REMOTE_MCP_OAUTH_LEASE_TTL_MS = 30 * 60_000
 export const REMOTE_MCP_OAUTH_EXPIRY_GRACE_MS = 5_000
 
 /**
@@ -48,7 +48,7 @@ export const REMOTE_MCP_OAUTH_PROTOCOL_V1_FIXTURES = {
     requestId: '11111111-1111-4111-8111-111111111111',
     leaseId: 'lease-fixture-1',
     redirectUri: 'http://127.0.0.1:49152/oauth/callback',
-    expiresInMs: 300_000
+    expiresInMs: 1_800_000
   },
   opened: { schema: 1, status: 'opened' },
   closed: { schema: 1, status: 'closed' }
