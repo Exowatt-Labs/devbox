@@ -4,7 +4,7 @@ export type DevboxShellCommand =
   | { verb: 'attach'; target?: string }
   | { verb: 'new'; name?: string; cwd?: string }
   | { verb: 'list' }
-  | { verb: 'remove'; target?: string; all: boolean }
+  | { verb: 'remove'; target?: string; all: boolean; unattached?: boolean }
 
 /**
  * Parse the shell-only verbs while keeping the top-level CLI parser small.
@@ -16,6 +16,7 @@ export function parseDevboxShellCommand(
 ): DevboxShellCommand {
   const list = readBooleanFlag(flags, 'list')
   const all = readBooleanFlag(flags, 'all')
+  const unattached = readBooleanFlag(flags, 'unattached')
   const name = readValueFlag(flags, 'name', '--name requires a value.')
   const kill = readValueFlag(flags, 'kill', '--kill requires a session name.')
   const cwd = readValueFlag(flags, 'cwd', '--cwd requires a remote directory.')
@@ -23,8 +24,11 @@ export function parseDevboxShellCommand(
   if (name !== undefined && kill !== undefined) {
     throw new CliArgumentError('devbox shell --kill cannot be combined with --name.')
   }
-  if (list && (name !== undefined || kill !== undefined || all || cwd !== undefined)) {
-    throw new CliArgumentError('devbox shell --list cannot be combined with --name, --kill, --all, or --cwd.')
+  if (list && (name !== undefined || kill !== undefined || all || unattached || cwd !== undefined)) {
+    throw new CliArgumentError('devbox shell --list cannot be combined with --name, --kill, --all, --unattached, or --cwd.')
+  }
+  if (unattached && (name !== undefined || kill !== undefined || all || cwd !== undefined)) {
+    throw new CliArgumentError('devbox shell --unattached cannot be combined with --name, --kill, --all, or --cwd.')
   }
 
   const [verb, ...rest] = positionalArgs
@@ -32,6 +36,9 @@ export function parseDevboxShellCommand(
     if (list) {return { verb: 'list' }}
     if (kill !== undefined) {return { verb: 'remove', target: kill, all: false }}
     if (all) {return { verb: 'remove', all: true }}
+    if (unattached) {
+      throw new CliArgumentError("Usage: devbox shell rm --unattached")
+    }
     if (name !== undefined) {
       if (cwd !== undefined) {throw new CliArgumentError("--cwd is only supported with 'devbox shell new'.")}
       return { verb: 'attach', target: name }
@@ -40,8 +47,8 @@ export function parseDevboxShellCommand(
     return { verb: 'attach' }
   }
 
-  if (list || name !== undefined || kill !== undefined || (cwd !== undefined && verb !== 'new')) {
-    throw new CliArgumentError('Shell flags --list, --name, --kill, and --cwd are only supported without a shell verb.')
+  if (list || name !== undefined || kill !== undefined || (cwd !== undefined && verb !== 'new') || (unattached && verb !== 'rm')) {
+    throw new CliArgumentError('Shell flags --list, --name, --kill, --cwd, and --unattached are only supported without a shell verb, except --unattached on rm.')
   }
 
   switch (verb) {
@@ -53,11 +60,12 @@ export function parseDevboxShellCommand(
       return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }) }
     }
     case 'rm':
-      if (rest.length > 1 || (all && rest.length > 0)) {
-        throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all')
+      if (rest.length > 1 || (all && rest.length > 0) || (unattached && rest.length > 0) || (all && unattached)) {
+        throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all | --unattached | this')
       }
       if (all) {return { verb: 'remove', all: true }}
-      if (rest[0] === undefined) {throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all')}
+      if (unattached) {return { verb: 'remove', all: false, unattached: true }}
+      if (rest[0] === undefined) {throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all | --unattached | this')}
       return { verb: 'remove', target: rest[0], all: false }
     default:
       if (rest.length > 0 || all) {

@@ -3,12 +3,13 @@ import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
-import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags } from './args'
+import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags, type CommandSpec } from './args'
 import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
 import { devboxExitCode, printDevboxError } from './format'
 import { DevboxService, resolveDevboxStateRoot } from './operations'
 import { resolveDevboxProfile } from './profile-resolution'
 import { COMMAND_SPECS } from './specs'
+import { createPresentation, truncateText, type Presentation, type PresentationOptions } from './presentation'
 import { DEVBOX_VERSION } from './version'
 
 export { COMMAND_SPECS }
@@ -17,6 +18,7 @@ export { DEVBOX_VERSION }
 export type ServiceFactory = () => DevboxService
 export type MainOptions = {
   exitGuard?: (code: number) => void
+  presentation?: PresentationOptions
 }
 
 const defaultServiceFactory: ServiceFactory = () => new DevboxService()
@@ -41,17 +43,18 @@ export async function main(
   }
   const parsed = parseArgs(argv)
   const helpPath = resolveHelpPath(parsed)
+  const presentationOptions = options.presentation ?? { output: process.stdout, env: process.env }
   if (helpPath !== null) {
-    printHelp(helpPath)
+    printHelp(helpPath, console.log, presentationOptions)
     return
   }
   if (parsed.commandPath.length === 0) {
-    printHelp([])
+    printHelp([], console.log, presentationOptions)
     return
   }
   if (!findCommandSpec(COMMAND_SPECS, parsed.commandPath)) {
     console.error(`Unknown command: ${parsed.commandPath.join(' ')}`)
-    printHelp([], console.error)
+    printHelp([], console.error, presentationOptions)
     process.exitCode = 2
     return
   }
@@ -122,33 +125,117 @@ function waitForTerminationSignal(): Promise<void> {
   })
 }
 
-function printHelp(path: readonly string[], write: (line: string) => void = console.log): void {
+const EVERYDAY_COMMANDS = [
+  'devbox status',
+  'devbox pair',
+  "devbox run -- /bin/sh -c 'echo hello'",
+  'devbox shell',
+  'devbox jobs log --job-id <id>',
+  'devbox ports open --remote-port 8080'
+] as const
+
+const STACKED_COMMANDS_WIDTH = 96
+
+function printHelp(
+  path: readonly string[],
+  write: (line: string) => void = console.log,
+  options: PresentationOptions = { output: process.stdout, env: process.env }
+): void {
+  const presentation = createPresentation(options)
   const spec = findCommandSpec(COMMAND_SPECS, path)
-  if (spec) {
-    write(`${spec.summary}\n\nUsage: ${spec.usage}`)
-    for (const note of spec.notes ?? []) {write(`\n${note}`)}
-    if (spec.examples && spec.examples.length > 0) {
-      write('\nExamples:')
-      for (const example of spec.examples) {write(`  ${example}`)}
-    }
-    return
-  }
-  write(`Devbox standalone CLI
+  write(spec ? renderCommandHelp(spec, presentation) : renderGenericHelp(presentation))
+}
 
-Usage: devbox <command> [flags]
+function renderGenericHelp(presentation: Presentation): string {
+  const lines = [
+    fitHelpLine(presentation.title('Devbox standalone CLI'), presentation.width),
+    '',
+    fitHelpLine(labelledHelpLine('Usage', 'devbox <command> [flags]', presentation), presentation.width),
+    '',
+    fitHelpLine(presentation.section('Everyday commands (single profile: no --profile needed):'), presentation.width),
+    ...EVERYDAY_COMMANDS.map((command) => fitHelpLine(`  ${presentation.style(command, 'accent')}`, presentation.width)),
+    '',
+    fitHelpLine(presentation.section('Commands'), presentation.width),
+    renderCommandListing(presentation),
+    '',
+    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width)
+  ]
+  return lines.join('\n')
+}
 
-Everyday commands (single profile: no --profile needed):
-  devbox status
-  devbox pair
-  devbox run -- /bin/sh -c 'echo hello'
-  devbox shell
-  devbox jobs log --job-id <id>
-  devbox ports open --remote-port 8080
-`)
-  for (const specItem of COMMAND_SPECS) {
-    write(`  ${specItem.usage.padEnd(92)} ${specItem.summary}`)
+function renderCommandHelp(spec: CommandSpec, presentation: Presentation): string {
+  const lines = [
+    fitHelpLine(presentation.title(`devbox ${spec.path.join(' ')}`), presentation.width),
+    '',
+    fitHelpLine(labelledHelpLine('Summary', spec.summary, presentation), presentation.width),
+    fitHelpLine(labelledHelpLine('Usage', spec.usage, presentation, 'accent'), presentation.width)
+  ]
+  if (spec.notes && spec.notes.length > 0) {
+    lines.push('', fitHelpLine(presentation.section('Notes:'), presentation.width))
+    lines.push(...spec.notes.map((note) => fitHelpLine(`  ${presentation.style(note, 'muted')}`, presentation.width)))
   }
-  write('\nGlobal flags: --help --json --version')
+  if (spec.examples && spec.examples.length > 0) {
+    lines.push('', fitHelpLine(presentation.section('Examples:'), presentation.width))
+    lines.push(...spec.examples.map((example) => fitHelpLine(`  ${presentation.style(example, 'accent')}`, presentation.width)))
+  }
+  return lines.join('\n')
+}
+
+function renderCommandListing(presentation: Presentation): string {
+  if (presentation.width < STACKED_COMMANDS_WIDTH) {
+    return COMMAND_SPECS.map((spec) => {
+      const command = fitHelpLine(`  ${presentation.style(spec.usage, 'accent')}`, presentation.width)
+      const summary = fitHelpLine(`    ${presentation.style(spec.summary, 'muted')}`, presentation.width)
+      return `${command}\n${summary}`
+    }).join('\n')
+  }
+  const table = presentation.table as unknown as (options: {
+    readonly rows: readonly CommandSpec[]
+    readonly columns: readonly {
+      readonly header: string
+      readonly get: (spec: CommandSpec) => unknown
+      readonly format?: (value: unknown, spec: CommandSpec) => string
+      readonly priority?: number
+      readonly minWidth?: number
+    }[]
+    readonly gap?: number
+    readonly headerStyle?: 'section'
+  }) => string
+  return table({
+    rows: COMMAND_SPECS,
+    columns: [
+      {
+        header: 'COMMAND',
+        get: (spec) => spec.usage,
+        format: (value) => presentation.style(String(value), 'accent'),
+        priority: 4,
+        minWidth: 24
+      },
+      {
+        header: 'SUMMARY',
+        get: (spec) => spec.summary,
+        format: (value) => presentation.style(String(value), 'muted'),
+        priority: 2,
+        minWidth: 18
+      }
+    ],
+    gap: 2,
+    headerStyle: 'section'
+  })
+}
+
+function labelledHelpLine(
+  label: string,
+  value: string,
+  presentation: Presentation,
+  valueStyle?: 'accent' | 'muted'
+): string {
+  const styledValue = valueStyle ? presentation.style(value, valueStyle) : value
+  return `${presentation.section(`${label}:`)} ${styledValue}`
+}
+
+function fitHelpLine(line: string, width: number): string {
+  return truncateText(line, width, '...')
 }
 
 function profileScopedCommand(path: readonly string[]): boolean {

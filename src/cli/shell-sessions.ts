@@ -48,6 +48,8 @@ export type DevboxShellKillAllResult = {
   killed: true
 }
 
+export type DevboxShellKillUnattachedResult = DevboxShellKillAllResult
+
 export function sanitizeDevboxShellComponent(value: string, label = 'shell name'): string {
   const sanitized = value.trim()
     .replace(/[^A-Za-z0-9._-]+/gu, '-')
@@ -122,12 +124,65 @@ export function assertDevboxShellSessionName(profileId: string, sessionName: str
   }
 }
 
+/**
+ * Validate a cleanup target across the canonical and v0.1.5 transition names.
+ * Legacy names are cleanup-only and must never be accepted for creation.
+ */
+export function assertDevboxOwnedShellSessionName(profileId: string, sessionName: string): void {
+  const prefix = devboxShellSessionPrefix(profileId)
+  if (!sessionName.startsWith(prefix)) {
+    throw new Error(`Refusing tmux session outside the Devbox prefix: ${sessionName}`)
+  }
+  if (!parseDevboxShellSessionName(profileId, sessionName) && !parseDevboxLegacyShellSessionName(profileId, sessionName)) {
+    throw new Error(`Refusing tmux session outside the Devbox naming policy: ${sessionName}`)
+  }
+}
+
 export function allocateDevboxShellId(sessions: readonly Pick<DevboxShellSessionIdentity, 'id'>[]): number {
   const used = new Set(sessions.map((session) => session.id))
   for (let id = 1; id <= Number.MAX_SAFE_INTEGER; id += 1) {
     if (!used.has(id)) {return id}
   }
   throw new Error('No available Devbox shell session id.')
+}
+
+export function createNextDevboxShellIdentity(
+  profileId: string,
+  sessions: readonly DevboxShellSession[],
+  name?: string
+): DevboxShellSessionIdentity {
+  const id = allocateDevboxShellId(sessions)
+  return { id, ...(name === undefined ? {} : { name: sanitizeDevboxShellComponent(name) }), sessionName: buildDevboxShellSessionName(profileId, id, name) }
+}
+
+export function resolveDevboxShellTarget(
+  target: string,
+  sessions: readonly DevboxShellSession[]
+): DevboxShellSessionIdentity {
+  const exactSession = sessions.find((session) => session.sessionName === target)
+  if (exactSession) {return exactSession}
+  const numericTarget = DEVBOX_SHELL_SESSION_ID_PATTERN.test(target) ? Number(target) : undefined
+  const match = numericTarget === undefined
+    ? findSessionByName(target, sessions)
+    : sessions.find((session) => session.id === numericTarget)
+  if (match) {return match}
+  const existing = sessions.length === 0
+    ? 'none'
+    : sessions.map((session) => `${session.id}${session.name === undefined ? '' : ` (${session.name})`}`).join(', ')
+  throw new Error(`No Devbox shell session matches '${target}'. Existing sessions: ${existing}`)
+}
+
+function findSessionByName(
+  target: string,
+  sessions: readonly DevboxShellSession[]
+): DevboxShellSession | undefined {
+  let sanitized: string
+  try {
+    sanitized = sanitizeDevboxShellComponent(target)
+  } catch {
+    return undefined
+  }
+  return sessions.find((session) => session.name === sanitized)
 }
 
 export function selectMostRecentDevboxShellSession(sessions: readonly DevboxShellSession[]): DevboxShellSession | undefined {
@@ -149,7 +204,9 @@ export function parseDevboxShellSessionLine(profileId: string, line: string): De
   const identity = parseDevboxShellSessionName(profileId, fields[0] ?? '')
   if (!identity) {return undefined}
   const created = parseTimestamp(fields[1])
-  const attached = Number(fields[2]) > 0
+  // Only the exact tmux value 0 is safe to classify as detached. Unknown or
+  // malformed metadata must never widen the kill set.
+  const attached = fields[2] !== '0'
   const hasActivityAndTitle = fields.length >= 6
   const lastUsed = hasActivityAndTitle ? parseTimestamp(fields[3]) : created
   const currentCommand = hasActivityAndTitle ? (fields[4] ?? '') : fields.slice(3).join('\t')

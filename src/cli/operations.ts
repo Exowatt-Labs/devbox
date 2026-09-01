@@ -34,12 +34,15 @@ import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './pro
 import {
   attachDevboxShell,
   killAllDevboxShells,
+  killCurrentDevboxShell,
   killDevboxShell,
+  killUnattachedDevboxShells,
   listDevboxShellSessions,
   newDevboxShell,
   type DevboxShellAttachResult,
   type DevboxShellKillAllResult,
   type DevboxShellKillResult,
+  type DevboxShellKillUnattachedResult,
   type DevboxShellListResult
 } from './shell'
 
@@ -93,7 +96,9 @@ export type DevboxServiceLike = {
   shellNew(profileId: string, name?: string, cwdOverride?: string): Promise<DevboxShellAttachResult>
   shellList(profileId: string): Promise<DevboxShellListResult>
   shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>
+  shellKillCurrent(profileId: string): Promise<DevboxShellKillResult>
   shellKillAll(profileId: string): Promise<DevboxShellKillAllResult>
+  shellKillUnattached(profileId: string): Promise<DevboxShellKillUnattachedResult>
   launchPhi(
     profileId: string,
     localPath: string,
@@ -180,7 +185,11 @@ export class DevboxService implements DevboxServiceLike {
 
   shellKill(profileId: string, targetName: string): Promise<DevboxShellKillResult> { const target = this.sshTarget(profileId); return killDevboxShell(profileId, targetName, target.ssh) }
 
+  shellKillCurrent(profileId: string): Promise<DevboxShellKillResult> { const target = this.sshTarget(profileId); return killCurrentDevboxShell(profileId, target.ssh, this.env) }
+
   shellKillAll(profileId: string): Promise<DevboxShellKillAllResult> { const target = this.sshTarget(profileId); return killAllDevboxShells(profileId, target.ssh).finally(() => bestEffortRemoveDevboxCredentialEnv(profileId, () => target.ssh)) }
+
+  shellKillUnattached(profileId: string): Promise<DevboxShellKillUnattachedResult> { const target = this.sshTarget(profileId); return killUnattachedDevboxShells(profileId, target.ssh) }
 
   async launchPhi(
     profileId: string,

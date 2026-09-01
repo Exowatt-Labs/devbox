@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliArgumentError } from './args'
 import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
+import { visibleWidth } from './presentation'
 import type { DevboxServiceLike } from './operations'
 
 function fixture() {
@@ -14,7 +15,9 @@ function fixture() {
     shellNew: vi.fn(async (id, name, cwd) => { calls.push(`shell-new:${id}:${name}:${cwd}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
     shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
+    shellKillCurrent: vi.fn(async (id) => { calls.push(`shell-kill-current:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', killed: true as const } }),
     shellKillAll: vi.fn(async (id) => { calls.push(`shell-kill-all:${id}`); return { profileId: id, count: 0, sessions: [], killed: true as const } }),
+    shellKillUnattached: vi.fn(async (id) => { calls.push(`shell-kill-unattached:${id}`); return { profileId: id, count: 2, sessions: ['devbox-p1-2', 'devbox-p1-3'], killed: true as const } }),
     launchPhi: vi.fn(async () => ({ handle: 'phi' })),
     runConsistent: vi.fn(async (_id, job) => ({ job, attached: false })),
     openPort: vi.fn(async () => ({ localPort: 4000, remotePort: 3000 })),
@@ -43,7 +46,8 @@ function context(
   flags: Record<string, string | boolean>,
   rawArgs: string[] = [],
   selectedProfile?: HandlerContext['profile'],
-  positionalArgs: string[] = []
+  positionalArgs: string[] = [],
+  presentation?: HandlerContext['presentation']
 ): HandlerContext {
   return {
     service,
@@ -52,7 +56,8 @@ function context(
     json: true,
     rawArgs,
     profile: selectedProfile,
-    positionalArgs
+    positionalArgs,
+    presentation
   }
 }
 
@@ -74,7 +79,9 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['worker']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['ls']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', 'worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', 'this']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', '2']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', unattached: true }, [], undefined, ['rm']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', all: true }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', name: 'worker' }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', list: true }))
@@ -87,11 +94,21 @@ describe('standalone Devbox handlers', () => {
     expect(calls).toEqual([
       'start:p1', 'status:p1', 'disable:p1', 'start:p1',
       'shell:p1:undefined', 'shell-new:p1:worker:/home/felipe', 'shell:p1:worker',
-      'shell-list:p1', 'shell-kill:p1:worker', 'shell-kill:p1:2', 'shell-kill-all:p1',
+      'shell-list:p1', 'shell-kill:p1:worker', 'shell-kill-current:p1', 'shell-kill:p1:2', 'shell-kill-unattached:p1', 'shell-kill-all:p1',
       'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
       'terminal:terminal'
     ])
     expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])
+  })
+
+  it('labels unattached removal distinctly in JSON while preserving its result', async () => {
+    const { service } = fixture()
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', unattached: true }, [], undefined, ['rm']))
+    const envelope = JSON.parse(String(output.mock.calls[0]?.[0])) as { command: string; result: { count: number; sessions: string[] } }
+    expect(envelope.command).toBe('shell rm --unattached')
+    expect(envelope.result).toEqual({ count: 2, sessions: ['devbox-p1-2', 'devbox-p1-3'], killed: true, profileId: 'p1' })
+    expect(service.shellKillUnattached).toHaveBeenCalledWith('p1')
   })
 
   it('requires typed takeover confirmation and never lets yes bypass it', async () => {
@@ -164,6 +181,115 @@ describe('standalone Devbox handlers', () => {
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(1, 'p1', '/home/felipe')
     expect(service.showProfileShellDir).toHaveBeenCalledWith('p1')
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(2, 'p1', undefined)
+  })
+
+  it('renders a semantic blocked preflight with an adaptive blocker table', async () => {
+    const { service } = fixture()
+    vi.mocked(service.preflight).mockResolvedValue({
+      status: 'blocked',
+      blockedReason: 'ssh-unreachable',
+      blockers: [
+        { id: 'ssh-reachability', remediation: 'Reconnect and retry.' },
+        { id: 'path-safety', remediation: 'Choose a non-conflicting workspace root.' }
+      ]
+    } as never)
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+
+    await DEVBOX_HANDLERS.preflight({
+      ...context(
+        service,
+        { profile: 'p1' },
+        [],
+        undefined,
+        [],
+        { width: 48, env: { LANG: 'C', TERM: 'xterm-256color' }, isTTY: false }
+      ),
+      json: false
+    })
+
+    const text = output.mock.calls.flat().map(String).join('\n')
+    expect(text).toContain('Status: [error] BLOCKED')
+    expect(text).toContain('Reason: ssh-unreachable')
+    expect(text).toContain('ID')
+    expect(text).toContain('REMEDIATION')
+    expect(text).toContain('ssh-reachability')
+    expect(text).toContain('Reconnect and retry.')
+    expect(text).not.toContain('\u001b[')
+    expect(text.split('\n').every((line) => visibleWidth(line) <= 48)).toBe(true)
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('keeps ready and cancelled preflight output clean while preserving exit semantics', async () => {
+    const { service } = fixture()
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const options = { width: 80, env: { LANG: 'C', TERM: 'dumb' }, isTTY: false }
+
+    await DEVBOX_HANDLERS.preflight({
+      ...context(service, { profile: 'p1' }, [], undefined, [], options),
+      json: false
+    })
+    expect(output.mock.calls.flat().map(String).join('\n')).toContain('Status: [ok] READY')
+    expect(output.mock.calls.flat().map(String).join('\n')).toContain('No blockers.')
+    expect(process.exitCode).toBeUndefined()
+
+    output.mockClear()
+    vi.mocked(service.preflight).mockResolvedValue({
+      status: 'cancelled',
+      blockers: []
+    } as never)
+    await DEVBOX_HANDLERS.preflight({
+      ...context(service, { profile: 'p1' }, [], undefined, [], options),
+      json: false
+    })
+    const cancelled = output.mock.calls.flat().map(String).join('\n')
+    expect(cancelled).toContain('Status: [warn] CANCELLED')
+    expect(cancelled).toContain('cancelled by user')
+    expect(cancelled).toContain('No blockers recorded before cancellation.')
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('preserves the raw preflight JSON and never adds presentation ANSI', async () => {
+    const { service } = fixture()
+    const value = {
+      status: 'blocked',
+      blockedReason: 'ssh-unreachable',
+      blockers: [{ id: 'ssh-reachability', remediation: 'Reconnect and retry.' }],
+      checks: [{ id: 'ssh-reachability', status: 'fail' }]
+    }
+    vi.mocked(service.preflight).mockResolvedValue(value as never)
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+
+    await DEVBOX_HANDLERS.preflight({
+      ...context(service, { profile: 'p1' }),
+      json: true,
+      presentation: { color: 'always', width: 20, isTTY: true }
+    })
+
+    expect(output).toHaveBeenCalledOnce()
+    expect(output.mock.calls[0]?.[0]).toBe(JSON.stringify(value, null, 2))
+    expect(String(output.mock.calls[0]?.[0])).not.toContain('\u001b[')
+  })
+
+  it('only emits preflight colour for a TTY and honours NO_COLOR', async () => {
+    const { service } = fixture()
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const tty = { width: 80, env: { LANG: 'en_US.UTF-8', TERM: 'xterm-256color' }, isTTY: true }
+
+    await DEVBOX_HANDLERS.preflight({
+      ...context(service, { profile: 'p1' }, [], undefined, [], tty),
+      json: false
+    })
+    expect(output.mock.calls.flat().map(String).join('\n')).toContain('\u001b[')
+
+    output.mockClear()
+    await DEVBOX_HANDLERS.preflight({
+      ...context(service, { profile: 'p1' }, [], undefined, [], {
+        ...tty,
+        env: { ...tty.env, NO_COLOR: '' }
+      }),
+      json: false
+    })
+    expect(output.mock.calls.flat().map(String).join('\n')).not.toContain('\u001b[')
   })
 
   it('does not invoke a service operation for blocked commands', async () => {

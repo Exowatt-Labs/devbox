@@ -24,10 +24,17 @@ export type OwnedCanonicalShell = {
 export type OwnedLegacyShell = {
   canonical: false
   session: DevboxLegacyShellSessionIdentity
+  /** Only an exact tmux session_attached value of 0 is detached. */
+  attached: boolean
   socketName: DevboxShellSocket
 }
 
 export type OwnedShell = OwnedCanonicalShell | OwnedLegacyShell
+
+/** Select the socket that the caller observed before lifecycle discovery. */
+export type DevboxShellSocketSelection = {
+  socketName: DevboxShellSocket
+}
 
 export async function listOwnedDevboxShellSessions(
   profileId: string,
@@ -46,12 +53,19 @@ export async function listOwnedDevboxShellSessions(
     }
     for (const line of output.split('\n')) {
       const canonical = parseDevboxShellSessionLine(profileId, line)
-      const legacy = canonical === undefined ? parseLegacySessionLine(profileId, line) : undefined
-      const sessionName = canonical?.sessionName ?? legacy?.sessionName
-      if (sessionName === undefined) {continue}
-      sessions.push(canonical === undefined
-        ? { canonical: false, session: legacy!, socketName }
-        : { canonical: true, session: canonical, socketName })
+      if (canonical !== undefined) {
+        sessions.push({ canonical: true, session: canonical, socketName })
+        continue
+      }
+      const legacy = parseLegacySessionLine(profileId, line)
+      if (legacy !== undefined) {
+        sessions.push({
+          canonical: false,
+          session: { name: legacy.name, sessionName: legacy.sessionName },
+          attached: legacy.attached,
+          socketName
+        })
+      }
     }
   }
   return sessions
@@ -91,14 +105,22 @@ export function resolveDevboxShellTarget(
 export function resolveDevboxShellTarget(
   target: string,
   sessions: readonly OwnedShell[],
-  includeLegacy: true
+  includeLegacy: true,
+  socketSelection?: DevboxShellSocketSelection
 ): OwnedShell
 export function resolveDevboxShellTarget(
   target: string,
   sessions: readonly OwnedShell[],
-  includeLegacy = false
+  includeLegacy = false,
+  socketSelection?: DevboxShellSocketSelection
 ): OwnedShell {
-  const canonical = canonicalOwnedSessions(sessions)
+  // A current-session removal supplies the socket observed in TMUX. The
+  // lifecycle listing remains authoritative: this only selects one of its
+  // discovered socket identities and never invents a socket for the kill.
+  const scoped = socketSelection === undefined
+    ? sessions
+    : sessions.filter((session) => session.socketName === socketSelection.socketName)
+  const canonical = canonicalOwnedSessions(scoped)
   const numericTarget = DEVBOX_SHELL_SESSION_ID_PATTERN.test(target) ? Number(target) : undefined
   const canonicalMatch = numericTarget === undefined
     ? canonical.find((session) => session.session.sessionName === target || session.session.name === safeSanitize(target))
@@ -106,7 +128,7 @@ export function resolveDevboxShellTarget(
   if (canonicalMatch) {return canonicalMatch}
 
   if (includeLegacy) {
-    const legacy = sessions.filter((session): session is OwnedLegacyShell => !session.canonical)
+    const legacy = scoped.filter((session): session is OwnedLegacyShell => !session.canonical)
     const sanitized = safeSanitize(target)
     const legacyMatch = legacy.find((session) =>
       session.session.sessionName === target || session.session.name === sanitized
@@ -129,15 +151,24 @@ function canonicalOwnedSessions(sessions: readonly OwnedShell[]): OwnedCanonical
   })
 }
 
+type ParsedLegacyShell = DevboxLegacyShellSessionIdentity & {
+  attached: boolean
+}
+
 function parseLegacySessionLine(
   profileId: string,
   line: string
-): DevboxLegacyShellSessionIdentity | undefined {
+): ParsedLegacyShell | undefined {
   const trimmed = line.trimEnd()
   if (trimmed.length === 0) {return undefined}
   const fields = trimmed.split('\t')
-  if (fields.length < 4) {return undefined}
-  return parseDevboxLegacyShellSessionName(profileId, fields[0] ?? '')
+  // The attachment field is required for cleanup safety. A malformed or
+  // truncated row is not an inventory candidate and cannot be classified as
+  // detached.
+  if (fields.length < 3) {return undefined}
+  const identity = parseDevboxLegacyShellSessionName(profileId, fields[0] ?? '')
+  if (identity === undefined) {return undefined}
+  return { ...identity, attached: fields[2] !== '0' }
 }
 
 function privateSocket(profileId: string): string {

@@ -3,19 +3,23 @@ import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 import { runSystemSshInteractive } from '../ssh/system-ssh-runner'
 import { shellEscape } from '../ssh/shell-escape'
 import {
+  killCurrentDevboxShell as killCurrentDevboxShellWithResolution,
+  killUnattachedDevboxShells as killUnattachedDevboxShellsWithOperations
+} from './shell-current'
+import type { TmuxDisplayMessage } from './shell-current'
+import {
   buildDevboxShellEnvironmentRefreshScript,
   buildDevboxShellSourceCommand,
   stageDevboxCredentialEnv
 } from '../core/devbox-credential-env'
 
-export const DEVBOX_SHELL_INSTALL_COMMAND =
-  'sudo -n apt-get install -y --no-install-recommends tmux'
-import { assertDevboxShellSessionName } from './shell-sessions'
+import { assertDevboxOwnedShellSessionName } from './shell-sessions'
 import {
   buildDevboxShellKillCommand,
   buildDevboxTmuxDefaults,
   buildDevboxTmuxInvocation,
-  devboxShellSocketName
+  devboxShellSocketName,
+  ensureDevboxTmux
 } from './shell-tmux'
 import {
   canonicalSessions,
@@ -24,13 +28,16 @@ import {
   resolveDevboxShellTarget,
   selectMostRecentCanonicalSession
 } from './shell-lifecycle'
+import type { DevboxShellSocketSelection } from './shell-lifecycle'
 import type {
   DevboxShellAttachResult,
   DevboxShellKillAllResult,
   DevboxShellKillResult,
+  DevboxShellKillUnattachedResult,
   DevboxShellListResult
 } from './shell-sessions'
 export {
+  assertDevboxOwnedShellSessionName,
   assertDevboxShellSessionName,
   allocateDevboxShellId,
   buildDevboxLegacyShellSessionName,
@@ -47,6 +54,7 @@ export type {
   DevboxShellAttachResult,
   DevboxShellKillAllResult,
   DevboxShellKillResult,
+  DevboxShellKillUnattachedResult,
   DevboxShellListResult,
   DevboxShellSession,
   DevboxShellSessionIdentity
@@ -54,8 +62,11 @@ export type {
 export {
   buildDevboxShellKillCommand,
   buildDevboxShellListCommand,
-  devboxShellSocketName
+  DEVBOX_SHELL_INSTALL_COMMAND,
+  devboxShellSocketName,
+  ensureDevboxTmux
 } from './shell-tmux'
+export { buildDevboxShellKillIfUnattachedCommand } from './shell-current'
 
 export type ShellOutput = (line: string) => void
 
@@ -129,47 +140,6 @@ export function buildDevboxShellCredentialPrepareScript(
   ].join('\n')
 }
 
-export async function ensureDevboxTmux(
-  runner: DevboxSshRunner,
-  output: ShellOutput = (line) => console.error(line)
-): Promise<void> {
-  try {
-    if ((await runner.command('command -v tmux')).trim().length > 0) {
-      return
-    }
-  } catch {
-    // A missing command exits non-zero. Probe passwordless sudo before deciding
-    // whether the operator has a non-interactive installation path.
-  }
-
-  try {
-    await runner.command('sudo -n true')
-  } catch {
-    throw new Error(
-      `tmux is not installed and passwordless sudo is unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
-    )
-  }
-
-  output(`tmux not found; installing with: ${DEVBOX_SHELL_INSTALL_COMMAND}`)
-  try {
-    await runner.command(DEVBOX_SHELL_INSTALL_COMMAND)
-  } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : ''
-    throw new Error(`tmux installation failed${detail}`)
-  }
-
-  try {
-    if ((await runner.command('command -v tmux')).trim().length > 0) {
-      return
-    }
-  } catch {
-    // Fall through to the same actionable remediation.
-  }
-  throw new Error(
-    `tmux installation completed but tmux is still unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
-  )
-}
-
 export async function attachDevboxShell(
   profileId: string,
   target: string | undefined,
@@ -186,6 +156,9 @@ export async function attachDevboxShell(
     ? selectMostRecentCanonicalSession(sessions)
     : resolveDevboxShellTarget(target, sessions)
   const identity = existing?.session ?? createNextShellIdentity(profileId, canonicalSessions(sessions))
+  // New sessions always use the private socket. An existing canonical session
+  // keeps the socket on which lifecycle discovery found it, including legacy
+  // default-socket sessions during the transition.
   const socketName = existing?.socketName ?? devboxShellSocketName(profileId)
   const remoteCwd = resolveDevboxShellCwd(remoteRoot, profileShellDir)
   if (existing === undefined) {
@@ -252,24 +225,50 @@ export async function listDevboxShellSessions(
   return { profileId, mostRecentId: mostRecent?.id ?? null, sessions: marked }
 }
 
+export function killCurrentDevboxShell(
+  profileId: string,
+  runner: DevboxSshRunner,
+  env: NodeJS.ProcessEnv = process.env,
+  output?: ShellOutput,
+  displayMessage?: TmuxDisplayMessage
+): Promise<DevboxShellKillResult> {
+  return killCurrentDevboxShellWithResolution(
+    profileId,
+    env,
+    (sessionName, socketSelection) => killDevboxShell(profileId, sessionName, runner, output, socketSelection),
+    displayMessage
+  )
+}
+
 export async function killDevboxShell(
   profileId: string,
   target: string,
   runner: DevboxSshRunner,
-  output?: ShellOutput
+  output?: ShellOutput,
+  socketSelection?: DevboxShellSocketSelection
 ): Promise<DevboxShellKillResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
-  const identity = resolveDevboxShellTarget(target, sessions, true)
-  if (identity.canonical) {
-    assertDevboxShellSessionName(profileId, identity.session.sessionName)
-  }
+  const identity = resolveDevboxShellTarget(target, sessions, true, socketSelection)
+  assertDevboxOwnedShellSessionName(profileId, identity.session.sessionName)
   await runner.command(buildDevboxShellKillCommand(identity.session.sessionName, identity.socketName, true))
   return {
     ...identity.session,
     profileId,
     killed: true
   }
+}
+
+export function killUnattachedDevboxShells(
+  profileId: string,
+  runner: DevboxSshRunner,
+  output?: ShellOutput
+): Promise<DevboxShellKillUnattachedResult> {
+  return killUnattachedDevboxShellsWithOperations(profileId, runner, output, {
+    ensureTmux: ensureDevboxTmux,
+    listOwned: listOwnedDevboxShellSessions,
+    assertSessionName: assertDevboxOwnedShellSessionName
+  })
 }
 
 export async function killAllDevboxShells(
@@ -280,9 +279,7 @@ export async function killAllDevboxShells(
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
   for (const session of sessions) {
-    if (session.canonical) {
-      assertDevboxShellSessionName(profileId, session.session.sessionName)
-    }
+    assertDevboxOwnedShellSessionName(profileId, session.session.sessionName)
     // The session may disappear between list and kill. A missing target is a
     // successful cleanup outcome; never broaden this to kill-server or a glob.
     await runner.command(buildDevboxShellKillCommand(session.session.sessionName, session.socketName, true))
