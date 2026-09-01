@@ -34,13 +34,13 @@ describe('docs/INTEROP.md contract', () => {
     expect(allocateDevboxShellId([{ id: 1 }, { id: 3 }])).toBe(2)
   })
 
-  it('keeps the private tmux option and status contract before new-session', () => {
+  it('starts a private server before applying the tmux option and status contract', () => {
     const sessionName = buildDevboxShellSessionName('roam', 3, 'worker')
     const socket = devboxShellSocketName('roam')
     const attach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
     const lines = attach.split('\n')
     const newSessionIndex = lines.findIndex((line) => line.includes('new-session'))
-    const options = lines.slice(3, newSessionIndex)
+    const options = lines.filter((line) => line.includes('set-option'))
 
     expect(socket).toBe('devbox-01ff033d051e')
     expect(options).toEqual(expect.arrayContaining([
@@ -51,7 +51,7 @@ describe('docs/INTEROP.md contract', () => {
       "tmux -f /dev/null -L \"$socket\" set-option -g terminal-features 'clipboard'"
     ]))
     for (const option of options) {
-      expect(lines.indexOf(option)).toBeLessThan(newSessionIndex)
+      expect(lines.indexOf(option)).toBeGreaterThan(newSessionIndex)
     }
     expect(lines[newSessionIndex]).toBe(
       "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"

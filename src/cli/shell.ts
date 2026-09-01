@@ -84,10 +84,10 @@ export function buildDevboxShellAttachCommand(
     ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
     `session=${shellEscape(sessionName)}`,
     `cwd=${shellEscape(remoteCwd)}`,
-    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
     `if ! ${tmux} has-session -t "$session" 2>/dev/null; then`,
     `  ${tmux} new-session -d -s "$session" -c "$cwd"${source}`,
     'fi',
+    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
     `exec ${tmux} attach-session -t "$session"`
   ].join('\n')
 }
@@ -132,10 +132,10 @@ export function buildDevboxShellCredentialPrepareScript(
     ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
     `session=${shellEscape(sessionName)}`,
     `root=${shellEscape(remoteRoot)}`,
-    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
     `if ! ${tmux} has-session -t "$session" 2>/dev/null; then`,
     `  ${tmux} new-session -d -s "$session" -c "$root" ${source}`,
     'fi',
+    ...(socketName === undefined ? [] : buildDevboxTmuxDefaults(tmux)),
     buildDevboxShellEnvironmentRefreshScript(profileId, sessionName, socketName)
   ].join('\n')
 }

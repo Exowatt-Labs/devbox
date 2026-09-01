@@ -85,14 +85,14 @@ malformed names, and ambiguous numeric-only legacy names are never cleanup targe
 ## Creation and attachment command
 
 The remote attach script first sets `set -e`, assigns the validated session and cwd,
-configures the private socket, creates the session only when it does not already exist,
-and finally runs `exec tmux -f /dev/null -L "$socket" attach-session -t "$session"`
+creates the session when it does not already exist, configures the now-running private
+server, and finally runs `exec tmux -f /dev/null -L "$socket" attach-session -t "$session"`
 (`src/cli/shell.ts`, `src/cli/shell-tmux.ts`). The session name is therefore the
 identity used both for creation and reattachment. Existing canonical sessions on the
 default socket use plain `tmux` so Devbox does not rewrite a user's shared tmux server.
 
 Every private-server creation path emits these option lines, in this exact order,
-before the `new-session` line:
+after the `new-session` guard has ensured the server exists:
 
 ```sh
 tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s extended-keys on
@@ -108,8 +108,8 @@ stock-style root wheel/drag guards: an active pane/application mouse mode forwar
 `send-keys -M`; otherwise wheel/drag enters copy mode. Copy-mode wheel bindings select
 the pane under the pointer before scrolling, and drag release runs
 `copy-selection-and-cancel`. Normal keyboard bindings and middle-click paste are not
-overridden. The credential preparation path uses the same private socket and options
-before its `new-session`.
+overridden. The credential preparation path uses the same private socket and likewise
+creates the first session before applying these server options.
 
 The plugin-free status bar uses built-in formats only: `DEVBOX`, host and session on
 the left; the active window in the window list; pane command, a tail-truncated current

@@ -78,7 +78,7 @@ describe('devbox shell session names and remote argv', () => {
     expect(attach).toContain('%H:%M')
     expect(attach).not.toContain('MouseDown2Pane')
     expect(attach).not.toContain('bind-key -n C-')
-    expect(attach.indexOf('set-option -g history-limit 100000')).toBeLessThan(attach.indexOf('new-session'))
+    expect(attach.indexOf('new-session')).toBeLessThan(attach.indexOf('set-option -g history-limit 100000'))
     expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
     const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket)
     expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
@@ -92,7 +92,7 @@ describe('devbox shell session names and remote argv', () => {
     expect(prepare).toContain('tmux -f /dev/null -L "$socket" set-option -g mouse on')
     expect(prepare).toContain('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')
     expect(() => execFileSync('bash', ['-n', '-c', prepare])).not.toThrow()
-    expect(prepare.indexOf('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')).toBeLessThan(prepare.indexOf('tmux -f /dev/null -L "$socket" new-session'))
+    expect(prepare.indexOf('tmux -f /dev/null -L "$socket" new-session')).toBeLessThan(prepare.indexOf('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000'))
     expect(buildDevboxShellListCommand()).toContain("tmux list-sessions -F '#{session_name}\t")
     expect(buildDevboxShellListCommand(socket)).toContain(`tmux -f /dev/null -L '${socket}' list-sessions`)
     expect(buildDevboxShellKillCommand(sessionName)).toBe(
