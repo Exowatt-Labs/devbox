@@ -24,5 +24,8 @@ export function record(runtime: SupervisorRuntime, phase: string): void {
     },
     status: operationStatus()
   }
-  runtime.journal.append(operation, { recordId: randomUUID() })
+  const result = runtime.journal.append(operation, { recordId: randomUUID() })
+  if (result.status !== 'written') {
+    throw result.error
+  }
 }

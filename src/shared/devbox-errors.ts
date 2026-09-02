@@ -4,6 +4,7 @@ export const DEVBOX_ERROR_CODES = [
   'profile_version_unsupported',
   'profile_id_invalid',
   'journal_corrupt',
+  'journal_locked',
   'journal_truncated',
   'journal_checkpoint_invalid',
   'toolchain_invalid',
@@ -23,6 +24,8 @@ export const DEVBOX_ERROR_CODES = [
 
 export type DevboxErrorCode = (typeof DEVBOX_ERROR_CODES)[number]
 
+export const DEVBOX_RETRYABLE_ERROR_CODES: readonly DevboxErrorCode[] = ['journal_locked']
+
 export const DEVBOX_ERROR_MESSAGES: Readonly<Record<DevboxErrorCode, string>> = {
   profile_not_found: 'The Devbox profile was not found.',
   profile_malformed: 'The Devbox profile is malformed and Devbox has been disabled.',
@@ -30,6 +33,7 @@ export const DEVBOX_ERROR_MESSAGES: Readonly<Record<DevboxErrorCode, string>> = 
     'The Devbox profile was written by a newer build and Devbox has been disabled.',
   profile_id_invalid: 'The Devbox profile identifier is invalid.',
   journal_corrupt: 'The Devbox operation journal is corrupt and needs explicit recovery.',
+  journal_locked: 'The Devbox operation journal is busy in another Devbox process; retry shortly.',
   journal_truncated: 'The Devbox operation journal has an incomplete tail and needs recovery.',
   journal_checkpoint_invalid: 'The Devbox journal checkpoint is invalid and was not used.',
   toolchain_invalid: 'The Devbox toolchain lock is invalid.',
@@ -94,7 +98,7 @@ export function createDevboxError(
   return {
     code,
     message: options.message ?? getDevboxUserMessage(code),
-    retryable: options.retryable ?? false,
+    retryable: options.retryable ?? DEVBOX_RETRYABLE_ERROR_CODES.includes(code),
     ...(options.context ? { context: options.context } : {})
   }
 }

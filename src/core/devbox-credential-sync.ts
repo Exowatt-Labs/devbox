@@ -9,9 +9,9 @@ import type {
 export const DEVBOX_MCP_AUTH_ROOT_ID = 'mcp-auth' as const
 export const DEVBOX_MCP_AUTH_RELATIVE_DIR = '.mcp-auth' as const
 export const DEVBOX_MCP_AUTH_EXCLUDES: readonly string[] = [
-  '*_lock.json',
-  '*_debug.log',
-  '*_code_verifier.txt',
+  '*_code_verifier*.txt',
+  '*_lock*.json',
+  '*_debug*.log',
   '*.stale-*',
   '.DS_Store'
 ]

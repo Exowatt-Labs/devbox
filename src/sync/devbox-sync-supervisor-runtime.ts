@@ -73,7 +73,7 @@ export function start(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorS
     }
     record(runtime, 'preparing')
     const replay = runtime.journal?.replay()
-    if (replay?.status === 'corrupt' || replay?.status === 'truncated-tail') {
+    if (replay && replay.status !== 'ok') {
       throw replay.error ?? createDevboxError('journal_corrupt')
     }
     for (const request of runtime.requests) {
@@ -245,8 +245,8 @@ function bulk(
   if (!runtime.started) {
     return Promise.resolve()
   }
-  record(runtime, phase)
   return enqueue(runtime, async () => {
+    record(runtime, phase)
     for (const backend of runtime.backends.values()) {
       await operation(backend)
       await new Promise<void>((resolve) => setTimeout(resolve, 0))

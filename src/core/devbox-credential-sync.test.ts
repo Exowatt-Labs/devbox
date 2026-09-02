@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEVBOX_CREDENTIAL_SYNC_MAX_ENTRY_COUNT,
-  DEVBOX_MCP_AUTH_EXCLUDES,
   DEVBOX_MCP_AUTH_RELATIVE_DIR,
   DEVBOX_MCP_AUTH_ROOT_ID,
   defaultDevboxCredentialSyncConfig,
@@ -78,7 +77,14 @@ describe('devbox credential sync contract', () => {
       id: 'mcp-auth',
       localRoot: '/Users/felipe/.mcp-auth',
       remoteRoot: '/home/felipe/.mcp-auth',
-      excludes: [...DEVBOX_MCP_AUTH_EXCLUDES, '*.custom']
+      excludes: [
+        '*_code_verifier*.txt',
+        '*_lock*.json',
+        '*_debug*.log',
+        '*.stale-*',
+        '.DS_Store',
+        '*.custom'
+      ]
     })
   })
 

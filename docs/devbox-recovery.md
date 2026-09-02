@@ -72,6 +72,32 @@ mutating commands: re-verify the exact SSH endpoint and host key in Devbox first
   socket named `devbox-${sha256(profileId UTF-8).hex.slice(0,12)}`; do not use
   `kill-server`, a wildcard target, or a global tmux cleanup command.
 
+### `journal_corrupt` recovery
+
+If `devbox status` or `devbox sync` reports `journal_corrupt`, do not hand-edit or
+delete either journal file. Quarantine `operations.jsonl` and its `.checkpoint`
+sibling (currently `operations.jsonl.checkpoint`) by moving them, never deleting
+them, so the profile can be replayed from a clean journal:
+
+```bash
+STATE="${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}"
+PROFILE="<profile-id>"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+QUARANTINE="$STATE/quarantine/$STAMP"
+mkdir -p "$QUARANTINE"
+mv "$STATE/profiles/$PROFILE/operations.jsonl" "$QUARANTINE/"
+if [ -e "$STATE/profiles/$PROFILE/operations.jsonl.checkpoint" ]; then
+  mv "$STATE/profiles/$PROFILE/operations.jsonl.checkpoint" "$QUARANTINE/"
+fi
+devbox status --profile "$PROFILE" --json
+devbox sync --profile "$PROFILE" --json
+```
+
+Leave `$STATE/profiles/<id>.json`, `$STATE/profiles/<id>/known_hosts`, and
+`$STATE/mutagen` alone. Existing sessions are re-adopted by `sessionId`; do not
+create replacement sessions during recovery. v0.2.12 adds the cross-process
+journal lock, so new overlapping-writer collisions do not occur.
+
 ## Terminal session recovery
 
 `devbox shell ls --profile <profile-id> --json` probes the private profile socket first

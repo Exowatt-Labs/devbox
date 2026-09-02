@@ -73,9 +73,9 @@ describe('devboxCredentialSyncRequests', () => {
         exclusionPolicy: 'explicit-only',
         maxEntryCount: DEVBOX_CREDENTIAL_SYNC_MAX_ENTRY_COUNT,
         excludes: [
-          '*_lock.json',
-          '*_debug.log',
-          '*_code_verifier.txt',
+          '*_code_verifier*.txt',
+          '*_lock*.json',
+          '*_debug*.log',
           '*.stale-*',
           '.DS_Store'
         ]

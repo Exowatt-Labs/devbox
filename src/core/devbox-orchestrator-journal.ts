@@ -22,7 +22,7 @@ export function appendDevboxOperation(
   now: number
 ): string {
   const operationId = status.operationId ?? randomUUID()
-  journal.append(
+  const result = journal.append(
     {
       operationId,
       kind,
@@ -44,5 +44,8 @@ export function appendDevboxOperation(
     },
     { recordId: randomUUID() }
   )
+  if (result.status !== 'written') {
+    throw result.error
+  }
   return operationId
 }

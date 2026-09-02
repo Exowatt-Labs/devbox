@@ -232,10 +232,13 @@ exception: `~/.mcp-auth` is the MCP OAuth token cache shared by phi's native MCP
 and `mcp-remote`, so one allow-listed root covers Slack plus google, platform-ops, and
 serval. Credential roots use `two-way-resolved` with alpha (the laptop) as the winner;
 this matches Slack's rotating refresh tokens. A rare double-refresh can still require
-one re-login. Transient files `*_lock.json`, `*_debug.log`, `*_code_verifier.txt`, and
+one re-login. Transient files `*_code_verifier*.txt`, `*_lock*.json`, `*_debug*.log`, and
 `*.stale-*` (plus `.DS_Store`) are excluded. For an allow-listed credential root only,
 the base secret-name exclusions are bypassed; the root's explicit exclusions still
-apply. Credential roaming is disabled until enabled for a profile:
+apply. Excludes are captured at session creation. After changing them (or upgrading
+devbox with new defaults), run `devbox profile credentials enable --profile <id>` and
+then `devbox disable --profile <id> && devbox sync --profile <id>` to recreate the
+session. Credential roaming is disabled until enabled for a profile:
 
 ```bash
 devbox profile credentials enable  [--profile <id>] \

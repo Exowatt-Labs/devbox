@@ -26,6 +26,7 @@ export type DevboxProfileCredentialsOptions = {
 export type DevboxProfileCredentialsResult = {
   profileId: string
   enabled: boolean
+  updatedExistingRoot?: boolean
   roots: readonly DevboxCredentialSyncRoot[]
 }
 
@@ -47,8 +48,9 @@ export async function enableDevboxProfileCredentials(
     remoteRoot: options.remoteRoot ?? defaults.remoteRoot,
     excludes: [...defaults.excludes, ...(options.excludes ?? [])]
   }
+  const updatedExistingRoot = profile.credentialSync?.enabled === true
   const saved = saveProfile(store, enableDevboxCredentialSync(profile, root))
-  return credentialsResult(saved)
+  return credentialsResult(saved, updatedExistingRoot ? true : undefined)
 }
 
 export function disableDevboxProfileCredentials(
@@ -111,11 +113,15 @@ function saveProfile(store: DevboxProfileStore, profile: DevboxProfileV1): Devbo
   return saved.profile
 }
 
-function credentialsResult(profile: DevboxProfileV1): DevboxProfileCredentialsResult {
+function credentialsResult(
+  profile: DevboxProfileV1,
+  updatedExistingRoot?: boolean
+): DevboxProfileCredentialsResult {
   const config = profile.credentialSync ?? defaultDevboxCredentialSyncConfig()
   return {
     profileId: profile.id,
     enabled: config.enabled,
+    ...(updatedExistingRoot === undefined ? {} : { updatedExistingRoot }),
     roots: config.roots
   }
 }

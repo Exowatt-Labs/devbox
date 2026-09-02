@@ -241,6 +241,14 @@ describe('Devbox CLI format', () => {
     expect(credentials).toContain('mcp-auth: /local/.mcp-auth -> /remote/.mcp-auth')
     expect(credentials).toMatch(/Run: devbox sync --profile p1$/u)
 
+    const updatedCredentials = formatDevboxStage({
+      profileId: 'p1',
+      enabled: true,
+      updatedExistingRoot: true,
+      roots: [{ id: 'mcp-auth', localRoot: '/local/.mcp-auth', remoteRoot: '/remote/.mcp-auth', excludes: ['*.stale-*'] }]
+    }, 'credentials-update-key', 'profile credentials enable', plain)
+    expect(updatedCredentials).toMatch(/Run: devbox disable --profile p1 && devbox sync --profile p1$/u)
+
     const generic = formatDevboxStage({ id: 'x1', state: 'ready', status: 'ok', knownHostsFile: '/tmp/known_hosts' }, 'generic-key', 'git', plain)
     expect(generic).toMatch(/^id\s+: x1$/mu)
     expect(generic).toContain('knownHostsFile: /tmp/known_hosts')

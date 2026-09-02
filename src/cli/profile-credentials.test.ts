@@ -65,11 +65,20 @@ describe('profile credential roaming', () => {
         id: 'mcp-auth',
         localRoot: join(homedir(), '.mcp-auth'),
         remoteRoot: '/home/remote/.mcp-auth',
-        excludes: ['*_lock.json', '*_debug.log', '*_code_verifier.txt', '*.stale-*', '.DS_Store']
+        excludes: ['*_code_verifier*.txt', '*_lock*.json', '*_debug*.log', '*.stale-*', '.DS_Store']
       }]
     })
     expect(ssh.command).toHaveBeenCalledWith('printf %s "$HOME"', 10_000)
     expect(showDevboxProfileCredentials(root, {}, 'p1')).toEqual(result)
+  })
+
+  it('marks an enable as an existing-root update when credentials were already enabled', async () => {
+    const root = await profileRoot()
+    await enableDevboxProfileCredentials(root, {}, 'p1', { ssh: runner() })
+
+    const result = await enableDevboxProfileCredentials(root, {}, 'p1', { ssh: runner() })
+
+    expect(result.updatedExistingRoot).toBe(true)
   })
 
   it('uses explicit roots and appends repeatable excludes without SSH resolution', async () => {
@@ -78,14 +87,14 @@ describe('profile credential roaming', () => {
     const result = await enableDevboxProfileCredentials(root, {}, 'p1', {
       localRoot: '/custom/local/.mcp-auth',
       remoteRoot: '/custom/remote/.mcp-auth',
-      excludes: ['*.tmp', '*_lock.json'],
+      excludes: ['*.tmp', '*_lock*.json'],
       ssh
     })
 
     expect(result.roots[0]).toMatchObject({
       localRoot: '/custom/local/.mcp-auth',
       remoteRoot: '/custom/remote/.mcp-auth',
-      excludes: ['*_lock.json', '*_debug.log', '*_code_verifier.txt', '*.stale-*', '.DS_Store', '*.tmp']
+      excludes: ['*_code_verifier*.txt', '*_lock*.json', '*_debug*.log', '*.stale-*', '.DS_Store', '*.tmp']
     })
     expect(ssh.command).not.toHaveBeenCalled()
   })

@@ -180,7 +180,9 @@ export function formatDevboxStage(
     }
     status = { kind: enabled ? 'success' : 'muted', message: enabled ? 'Credential roaming enabled' : 'Credential roaming disabled' }
     if (command === 'profile credentials enable' && enabled) {
-      trailing = `Run: devbox sync --profile ${stringValue(record.profileId)}`
+      trailing = record.updatedExistingRoot === true
+        ? `Run: devbox disable --profile ${stringValue(record.profileId)} && devbox sync --profile ${stringValue(record.profileId)}`
+        : `Run: devbox sync --profile ${stringValue(record.profileId)}`
     }
   } else if (command === 'profile create') {
     const profile = asRecord(record.profile)
