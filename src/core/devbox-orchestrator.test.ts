@@ -112,6 +112,41 @@ describe('DevboxOrchestrator', () => {
     })
   })
 
+  it('appends one-way paste mirror requests after credential requests', () => {
+    const portableRequests = devboxSyncRequests(profile)
+    const requests = devboxSyncRequests({
+      ...profile,
+      credentialSync: {
+        enabled: true,
+        roots: [{ id: 'mcp-auth', localRoot: '/local/.mcp-auth', remoteRoot: '/remote/.mcp-auth', excludes: [] }]
+      },
+      pasteSync: {
+        enabled: true,
+        roots: [{
+          id: 'clipboard',
+          localRoot: '/var/folders/ab/cd/T',
+          remoteRoot: '/var/folders/ab/cd/T',
+          patterns: ['orca-paste-*', 'forca-paste-*']
+        }]
+      }
+    })
+
+    expect(requests).toHaveLength(portableRequests.length + 2)
+    expect(requests.at(-2)?.rootClassId).toBe('credentials')
+    expect(requests.at(-1)).toEqual({
+      profileId: 'profile-1',
+      sessionId: 'profile-1-paste-clipboard',
+      rootClassId: 'paste',
+      localRoot: '/var/folders/ab/cd/T',
+      remoteRoot: '/var/folders/ab/cd/T',
+      mode: 'one-way-replica',
+      exclusionPolicy: 'explicit-only',
+      maxEntryCount: 50_000,
+      excludes: ['*', '!orca-paste-*', '!forca-paste-*']
+    })
+    expect(devboxSyncRequests({ ...profile, pasteSync: { enabled: false, roots: [] } })).toEqual(portableRequests)
+  })
+
   it('forwards enabled job inspection, cancellation, and log tails', async () => {
     const statusResult = {
       id: 'job-1',

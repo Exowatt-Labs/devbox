@@ -221,6 +221,7 @@ replica:
 | Session durable state      | rsync fallback, authority-only                           |
 | Generated state            | rsync fallback, rebuild-on-host                          |
 | Credentials                | Mutagen (opt-in), two-way-resolved, allow-listed roots  |
+| Clipboard pastes           | Mutagen (opt-in), one-way-replica, pattern-filtered root |
 | Stateful services          | rsync fallback, host-local                               |
 | Unsupported data           | rsync fallback, excluded                                 |
 
@@ -251,6 +252,35 @@ Enable defaults to the local `~/.mcp-auth` and the remote `$HOME/.mcp-auth`; use
 root flags when those paths differ. Path-name detection is not a promise that an
 embedded secret in an ordinary-looking source file will be found.
 
+#### Clipboard-paste mirroring (`devbox profile paste`)
+
+Forca (and stock Orca) saves an image pasted into a terminal as
+`<temp>/orca-paste-<ts>-<uuid>.png` on the **control machine** and pastes that absolute
+path. In a remote terminal the agent runs on the devbox host, where the path does not
+exist (`/var/folders/...` is macOS-only). Paste mirroring fixes this without touching
+Forca: an opt-in `pasteSync` root creates a `one-way-replica` Mutagen session from the
+laptop temp directory to the **same absolute path** on the remote, ignoring `*` and
+un-ignoring only the paste patterns (`orca-paste-*` by default). Only root-level matches
+sync; subdirectories are never scanned. Deletions follow the laptop (macOS temp cleanup
+empties the mirror), and nothing on the remote is ever copied back.
+
+```bash
+devbox profile paste enable  [--profile <id>] \
+  [--local-root <abs>] [--remote-root <abs>] [--pattern <glob>]... [--skip-remote-prepare] [--json]
+devbox profile paste disable [--profile <id>] [--json]
+devbox profile paste show    [--profile <id>] [--json]
+```
+
+`--local-root` defaults to this machine's temp directory (`$TMPDIR`, trailing slash
+trimmed) and `--remote-root` to the same path. Enable also runs a best-effort
+`mkdir -p` + writability check over SSH: when the mirrored path is outside the remote
+user's home (the macOS case) the result carries a copy-paste `sudo mkdir -p ... && sudo
+chown -R <user> ...` line for the remote. Then `devbox sync --profile <id>` (or
+`devbox disable && devbox sync` when a root already existed) creates the session, and
+`read <pasted path>` on the remote works within Mutagen's native-watch latency
+(typically under two seconds). Patterns are plain root-level file globs: no separators,
+no `..`, no leading `!`.
+
 ### Mutagen: the safe backend
 
 Mutagen is the intended hot backend for portable working and declarative files. Its
@@ -258,7 +288,8 @@ session is configured as `two-way-safe`, with VCS ignored, neighboring staging, 
 permissions/symlinks, a profile-configured entry count (2,000,000 by default), and
 app-owned labels. Credential roots are the documented exception: they are opt-in
 allow-listed roots using `two-way-resolved`, while `two-way-safe` remains the rule for
-working files. A modify/modify,
+working files. Clipboard-paste roots are the other exception and use `one-way-replica`
+(the laptop is authoritative, the remote is a disposable mirror). A modify/modify,
 delete/modify, type, permission, case, or Unicode conflict must remain visible; the
 backend must not silently choose a last writer. The app-private Mutagen namespace is
 separate from unrelated user Mutagen sessions, and the SSH transport is bound to the

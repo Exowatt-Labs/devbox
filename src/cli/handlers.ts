@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { validateDevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import { CliArgumentError } from './args'
-import { getOptionalNonNegativeIntegerFlag, getOptionalNumberFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
-import type { DevboxServiceLike, ProfileCreateInput } from './operations'
+import { getOptionalNonNegativeIntegerFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
+import type { DevboxServiceLike } from './operations'
 import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './operations'
 import { formatDevboxStage, printDevboxResult } from './format'
 import { createPresentation, type PresentationOptions } from './presentation'
@@ -11,6 +11,8 @@ import { handleShell } from './shell-handler'
 import { resolveDevboxEnvFilePath } from './profile-preferences'
 import { runWithCancellation } from './run-cancellation'
 import { DEVBOX_PROFILE_CREDENTIAL_HANDLERS } from './profile-credentials-handlers'
+import { DEVBOX_PROFILE_PASTE_HANDLERS } from './profile-paste-handlers'
+import { DEVBOX_PROFILE_CREATE_HANDLERS } from './profile-create-handler'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -196,27 +198,8 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
   'profile ignore list': async ({ flags, service, positionalArgs, json }) => { if ((positionalArgs ?? []).length > 0) {throw new CliArgumentError('Usage: devbox profile ignore list')}; const value = service.listProfileIgnores(profile(flags)); printResult('profile ignore list', 'profile.ignore.list', value, flags, json) },
   'profile ignore rm': async ({ flags, service, positionalArgs, json }) => { const patterns = positionalArgs ?? []; if (patterns.length === 0) {throw new CliArgumentError('Usage: devbox profile ignore rm <pattern...>')}; const value = await service.removeProfileIgnores(profile(flags), patterns); printResult('profile ignore rm', 'profile.ignore.rm', value, flags, json) },
   ...DEVBOX_PROFILE_CREDENTIAL_HANDLERS,
-  'profile create': async ({ flags, service, json }) => {
-    const input: ProfileCreateInput = {
-      profileId: getRequiredStringFlag(flags, 'profile'),
-      host: getRequiredStringFlag(flags, 'host'),
-      port: getOptionalNumberFlag(flags, 'port') ?? 22,
-      username: getRequiredStringFlag(flags, 'user'),
-      localRoot: getRequiredStringFlag(flags, 'local-root'),
-      remoteRoot: getRequiredStringFlag(flags, 'remote-root'),
-      fingerprint: getOptionalStringFlag(flags, 'fingerprint'),
-      yes: flags.get('yes') === true,
-      force: flags.get('force') === true,
-      gitRoaming: flags.get('git-roaming') === true,
-      dryRun: flags.get('dry-run') === true,
-      ignore: getRepeatedStringFlag(flags, 'ignore')
-    }
-    if (!Number.isSafeInteger(input.port) || input.port < 1 || input.port > 65535) {
-      throw new CliArgumentError('--port must be an integer between 1 and 65535.')
-    }
-    const value = await service.createProfile(input)
-    printResult('profile create', 'profile.create', value, flags, json)
-  },
+  ...DEVBOX_PROFILE_PASTE_HANDLERS,
+  ...DEVBOX_PROFILE_CREATE_HANDLERS,
   handoff: async ({ flags, service, json }) => {
     const target = getRequiredStringFlag(flags, 'to')
     if (target !== 'local' && target !== 'remote') {

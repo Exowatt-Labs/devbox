@@ -10,13 +10,10 @@ import {
   writeFileSync
 } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import {
-  createDevboxError,
-  type DevboxError,
-  type DevboxErrorCode
-} from '../shared/devbox-errors'
+import { createDevboxError, type DevboxError, type DevboxErrorCode } from '../shared/devbox-errors'
 import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT, DEVBOX_PROFILE_SCHEMA_VERSION } from '../shared/devbox-types'
 import { normalizeDevboxCredentialSyncConfig, validateDevboxCredentialSyncConfig } from './devbox-credential-sync'
+import { normalizeDevboxPasteSyncConfig, validateDevboxPasteSyncConfig } from './devbox-paste-sync'
 import type {
   DevboxCredentialCapabilityDeclaration,
   DevboxGitRoamingConfig,
@@ -190,7 +187,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     safeId(input.id) &&
     text(input.displayName) &&
     (input.envFile === undefined || absolutePath(input.envFile)) &&
-    (input.shellDir === undefined || absolutePath(input.shellDir)) && (input.credentialSync === undefined || validateDevboxCredentialSyncConfig(input.credentialSync)) &&
+    (input.shellDir === undefined || absolutePath(input.shellDir)) && (input.credentialSync === undefined || validateDevboxCredentialSyncConfig(input.credentialSync)) && (input.pasteSync === undefined || validateDevboxPasteSyncConfig(input.pasteSync)) &&
     object(ssh) &&
     safeId(ssh.targetId) &&
     object(identity) &&
@@ -239,7 +236,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
       displayName: profile.displayName.trim(),
       ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),
       ...(profile.shellDir === undefined ? {} : { shellDir: profile.shellDir.trim() }),
-      ...(profile.credentialSync === undefined ? {} : { credentialSync: normalizeDevboxCredentialSyncConfig(profile.credentialSync) }), pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),
+      ...(profile.credentialSync === undefined ? {} : { credentialSync: normalizeDevboxCredentialSyncConfig(profile.credentialSync) }), ...(profile.pasteSync === undefined ? {} : { pasteSync: normalizeDevboxPasteSyncConfig(profile.pasteSync) }), pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),
       credentials: [...profile.credentials].sort((a, b) =>
         a.referenceId.localeCompare(b.referenceId)
       ),

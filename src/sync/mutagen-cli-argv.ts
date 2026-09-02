@@ -66,6 +66,18 @@ export function validateMutagenBinaryPath(binaryPath: string, profileId: string)
   }
 }
 
+function mutagenModeFor(mode: DevboxSyncCreateRequest['mode']): string {
+  switch (mode) {
+    case 'two-way-resolved':
+      return 'two-way-resolved'
+    case 'one-way-replica':
+      return 'one-way-replica'
+    case 'two-way-safe':
+    case 'directional':
+      return 'two-way-safe'
+  }
+}
+
 export function buildMutagenCreateArgs(
   request: DevboxSyncCreateRequest,
   options: MutagenCreateSessionOptions
@@ -80,7 +92,7 @@ export function buildMutagenCreateArgs(
     'sync',
     'create',
     '--no-global-configuration',
-    `--mode=${request.mode === 'two-way-resolved' ? 'two-way-resolved' : 'two-way-safe'}`,
+    `--mode=${mutagenModeFor(request.mode)}`,
     `--name=${options.name}`,
     '--permissions-mode=portable',
     '--default-file-mode=0600',

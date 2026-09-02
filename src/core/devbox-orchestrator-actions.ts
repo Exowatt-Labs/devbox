@@ -4,6 +4,7 @@ import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabil
 import { DEVBOX_GIT_ROAMING_EXCLUSIONS, type DevboxProfileV1 } from '../shared/devbox-types'
 import { DevboxPathMapper } from './devbox-path-mapper'
 import { devboxCredentialSyncRequests } from './devbox-credential-sync-requests'
+import { devboxPasteSyncRequests } from './devbox-paste-sync-requests'
 import type {
   DevboxJobSpec,
   DevboxJobSupervisor,
@@ -36,7 +37,11 @@ export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRe
         ...(profile.gitRoaming?.enabled ? DEVBOX_GIT_ROAMING_EXCLUSIONS : [])
       ])]
     }))
-  return [...existingRequests, ...devboxCredentialSyncRequests(profile)]
+  return [
+    ...existingRequests,
+    ...devboxCredentialSyncRequests(profile),
+    ...devboxPasteSyncRequests(profile)
+  ]
 }
 
 export async function routeDevboxProject(

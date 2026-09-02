@@ -77,6 +77,34 @@ describe('Mutagen CLI argv', () => {
     expect(args).not.toContain('--ignore=**/*token*')
   })
 
+  it('renders one-way-replica with an ignore-all plus ordered negations', () => {
+    const args = buildMutagenCreateArgs(
+      {
+        profileId: 'profile-one',
+        sessionId: 'profile-one-paste-clipboard',
+        rootClassId: 'paste',
+        localRoot: '/var/folders/ab/cd/T',
+        remoteRoot: '/var/folders/ab/cd/T',
+        mode: 'one-way-replica',
+        exclusionPolicy: 'explicit-only',
+        maxEntryCount: 50_000,
+        excludes: ['*', '!orca-paste-*']
+      },
+      {
+        remoteEndpoint: 'user@example:/var/folders/ab/cd/T',
+        name: 'session-one',
+        labels: {},
+        maxEntryCount: 50_000
+      }
+    )
+
+    expect(args).toContain('--mode=one-way-replica')
+    expect(args).toContain('--max-entry-count=50000')
+    const ignores = args.filter((argument) => argument.startsWith('--ignore='))
+    expect(ignores).toEqual(['--ignore=*', '--ignore=!orca-paste-*'])
+    expect(args.slice(-3)).toEqual(['--', '/var/folders/ab/cd/T', 'user@example:/var/folders/ab/cd/T'])
+  })
+
   it('limits --no-global-configuration to sync create', () => {
     const nonCreateArgs = [
       buildMutagenStateArgs(['sync', 'list', '--label-selector=profile=one']),

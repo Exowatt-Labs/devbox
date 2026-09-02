@@ -117,6 +117,19 @@ describe('Devbox sync exclusion renderers', () => {
     expect(mutagenExcludedPaths).toEqual(rsyncExcludedPaths)
   })
 
+  it('hoists negations into rsync include rules ahead of every exclude', () => {
+    expect(renderRsyncFilterArguments(['*', '!orca-paste-*', '!forca-paste-*', '.DS_Store'])).toEqual([
+      '--filter', '+ orca-paste-*',
+      '--filter', '+ forca-paste-*',
+      '--filter', '- *',
+      '--filter', '- .DS_Store'
+    ])
+    expect(renderMutagenIgnoreArguments(['*', '!orca-paste-*'])).toEqual([
+      '--ignore=*',
+      '--ignore=!orca-paste-*'
+    ])
+  })
+
   it('never renders the old rsync prefix into a Mutagen pattern', () => {
     expect(mutagenPatterns().some((pattern) => pattern.startsWith('- '))).toBe(false)
     expect(

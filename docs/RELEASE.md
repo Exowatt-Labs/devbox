@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.2.10`. The latest published release and tag are `v0.2.9`.
+The next release is Devbox `0.2.13`. The latest published release and tag are `v0.2.12`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,19 +34,20 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.2.9`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.2.12`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Only after that check set both `package.json` and
-`src/cli/version.ts` to `0.2.10`; the package value alone is not enough because the
+`src/cli/version.ts` to `0.2.13`; the package value alone is not enough because the
 binary's `--version` output reads `DEVBOX_VERSION`.
 
-Devbox `0.2.10` bootstraps a new private tmux server with a temporary session, applies
-server defaults, and only then creates the requested shell with the configured 100,000
-line history. Existing private and legacy default-socket sessions remain attachable.
+Devbox `0.2.13` adds opt-in clipboard-paste mirroring (`devbox profile paste`): a
+`one-way-replica` Mutagen session that copies only `orca-paste-*` files from the control
+machine's temp directory to the same absolute path on the remote, so image paths pasted
+into a Forca remote terminal resolve for the agent.
 
 Release from a clean `main` checkout after the normal CI checks are green:
 
 1. Set `version` in `package.json` and `DEVBOX_VERSION` in `src/cli/version.ts` to
-   `0.2.10`; update `pnpm-lock.yaml` only if package metadata requires it.
+   `0.2.13`; update `pnpm-lock.yaml` only if package metadata requires it.
 2. Install with `pnpm install --frozen-lockfile`, then run the local validation and
    current-platform SEA smoke check described below.
 3. Commit the version bump and merge it to `main` through the repository's normal
@@ -56,8 +57,8 @@ Release from a clean `main` checkout after the normal CI checks are green:
    ```sh
    git checkout main
    git pull --ff-only origin main
-   git tag v0.2.10
-   git push origin v0.2.10
+   git tag v0.2.13
+   git push origin v0.2.13
    ```
 
 The release workflow rejects a tag unless it matches `^v\d+\.\d+\.\d+$` and exactly
@@ -69,12 +70,12 @@ For a local preflight, use:
 
 ```sh
 bash -n scripts/devbox-install.sh
-node config/scripts/check-release-tag.mjs v0.2.10
+node config/scripts/check-release-tag.mjs v0.2.13
 pnpm bundle
 pnpm build:sea
 ```
 
-Before promotion, manually verify a v0.2.10 shell on a tmux 3.4 host: the private
+Before promotion, manually verify a v0.2.13 shell on a tmux 3.4 host: the private
 `devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>` socket is used for a new session,
 status/mouse/clipboard defaults are present, an existing default-socket session remains
 attachable, and repeated `shell rm --all` removes only owned canonical and validated
@@ -82,7 +83,7 @@ v0.1.5 sessions on both sockets. Verify `shell rm this` requires the inherited c
 session and removes only that exact owned session; verify `shell rm --unattached` removes
 only sessions observed detached (`session_attached=0`) and skips attached/unknown races.
 Exercise human output in a TTY plus `NO_COLOR=1` and `TERM=dumb`, and verify both
-`devbox --version` and `db --version` report `0.2.10`. Never use `kill-server` or a
+`devbox --version` and `db --version` report `0.2.13`. Never use `kill-server` or a
 wildcard as a release cleanup step.
 
 ## Rollback

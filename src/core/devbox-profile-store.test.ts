@@ -156,6 +156,41 @@ describe('DevboxProfileStore', () => {
     })
   })
 
+  it('round-trips a normalized paste sync configuration and rejects malformed patterns', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const store = new DevboxProfileStore({ rootDir })
+    const pasteSync = {
+      enabled: true,
+      roots: [
+        { id: 'z-root', localRoot: '/var/folders/z/T', remoteRoot: '/var/folders/z/T', patterns: ['orca-paste-*', 'orca-paste-*'] },
+        { id: 'clipboard', localRoot: '/var/folders/a/T', remoteRoot: '/tmp/paste', patterns: ['orca-paste-*'] }
+      ]
+    }
+    const saved = store.saveProfile({ ...profile, pasteSync })
+    expect(saved).toMatchObject({
+      status: 'saved',
+      profile: {
+        pasteSync: {
+          enabled: true,
+          roots: [
+            { id: 'clipboard', remoteRoot: '/tmp/paste' },
+            { id: 'z-root', patterns: ['orca-paste-*'] }
+          ]
+        }
+      }
+    })
+    if (saved.status === 'saved') {
+      expect(store.loadProfile('profile-1')).toEqual({ status: 'loaded', profile: saved.profile })
+    }
+    expect(normalizeDevboxProfile(profile)).toMatchObject({ ok: true })
+    for (const patterns of [[], ['*'], ['../x'], ['a/b'], ['!neg']]) {
+      expect(normalizeDevboxProfile({
+        ...profile,
+        pasteSync: { enabled: true, roots: [{ id: 'clipboard', localRoot: '/a', remoteRoot: '/a', patterns }] }
+      })).toMatchObject({ ok: false, reason: 'malformed' })
+    }
+  })
+
   it('round-trips an absolute local credential env-file path without storing values', () => {
     const rootDir = join(temporaryRoot(), 'profiles')
     const store = new DevboxProfileStore({ rootDir })

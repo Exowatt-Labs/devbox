@@ -1,5 +1,6 @@
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import {
+  DEVBOX_MUTAGEN_MODES,
   DEVBOX_SYNC_BACKEND_LABEL,
   DEVBOX_SYNC_PROFILE_LABEL,
   DEVBOX_SYNC_ROOT_CLASS_LABEL,
@@ -234,7 +235,7 @@ function validateRequest(state: MutagenSyncBackendState, request: DevboxSyncCrea
     !request.rootClassId ||
     !request.localRoot ||
     !request.remoteRoot ||
-    (request.mode !== 'two-way-safe' && request.mode !== 'two-way-resolved') ||
+    !DEVBOX_MUTAGEN_MODES.has(request.mode) ||
     request.direction !== undefined
   ) {
     throw operationRejected(state.profileId, 'mutagen-two-way-safe-request')

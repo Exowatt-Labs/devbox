@@ -78,6 +78,16 @@ export function renderMutagenIgnoreArguments(patterns: readonly string[]): strin
   return uniquePatterns(patterns).map((pattern) => `--ignore=${pattern}`)
 }
 
+/**
+ * `!pattern` is a negation (un-ignore). Mutagen resolves negations by order, rsync by
+ * first match, so includes are emitted ahead of every exclude to mean the same thing.
+ */
 export function renderRsyncFilterArguments(patterns: readonly string[]): string[] {
-  return uniquePatterns(patterns).flatMap((pattern) => ['--filter', `- ${pattern}`])
+  const unique = uniquePatterns(patterns)
+  const includes = unique.filter((pattern) => pattern.startsWith('!'))
+  const excludes = unique.filter((pattern) => !pattern.startsWith('!'))
+  return [
+    ...includes.flatMap((pattern) => ['--filter', `+ ${pattern.slice(1)}`]),
+    ...excludes.flatMap((pattern) => ['--filter', `- ${pattern}`])
+  ]
 }

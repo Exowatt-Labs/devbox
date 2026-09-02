@@ -39,6 +39,22 @@ export type DevboxCredentialSyncConfig = {
   enabled: boolean
   roots: readonly DevboxCredentialSyncRoot[]
 }
+/**
+ * A one-way mirror of files matching `patterns` from a control-machine directory to a
+ * remote directory. Used so clipboard-paste temp files written on the laptop resolve at
+ * the very same absolute path on the remote host.
+ */
+export type DevboxPasteSyncRoot = {
+  id: string
+  localRoot: string
+  remoteRoot: string
+  /** Root-level file-name globs to mirror (everything else in the root is ignored). */
+  patterns: readonly string[]
+}
+export type DevboxPasteSyncConfig = {
+  enabled: boolean
+  roots: readonly DevboxPasteSyncRoot[]
+}
 export type DevboxSyncBackend = 'mutagen' | 'rsync-fallback'
 export type DevboxSyncClassConfig =
   | {
@@ -149,6 +165,8 @@ export type DevboxProfileV1 = {
   gitRoaming?: DevboxGitRoamingConfig
   /** Optional per-root credential sync; absent means disabled. */
   credentialSync?: DevboxCredentialSyncConfig
+  /** Optional one-way paste-file mirroring; absent means disabled. */
+  pasteSync?: DevboxPasteSyncConfig
   credentials: readonly DevboxCredentialCapabilityDeclaration[]
   defaultAuthority: DevboxDefaultAuthority
   projectDefaults: DevboxProjectDefaults

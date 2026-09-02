@@ -77,6 +77,14 @@ disabled by default; opt in the shared `~/.mcp-auth` cache for a profile with:
 devbox profile credentials enable --profile <profile-id>
 ```
 
+Images pasted into a Forca remote terminal land in the laptop's temp dir as
+`orca-paste-*.png`; mirror just those files to the same absolute path on the remote so
+the agent can read the pasted path (opt-in, one-way, laptop → remote):
+
+```sh
+devbox profile paste enable --profile <profile-id>   # then: devbox sync --profile <profile-id>
+```
+
 Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
 [`docs/embedding.md`](docs/embedding.md) (embedding contract), [`docs/INTEROP.md`](docs/INTEROP.md) (Forca interop contract), and

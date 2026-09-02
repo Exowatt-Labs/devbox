@@ -188,6 +188,28 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: JSON
   },
   {
+    path: ['profile', 'paste', 'enable'],
+    summary: 'Mirror clipboard-paste images (orca-paste-*) to the same path on the remote',
+    usage: 'devbox profile paste enable [--profile <id>] [--local-root <abs>] [--remote-root <abs>] [--pattern <glob>]... [--skip-remote-prepare] [--json]',
+    allowedFlags: [...COMMON, 'local-root', 'remote-root', 'pattern', 'skip-remote-prepare'],
+    notes: [
+      'Defaults: --local-root is this machine\'s temp dir ($TMPDIR), --remote-root mirrors the same absolute path.',
+      'Only root-level files matching the patterns are synced, one-way, laptop -> remote.'
+    ]
+  },
+  {
+    path: ['profile', 'paste', 'disable'],
+    summary: 'Stop mirroring clipboard-paste images for a profile',
+    usage: 'devbox profile paste disable [--profile <id>] [--json]',
+    allowedFlags: JSON
+  },
+  {
+    path: ['profile', 'paste', 'show'],
+    summary: 'Show clipboard-paste mirroring for a profile',
+    usage: 'devbox profile paste show [--profile <id>] [--json]',
+    allowedFlags: JSON
+  },
+  {
     path: ['profile', 'create'],
     summary: 'Enroll a pinned SSH Devbox profile',
     usage:

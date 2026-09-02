@@ -11,6 +11,7 @@ import {
   syncSection,
   table
 } from './format-sections'
+import { renderPasteStage } from './format-paste'
 import { createPresentation, type PresentationOptions } from './presentation'
 
 export function formatDevboxStage(
@@ -184,6 +185,11 @@ export function formatDevboxStage(
         ? `Run: devbox disable --profile ${stringValue(record.profileId)} && devbox sync --profile ${stringValue(record.profileId)}`
         : `Run: devbox sync --profile ${stringValue(record.profileId)}`
     }
+  } else if (command.startsWith('profile paste')) {
+    const rendered = renderPasteStage(presentation, command, record)
+    body.push(...rendered.body)
+    status = rendered.status
+    trailing = rendered.trailing
   } else if (command === 'profile create') {
     const profile = asRecord(record.profile)
     const identity = asRecord(asRecord(profile.sshTarget).identity)

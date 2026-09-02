@@ -29,11 +29,12 @@ export const BOOLEAN_FLAGS = new Set([
   'list',
   'all',
   'git-roaming',
-  'dry-run'
+  'dry-run',
+  'skip-remote-prepare'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
-const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore', 'exclude'])
+const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore', 'exclude', 'pattern'])
 
 function setFlag(flags: Map<string, FlagValue>, name: string, value: FlagValue): void {
   const previous = flags.get(name)

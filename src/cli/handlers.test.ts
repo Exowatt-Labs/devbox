@@ -39,6 +39,9 @@ function fixture() {
     enableProfileCredentials: vi.fn(async () => ({ profileId: 'p1', enabled: true, roots: [] })),
     disableProfileCredentials: vi.fn(async () => ({ profileId: 'p1', enabled: false, roots: [] })),
     showProfileCredentials: vi.fn(() => ({ profileId: 'p1', enabled: false, roots: [] })),
+    enableProfilePaste: vi.fn(async () => ({ profileId: 'p1', enabled: true, roots: [] })),
+    disableProfilePaste: vi.fn(async () => ({ profileId: 'p1', enabled: false, roots: [] })),
+    showProfilePaste: vi.fn(() => ({ profileId: 'p1', enabled: false, roots: [] })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }
@@ -204,6 +207,34 @@ describe('standalone Devbox handlers', () => {
     })
     expect(service.disableProfileCredentials).toHaveBeenCalledWith('p1')
     expect(service.showProfileCredentials).toHaveBeenCalledWith('p1')
+  })
+
+  it('maps profile paste enable/disable/show with repeatable patterns and the prepare skip', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile paste enable'](context(service, {
+      profile: 'p1',
+      'local-root': '/var/folders/ab/cd/T',
+      pattern: 'orca-paste-*\u0000forca-paste-*',
+      'skip-remote-prepare': true
+    }))
+    await DEVBOX_HANDLERS['profile paste enable'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile paste disable'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile paste show'](context(service, { profile: 'p1' }))
+    expect(service.enableProfilePaste).toHaveBeenNthCalledWith(1, 'p1', {
+      localRoot: '/var/folders/ab/cd/T',
+      remoteRoot: undefined,
+      patterns: ['orca-paste-*', 'forca-paste-*'],
+      skipRemotePrepare: true
+    })
+    expect(service.enableProfilePaste).toHaveBeenNthCalledWith(2, 'p1', {
+      localRoot: undefined,
+      remoteRoot: undefined,
+      patterns: [],
+      skipRemotePrepare: false
+    })
+    expect(service.disableProfilePaste).toHaveBeenCalledWith('p1')
+    expect(service.showProfilePaste).toHaveBeenCalledWith('p1')
   })
 
   it('renders a semantic blocked preflight with an adaptive blocker table', async () => {

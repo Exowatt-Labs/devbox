@@ -19,7 +19,18 @@ export type DevboxSyncWatchMode = 'Native' | 'Polling' | 'None'
 export type DevboxSyncFreshness = 'fresh' | 'stale' | 'unknown'
 export type DevboxSyncCapability = 'two-way-safe' | 'degraded-directional'
 export type DevboxSyncDirection = 'local-to-remote' | 'remote-to-local'
-export type DevboxSyncRequestedMode = 'two-way-safe' | 'two-way-resolved' | 'directional'
+/** `one-way-replica` makes the remote an exact mirror of the local root (Mutagen only). */
+export type DevboxSyncRequestedMode =
+  | 'two-way-safe'
+  | 'two-way-resolved'
+  | 'one-way-replica'
+  | 'directional'
+
+export const DEVBOX_MUTAGEN_MODES: ReadonlySet<DevboxSyncRequestedMode> = new Set([
+  'two-way-safe',
+  'two-way-resolved',
+  'one-way-replica'
+])
 export type DevboxSyncExclusionPolicy = 'default' | 'explicit-only'
 
 export type DevboxSyncLagObservation = {

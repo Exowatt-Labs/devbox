@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join } from 'node:path'
 import {
+  DEVBOX_MUTAGEN_MODES,
   DEVBOX_SYNC_PROFILE_LABEL,
   DEVBOX_SYNC_ROOT_CLASS_LABEL,
   DEVBOX_SYNC_SESSION_LABEL,
@@ -109,7 +110,7 @@ export class MutagenCli {
   ): Promise<MutagenSessionRecord> {
     if (
       request.profileId !== this.profileId ||
-      (request.mode !== 'two-way-safe' && request.mode !== 'two-way-resolved') ||
+      !DEVBOX_MUTAGEN_MODES.has(request.mode) ||
       !options.remoteEndpoint ||
       options.remoteEndpoint.startsWith('-') ||
       !options.name ||

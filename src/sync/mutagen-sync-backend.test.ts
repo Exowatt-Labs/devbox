@@ -291,6 +291,36 @@ describe('MutagenSyncBackend', () => {
     expect(cli.created).toHaveLength(2)
   })
 
+  it('accepts one-way-replica paste mirrors and still refuses directional requests', async () => {
+    const cli = new FakeMutagenClient()
+    const backend = makeBackend(cli)
+    await expect(
+      backend.create({
+        ...request,
+        sessionId: 'profile-paste-clipboard',
+        rootClassId: 'paste',
+        localRoot: '/var/folders/ab/cd/T',
+        remoteRoot: '/var/folders/ab/cd/T',
+        mode: 'one-way-replica',
+        exclusionPolicy: 'explicit-only',
+        excludes: ['*', '!orca-paste-*']
+      })
+    ).resolves.toMatchObject({ sessionId: 'profile-paste-clipboard', rootClassId: 'paste' })
+    expect(cli.created[0]).toMatchObject({
+      name: 'devbox-paste-profile-paste-clipboard',
+      excludes: ['*', '!orca-paste-*'],
+      exclusionPolicy: 'explicit-only'
+    })
+    await expect(
+      makeBackend(cli).create({
+        ...request,
+        sessionId: 'profile-directional',
+        mode: 'directional',
+        direction: 'local-to-remote'
+      })
+    ).rejects.toMatchObject({ code: 'operation_conflict', context: { field: 'mutagen-two-way-safe-request' } })
+  })
+
   it('surfaces Mutagen errors, problems, and conflicts as degraded status', async () => {
     const cli = new FakeMutagenClient([rawSession({
       lastError: 'beta scan error: remote error: exceeded allowed entry count',
