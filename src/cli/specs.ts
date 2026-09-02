@@ -152,6 +152,24 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: COMMON
   },
   {
+    path: ['profile', 'sync-watch-polling-interval'],
+    summary: 'Clear the profile Mutagen watch polling override to the 10-second default',
+    usage: 'devbox profile sync-watch-polling-interval --clear [--profile <id>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'sync-watch-polling-interval', 'set'],
+    summary: 'Set the profile Mutagen watch polling interval for new sessions',
+    usage: 'devbox profile sync-watch-polling-interval set <seconds> [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'sync-watch-polling-interval', 'show'],
+    summary: 'Show the profile Mutagen watch polling interval override',
+    usage: 'devbox profile sync-watch-polling-interval show [--profile <id>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
     path: ['profile', 'ignore', 'add'],
     summary: 'Add persisted profile ignore patterns',
     usage: 'devbox profile ignore add <pattern...> [--root-class <class>] [--profile <id>] [--json]',

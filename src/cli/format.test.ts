@@ -220,6 +220,16 @@ describe('Devbox CLI format', () => {
     expect(settings).toMatch(/^path\s+: none$/mu)
     expect(settings).toContain('operationKey: env-key')
 
+    const polling = formatDevboxStage({
+      profileId: 'p1',
+      watchPollingIntervalSeconds: 60,
+      effectiveWatchPollingIntervalSeconds: 60
+    }, 'polling-key', 'profile sync-watch-polling-interval show', plain)
+    expect(polling).toContain('override : 60s')
+    expect(polling).toContain('effective: 60s')
+    expect(polling).toContain('disable and pair to recreate')
+    expect(polling).toContain('full configured tree and entry cap are unchanged')
+
     const ignore = formatDevboxStage({
       profileId: 'p1',
       action: 'add',

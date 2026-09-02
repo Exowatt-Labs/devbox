@@ -147,6 +147,21 @@ describe('DevboxOrchestrator', () => {
     expect(devboxSyncRequests({ ...profile, pasteSync: { enabled: false, roots: [] } })).toEqual(portableRequests)
   })
 
+  it('propagates the profile watch polling override to every Mutagen request', () => {
+    const requests = devboxSyncRequests({
+      ...profile,
+      sync: { ...profile.sync, watchPollingIntervalSeconds: 60 },
+      credentialSync: {
+        enabled: true,
+        roots: [{ id: 'mcp-auth', localRoot: '/local/.mcp-auth', remoteRoot: '/remote/.mcp-auth', excludes: [] }]
+      }
+    })
+    expect(requests).toHaveLength(2)
+    expect(requests.every((request) => request.watchPollingIntervalSeconds === 60)).toBe(true)
+    expect(requests[0]).toMatchObject({ maxEntryCount: undefined, watchPollingIntervalSeconds: 60 })
+    expect(requests[1]).toMatchObject({ maxEntryCount: 20_000, watchPollingIntervalSeconds: 60 })
+  })
+
   it('forwards enabled job inspection, cancellation, and log tails', async () => {
     const statusResult = {
       id: 'job-1',

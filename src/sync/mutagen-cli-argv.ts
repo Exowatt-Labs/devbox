@@ -99,7 +99,7 @@ export function buildMutagenCreateArgs(
     '--default-directory-mode=0700',
     '--symlink-mode=portable',
     `--watch-mode=${options.watchMode ?? 'portable'}`,
-    `--watch-polling-interval=${options.pollingIntervalSeconds ?? MUTAGEN_POLLING_INTERVAL_SECONDS}`,
+    `--watch-polling-interval=${options.pollingIntervalSeconds ?? request.watchPollingIntervalSeconds ?? MUTAGEN_POLLING_INTERVAL_SECONDS}`,
     '--stage-mode=neighboring',
     `--max-entry-count=${options.maxEntryCount ?? MUTAGEN_DEFAULT_MAX_ENTRY_COUNT}`,
     `--max-staging-file-size=${options.maxStagingFileSize ?? MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE}`,

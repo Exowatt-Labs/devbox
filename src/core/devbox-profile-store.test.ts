@@ -98,6 +98,14 @@ describe('DevboxProfileStore', () => {
     }
   })
 
+  it('accepts and normalizes a positive watch polling override', () => {
+    const result = normalizeDevboxProfile({ ...profile, sync: { ...profile.sync, watchPollingIntervalSeconds: 60 } })
+    expect(result).toMatchObject({ ok: true, profile: { sync: { watchPollingIntervalSeconds: 60, maxEntryCount: 2_000_000 } } })
+    for (const value of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(normalizeDevboxProfile({ ...profile, sync: { ...profile.sync, watchPollingIntervalSeconds: value } })).toMatchObject({ ok: false, reason: 'malformed' })
+    }
+  })
+
   it('round-trips an absolute remote shell directory', () => {
     const result = normalizeDevboxProfile({ ...profile, shellDir: '/home/felipe' })
     expect(result).toMatchObject({ ok: true, profile: { shellDir: '/home/felipe' } })

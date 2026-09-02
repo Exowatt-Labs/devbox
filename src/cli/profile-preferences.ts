@@ -3,7 +3,10 @@ import { join, resolve } from 'node:path'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { createDevboxError } from '../shared/devbox-errors'
-import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT } from '../shared/devbox-types'
+import {
+  DEVBOX_DEFAULT_MAX_ENTRY_COUNT,
+  DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
+} from '../shared/devbox-types'
 
 export type DevboxProfileSummary = {
   id: string
@@ -37,6 +40,12 @@ export type DevboxProfileShellDirResult = {
 export type DevboxProfileMaxEntryCountResult = {
   profileId: string
   maxEntryCount: number
+}
+
+export type DevboxProfileWatchPollingIntervalResult = {
+  profileId: string
+  watchPollingIntervalSeconds: number | null
+  effectiveWatchPollingIntervalSeconds: number
 }
 
 export function listDevboxProfiles(
@@ -173,6 +182,59 @@ export function showDevboxProfileMaxEntryCount(
     throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
   }
   return { profileId: loaded.profile.id, maxEntryCount: loaded.profile.sync.maxEntryCount ?? DEVBOX_DEFAULT_MAX_ENTRY_COUNT }
+}
+
+export function setDevboxProfileWatchPollingInterval(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string,
+  watchPollingIntervalSeconds: number | undefined
+): DevboxProfileWatchPollingIntervalResult {
+  if (watchPollingIntervalSeconds !== undefined && (!Number.isSafeInteger(watchPollingIntervalSeconds) || watchPollingIntervalSeconds < 1)) {
+    throw createDevboxError('operation_conflict', {
+      message: 'Mutagen watch polling interval must be a positive safe integer.',
+      context: { field: 'watch-polling-interval' }
+    })
+  }
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  const sync = { ...loaded.profile.sync }
+  if (watchPollingIntervalSeconds === undefined) {
+    delete sync.watchPollingIntervalSeconds
+  } else {
+    sync.watchPollingIntervalSeconds = watchPollingIntervalSeconds
+  }
+  const saved = store.saveProfile({ ...loaded.profile, sync })
+  if (saved.status !== 'saved') {
+    throw 'error' in saved ? saved.error : createDevboxError('profile_malformed', { context: { profileId } })
+  }
+  const effective = saved.profile.sync.watchPollingIntervalSeconds ?? DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
+  return {
+    profileId: saved.profile.id,
+    watchPollingIntervalSeconds: saved.profile.sync.watchPollingIntervalSeconds ?? null,
+    effectiveWatchPollingIntervalSeconds: effective
+  }
+}
+
+export function showDevboxProfileWatchPollingInterval(
+  profileRoot: string,
+  env: NodeJS.ProcessEnv,
+  profileId: string
+): DevboxProfileWatchPollingIntervalResult {
+  const store = new DevboxProfileStore({ rootDir: profileRoot, env })
+  const loaded = store.loadProfile(profileId)
+  if (loaded.status !== 'loaded') {
+    throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } })
+  }
+  const watchPollingIntervalSeconds = loaded.profile.sync.watchPollingIntervalSeconds ?? null
+  return {
+    profileId: loaded.profile.id,
+    watchPollingIntervalSeconds,
+    effectiveWatchPollingIntervalSeconds: watchPollingIntervalSeconds ?? DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
+  }
 }
 
 export function useDevboxProfile(

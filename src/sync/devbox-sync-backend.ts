@@ -67,6 +67,8 @@ export type DevboxSyncCreateRequest = {
   direction?: DevboxSyncDirection
   exclusionPolicy?: DevboxSyncExclusionPolicy
   maxEntryCount?: number
+  /** Optional Mutagen watch polling override; absent means the 10-second default. */
+  watchPollingIntervalSeconds?: number
   excludes?: readonly string[]
 }
 

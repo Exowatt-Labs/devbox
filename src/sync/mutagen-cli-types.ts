@@ -1,11 +1,14 @@
 import type { MutagenReleasePlatform } from './mutagen-release-pins'
 import type { DevboxSyncExclusionPolicy } from './devbox-sync-backend'
-import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT } from '../shared/devbox-types'
+import {
+  DEVBOX_DEFAULT_MAX_ENTRY_COUNT,
+  DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
+} from '../shared/devbox-types'
 import type { DevboxToolchainLockV1 } from '../shared/devbox-toolchain-lock'
 import type { MutagenCli } from './mutagen-cli'
 
 export const MUTAGEN_JSON_TEMPLATE = '{{json .}}' as const
-export const MUTAGEN_POLLING_INTERVAL_SECONDS = 10 as const
+export const MUTAGEN_POLLING_INTERVAL_SECONDS = DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
 export const MUTAGEN_DEFAULT_MAX_ENTRY_COUNT = DEVBOX_DEFAULT_MAX_ENTRY_COUNT
 export const MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE = '100 MB' as const
 

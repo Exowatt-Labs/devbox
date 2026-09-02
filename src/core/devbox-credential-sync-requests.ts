@@ -20,6 +20,7 @@ export function devboxCredentialSyncRequests(
     mode: 'two-way-resolved' as const,
     exclusionPolicy: 'explicit-only' as const,
     maxEntryCount: DEVBOX_CREDENTIAL_SYNC_MAX_ENTRY_COUNT,
+    ...(profile.sync.watchPollingIntervalSeconds === undefined ? {} : { watchPollingIntervalSeconds: profile.sync.watchPollingIntervalSeconds }),
     excludes: [...new Set(root.excludes)]
   }))
 }

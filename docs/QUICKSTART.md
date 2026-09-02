@@ -202,6 +202,21 @@ The default is 2,000,000 entries and is passed when a new Mutagen session is cre
 `devbox status` makes a session's `lastError`, problems, and conflicts visible and
 reports the sync state as `degraded` instead of claiming readiness.
 
+To change only Mutagen's watch detection cadence for a profile, use the optional
+per-profile override:
+
+```sh
+devbox profile sync-watch-polling-interval show
+devbox profile sync-watch-polling-interval set 60
+devbox profile sync-watch-polling-interval --clear
+```
+
+The unset value keeps the unchanged 10-second default. This does not add ignores, reduce
+the max-entry count, or shrink the full configured `~/exowatt` two-way-safe tree; it only
+changes how often polling detects changes. The value is applied when a new session is
+created. Disable and pair again to recreate existing sessions; Devbox will not silently
+adopt an existing session whose effective interval differs or cannot be verified.
+
 ### Git roaming (Phase 1)
 
 For an already-real pair of clone sets, use `--git-roaming --dry-run --json` before

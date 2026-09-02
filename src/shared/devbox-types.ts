@@ -1,5 +1,6 @@
 export const DEVBOX_PROFILE_SCHEMA_VERSION = 3 as const
 export const DEVBOX_DEFAULT_MAX_ENTRY_COUNT = 2_000_000 as const
+export const DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS = 10 as const
 export type DevboxProfileSchemaVersion = 1 | 2 | typeof DEVBOX_PROFILE_SCHEMA_VERSION
 
 export type DevboxGitRoamingIgnore = {
@@ -125,6 +126,8 @@ export type DevboxSyncConfig = {
   excludes: readonly string[]
   /** Maximum entries Mutagen may scan when a new session is created. */
   maxEntryCount?: number
+  /** Optional Mutagen watch polling override; absent means the 10-second default. */
+  watchPollingIntervalSeconds?: number
 }
 export type DevboxToolchainLockReference = { lockId: string; lockSha256: string }
 export type DevboxCredentialCapabilityDeclaration =

@@ -31,6 +31,7 @@ export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRe
       remoteRoot: profile.roots.remoteRoot,
       mode: item.mode === 'two-way-safe' ? 'two-way-safe' : 'directional',
       maxEntryCount: profile.sync.maxEntryCount,
+      ...(profile.sync.watchPollingIntervalSeconds === undefined ? {} : { watchPollingIntervalSeconds: profile.sync.watchPollingIntervalSeconds }),
       excludes: [...new Set([
         ...profile.sync.excludes,
         ...item.excludes,

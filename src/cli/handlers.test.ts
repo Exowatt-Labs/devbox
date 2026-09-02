@@ -33,6 +33,8 @@ function fixture() {
     showProfileShellDir: vi.fn((profileId) => ({ profileId, shellDir: null })),
     setProfileMaxEntryCount: vi.fn(async (profileId, maxEntryCount) => ({ profileId, maxEntryCount: maxEntryCount ?? 2_000_000 })),
     showProfileMaxEntryCount: vi.fn((profileId) => ({ profileId, maxEntryCount: 2_000_000 })),
+    setProfileWatchPollingInterval: vi.fn(async (profileId, watchPollingIntervalSeconds) => ({ profileId, watchPollingIntervalSeconds: watchPollingIntervalSeconds ?? null, effectiveWatchPollingIntervalSeconds: watchPollingIntervalSeconds ?? 10 })),
+    showProfileWatchPollingInterval: vi.fn((profileId) => ({ profileId, watchPollingIntervalSeconds: null, effectiveWatchPollingIntervalSeconds: 10 })),
     addProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'add' as const, patterns: [], requiresRePair: true, message: '' })),
     listProfileIgnores: vi.fn(() => ({ profileId: 'p1', action: 'list' as const, patterns: [], requiresRePair: true, message: '' })),
     removeProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'rm' as const, patterns: [], requiresRePair: true, message: '' })),
@@ -187,6 +189,22 @@ describe('standalone Devbox handlers', () => {
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(1, 'p1', '/home/felipe')
     expect(service.showProfileShellDir).toHaveBeenCalledWith('p1')
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(2, 'p1', undefined)
+  })
+
+  it('maps profile watch polling interval set/show/clear and rejects invalid values', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile sync-watch-polling-interval set']({
+      ...context(service, { profile: 'p1' }), positionalArgs: ['60']
+    })
+    await DEVBOX_HANDLERS['profile sync-watch-polling-interval show'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile sync-watch-polling-interval'](context(service, { profile: 'p1', clear: true }))
+    expect(service.setProfileWatchPollingInterval).toHaveBeenNthCalledWith(1, 'p1', 60)
+    expect(service.showProfileWatchPollingInterval).toHaveBeenCalledWith('p1')
+    expect(service.setProfileWatchPollingInterval).toHaveBeenNthCalledWith(2, 'p1', undefined)
+    await expect(DEVBOX_HANDLERS['profile sync-watch-polling-interval set']({
+      ...context(service, { profile: 'p1' }), positionalArgs: ['0']
+    })).rejects.toThrow('positive safe integer')
   })
 
   it('maps profile credential enable/disable/show and repeatable excludes', async () => {

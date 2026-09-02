@@ -12,6 +12,7 @@ import {
   table
 } from './format-sections'
 import { renderPasteStage } from './format-paste'
+import { renderProfileCreateStage } from './format-profile-create'
 import { createPresentation, type PresentationOptions } from './presentation'
 
 export function formatDevboxStage(
@@ -138,6 +139,10 @@ export function formatDevboxStage(
       maxEntryCount: stringValue(record.maxEntryCount)
     }))
     status = { kind: 'success', message: 'Synchronization entry cap updated' }
+  } else if (command.startsWith('profile sync-watch-polling-interval')) {
+    body.push(keyValue(presentation, 'Synchronization setting', { profile: stringValue(record.profileId), override: typeof record.watchPollingIntervalSeconds === 'number' ? `${record.watchPollingIntervalSeconds}s` : 'none (default)', effective: `${stringValue(record.effectiveWatchPollingIntervalSeconds)}s` }))
+    status = { kind: 'success', message: 'Watch polling interval updated' }
+    trailing = 'Only new Mutagen sessions use this interval; disable and pair to recreate an existing session. The full configured tree and entry cap are unchanged.'
   } else if (command.startsWith('profile ignore')) {
     const patterns = Array.isArray(record.patterns) ? record.patterns.map(asRecord) : []
     body.push(keyValue(presentation, 'Ignore rules', {
@@ -191,28 +196,9 @@ export function formatDevboxStage(
     status = rendered.status
     trailing = rendered.trailing
   } else if (command === 'profile create') {
-    const profile = asRecord(record.profile)
-    const identity = asRecord(asRecord(profile.sshTarget).identity)
-    const roots = asRecord(profile.roots)
-    body.push(
-      keyValue(presentation, 'Profile', {
-        profile: stringValue(profile.id),
-        displayName: stringValue(profile.displayName, stringValue(profile.id)),
-        host: stringValue(identity.host),
-        username: stringValue(identity.username),
-        localRoot: stringValue(roots.localRoot),
-        remoteRoot: stringValue(roots.remoteRoot)
-      }),
-      keyValue(presentation, 'Enrollment', {
-        knownHostsFile: stringValue(record.knownHostsFile),
-        fingerprints: Array.isArray(record.fingerprints) ? record.fingerprints.length : 0,
-        dryRun: record.dryRun === true ? 'yes' : 'no'
-      })
-    )
-    status = {
-      kind: 'success',
-      message: record.dryRun === true ? 'Profile enrollment preview ready' : 'Profile enrolled'
-    }
+    const rendered = renderProfileCreateStage(presentation, record)
+    body.push(...rendered.body)
+    status = rendered.status
   } else if (command === 'ports open') {
     body.push(keyValue(presentation, 'Forwarded port', {
       profile: stringValue(record.profileId),

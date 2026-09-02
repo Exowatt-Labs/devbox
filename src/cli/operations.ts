@@ -23,11 +23,12 @@ import {
   showDevboxProfileShellDir,
   setDevboxProfileMaxEntryCount,
   showDevboxProfileMaxEntryCount,
+  setDevboxProfileWatchPollingInterval, showDevboxProfileWatchPollingInterval,
   useDevboxProfile,
   type DevboxProfileEnvFileResult,
   type DevboxProfileListResult,
   type DevboxProfileShellDirResult,
-  type DevboxProfileMaxEntryCountResult,
+  type DevboxProfileMaxEntryCountResult, type DevboxProfileWatchPollingIntervalResult,
   type DevboxProfileUseResult
 } from './profile-preferences'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
@@ -122,6 +123,7 @@ export type DevboxServiceLike = {
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult
   setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult>
   showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult
+  setProfileWatchPollingInterval(profileId: string, watchPollingIntervalSeconds: number | undefined): Promise<DevboxProfileWatchPollingIntervalResult>; showProfileWatchPollingInterval(profileId: string): DevboxProfileWatchPollingIntervalResult
   addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult>
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult
   removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult>
@@ -270,6 +272,10 @@ export class DevboxService implements DevboxServiceLike {
   async setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult> { return setDevboxProfileMaxEntryCount(this.profileRoot, this.env, profileId, maxEntryCount) }
 
   showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult { return showDevboxProfileMaxEntryCount(this.profileRoot, this.env, profileId) }
+
+  async setProfileWatchPollingInterval(profileId: string, watchPollingIntervalSeconds: number | undefined): Promise<DevboxProfileWatchPollingIntervalResult> { return setDevboxProfileWatchPollingInterval(this.profileRoot, this.env, profileId, watchPollingIntervalSeconds) }
+
+  showProfileWatchPollingInterval(profileId: string): DevboxProfileWatchPollingIntervalResult { return showDevboxProfileWatchPollingInterval(this.profileRoot, this.env, profileId) }
 
   async addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult> { return addProfileIgnores(this.profileRoot, this.env, profileId, patterns, rootClass) }
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult { return listProfileIgnores(this.profileRoot, this.env, profileId) }

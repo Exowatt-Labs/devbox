@@ -13,6 +13,7 @@ import { runWithCancellation } from './run-cancellation'
 import { DEVBOX_PROFILE_CREDENTIAL_HANDLERS } from './profile-credentials-handlers'
 import { DEVBOX_PROFILE_PASTE_HANDLERS } from './profile-paste-handlers'
 import { DEVBOX_PROFILE_CREATE_HANDLERS } from './profile-create-handler'
+import { DEVBOX_PROFILE_WATCH_POLLING_HANDLERS } from './profile-watch-polling-handlers'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -200,6 +201,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
   ...DEVBOX_PROFILE_CREDENTIAL_HANDLERS,
   ...DEVBOX_PROFILE_PASTE_HANDLERS,
   ...DEVBOX_PROFILE_CREATE_HANDLERS,
+  ...DEVBOX_PROFILE_WATCH_POLLING_HANDLERS,
   handoff: async ({ flags, service, json }) => {
     const target = getRequiredStringFlag(flags, 'to')
     if (target !== 'local' && target !== 'remote') {

@@ -1,6 +1,5 @@
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import {
-  DEVBOX_MUTAGEN_MODES,
   DEVBOX_SYNC_BACKEND_LABEL,
   DEVBOX_SYNC_PROFILE_LABEL,
   DEVBOX_SYNC_ROOT_CLASS_LABEL,
@@ -10,6 +9,8 @@ import {
   type DevboxSyncSessionIdentity
 } from './devbox-sync-backend'
 import type { MutagenCreateSessionOptions, MutagenSessionRecord } from './mutagen-cli'
+import { pollingIntervalCompatibility } from './mutagen-sync-backend-compatibility'
+import { isValidMutagenSyncCreateRequest } from './mutagen-sync-backend-validation'
 import type { MutagenSyncBackendState } from './mutagen-sync-backend-state'
 import { phaseFor, recordObservation, watchMode } from './mutagen-sync-backend-status-mapping'
 
@@ -74,6 +75,10 @@ export async function create(
     throw operationRejected(state.profileId, 'root-class-session-identity-mismatch')
   }
   if (existing) {
+    const compatibility = pollingIntervalCompatibility(existing, request)
+    if (compatibility) {
+      throw operationRejected(state.profileId, compatibility)
+    }
     adopt(state, request, existing)
     return state.session as DevboxSyncSessionIdentity
   }
@@ -85,6 +90,7 @@ export async function create(
     name: `devbox-${request.rootClassId}-${request.sessionId}`,
     labels: labelsFor(request),
     maxEntryCount: request.maxEntryCount,
+    pollingIntervalSeconds: request.watchPollingIntervalSeconds,
     excludes: request.excludes,
     exclusionPolicy: request.exclusionPolicy
   }
@@ -106,7 +112,8 @@ export async function observe(
   const matching = owned.find(
     (candidate) =>
       candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === request.sessionId &&
-      candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === request.rootClassId
+      candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === request.rootClassId &&
+      pollingIntervalCompatibility(candidate, request) === null
   )
   if (matching) {
     adopt(state, request, matching)
@@ -229,15 +236,7 @@ export async function shutdownForDisable(state: MutagenSyncBackendState): Promis
 }
 
 function validateRequest(state: MutagenSyncBackendState, request: DevboxSyncCreateRequest): void {
-  if (
-    request.profileId !== state.profileId ||
-    !request.sessionId ||
-    !request.rootClassId ||
-    !request.localRoot ||
-    !request.remoteRoot ||
-    !DEVBOX_MUTAGEN_MODES.has(request.mode) ||
-    request.direction !== undefined
-  ) {
+  if (!isValidMutagenSyncCreateRequest(state.profileId, request)) {
     throw operationRejected(state.profileId, 'mutagen-two-way-safe-request')
   }
 }
@@ -255,7 +254,8 @@ export async function refreshCurrent(state: MutagenSyncBackendState): Promise<vo
     const matching = owned.find(
       (candidate) =>
         candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === state.request?.sessionId &&
-        candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === state.request?.rootClassId
+        candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === state.request?.rootClassId &&
+        pollingIntervalCompatibility(candidate, state.request) === null
     )
     if (matching) {
       adopt(state, state.request, matching)

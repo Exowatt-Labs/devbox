@@ -182,6 +182,23 @@ session is created. Changing it never re-pairs, disables, terminates, or refresh
 current session. The default is intentionally high enough for large workspaces; an
 operator can set a smaller value for a throwaway profile to make scan failures visible.
 
+Mutagen watch detection cadence is also an optional profile preference:
+
+```bash
+devbox profile sync-watch-polling-interval show --profile <profile-id>
+devbox profile sync-watch-polling-interval set 60 --profile <profile-id>
+devbox profile sync-watch-polling-interval --clear --profile <profile-id>
+```
+
+The value is stored at `sync.watchPollingIntervalSeconds`. When it is absent, Devbox
+continues to use the unchanged global `10`-second Mutagen default; `60` means Mutagen
+receives `--watch-polling-interval=60` when a new session is created. This setting changes
+only watch detection cadence: the full configured `~/exowatt` two-way-safe tree remains
+synced with the existing exclusion policy, and the `sync.maxEntryCount` behavior remains
+2,000,000 by default. It does not add ignores or reduce the sync scope. Existing sessions
+are not silently adopted when their effective interval differs or Mutagen does not expose
+an interval to verify; disable the profile and pair it again to recreate those sessions.
+
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned
 sync supervisor, and returns status. It is not a second SSH client: the CLI calls

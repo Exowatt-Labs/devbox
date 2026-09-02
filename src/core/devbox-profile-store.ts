@@ -178,7 +178,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   const validSync =
     object(sync) &&
     safeId(sync.defaultClassId) &&
-    (sync.maxEntryCount === undefined || (integer(sync.maxEntryCount) && sync.maxEntryCount > 0)) &&
+    (sync.maxEntryCount === undefined || (integer(sync.maxEntryCount) && sync.maxEntryCount > 0)) && (sync.watchPollingIntervalSeconds === undefined || (integer(sync.watchPollingIntervalSeconds) && sync.watchPollingIntervalSeconds > 0)) &&
     Array.isArray(sync.excludes) &&
     sync.excludes.every(relative) &&
     classes.every(validSyncClass) &&

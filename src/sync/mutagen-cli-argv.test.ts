@@ -33,6 +33,31 @@ describe('Mutagen CLI argv', () => {
     expect(ignoreArguments.every((argument) => !argument.startsWith('--ignore=- '))).toBe(true)
   })
 
+  it('renders a profile watch polling override without changing entry limits or exclusions', () => {
+    const args = buildMutagenCreateArgs(
+      {
+        profileId: 'profile-one',
+        sessionId: 'session-one',
+        rootClassId: 'working',
+        localRoot: '/local/project',
+        remoteRoot: '/remote/project',
+        mode: 'two-way-safe',
+        watchPollingIntervalSeconds: 60,
+        maxEntryCount: 2_000_000,
+        excludes: ['project-specific/']
+      },
+      {
+        remoteEndpoint: 'user@example:/remote/project',
+        name: 'session-one',
+        labels: {}
+      }
+    )
+    expect(args).toContain('--watch-polling-interval=60')
+    expect(args).toContain('--max-entry-count=2000000')
+    expect(args).toContain('--ignore=project-specific/')
+    expect(args).not.toContain('--watch-polling-interval=10')
+  })
+
   it('renders resolved mode with only explicit exclusions', () => {
     const args = buildMutagenCreateArgs(
       {

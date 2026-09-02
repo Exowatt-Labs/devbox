@@ -128,7 +128,8 @@ class FakeMutagenClient implements MutagenSessionClient {
     const created = rawSession({
       identifier: `mutagen-created-${this.nextIdentifier++}`,
       name: options.name,
-      labels: options.labels
+      labels: options.labels,
+      watch: { mode: 'portable', native: true, pollingInterval: options.pollingIntervalSeconds ?? 10 }
     })
     this.sessions.push(created)
     return created
@@ -241,6 +242,29 @@ describe('MutagenSyncBackend', () => {
     const backend = makeBackend(cli)
     await backend.create(request)
     expect(cli.created[0]).toMatchObject({ maxEntryCount: 234_567 })
+  })
+
+  it('passes the profile watch polling override to new Mutagen sessions', async () => {
+    const cli = new FakeMutagenClient()
+    const backend = makeBackend(cli)
+    await backend.create({ ...request, watchPollingIntervalSeconds: 60 })
+    expect(cli.created[0]).toMatchObject({ pollingIntervalSeconds: 60 })
+  })
+
+  it('refuses to adopt a session with a mismatched or unverifiable polling interval', async () => {
+    const mismatched = makeBackend(new FakeMutagenClient([rawSession()]))
+    await expect(mismatched.create({ ...request, watchPollingIntervalSeconds: 60 })).rejects.toMatchObject({
+      code: 'operation_conflict',
+      context: { field: 'watch-polling-interval-mismatch' }
+    })
+
+    const unverifiable = makeBackend(new FakeMutagenClient([rawSession({
+      watch: { mode: 'portable', native: true, pollingInterval: null }
+    })]))
+    await expect(unverifiable.create(request)).rejects.toMatchObject({
+      code: 'operation_conflict',
+      context: { field: 'watch-polling-interval-unverified' }
+    })
   })
 
   it('accepts resolved mode and reports a non-degraded capability', async () => {
