@@ -1,4 +1,5 @@
 import type { MutagenReleasePlatform } from './mutagen-release-pins'
+import type { DevboxSyncExclusionPolicy } from './devbox-sync-backend'
 import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT } from '../shared/devbox-types'
 import type { DevboxToolchainLockV1 } from '../shared/devbox-toolchain-lock'
 import type { MutagenCli } from './mutagen-cli'
@@ -61,6 +62,7 @@ export type MutagenCreateSessionOptions = {
   name: string
   labels: Readonly<Record<string, string>>
   excludes?: readonly string[]
+  exclusionPolicy?: DevboxSyncExclusionPolicy
   maxEntryCount?: number
   maxStagingFileSize?: string
   watchMode?: 'portable' | 'force-poll' | 'no-watch'

@@ -905,7 +905,8 @@ These are not deferred promises; they are safety boundaries:
   wrapper as kernel-level fencing;
 - syncing credentials, SSH private keys, OAuth state, agent sessions, package stores,
   caches, databases, sockets, `.worktrees/`, ISO/archive/media output, or generated
-  build output;
+  build output; OAuth token caches are now an explicit opt-in exception via
+  [`devbox profile credentials`](../devbox.md#sync-and-its-safety-model).
 - making the old additive `sync-exowatt-workspace.sh` a second roaming backend;
 - claiming that local stashes, reflogs, private branches, or unpushed commits roam;
 - using a Dockerized PostgreSQL or any containerized database in tests or validation;

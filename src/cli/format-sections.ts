@@ -230,15 +230,20 @@ export function renderResult(
   title: string,
   status: { readonly kind: StatusKind; readonly message: string },
   body: readonly string[],
-  operationId: string
+  operationId: string,
+  trailing?: string
 ): string {
   const operationLines = presentation.wrap(`operationKey: ${operationId}`)
     .map((line) => presentation.style(line, 'muted'))
+  const trailingLines = trailing === undefined
+    ? []
+    : ['', ...presentation.wrap(trailing).map((line) => presentation.style(line, 'accent'))]
   return [
     presentation.title(title),
     presentation.status(status.kind, status.message),
     ...body.flatMap((item) => ['', item]),
     '',
-    ...operationLines
+    ...operationLines,
+    ...trailingLines
   ].join('\n')
 }

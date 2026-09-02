@@ -79,7 +79,7 @@ export function start(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisorS
     for (const request of runtime.requests) {
       const result = await createBackend(runtime.options, runtime.profileId, request)
       runtime.fallbackDegradation = result.fallbackDegradation ?? runtime.fallbackDegradation
-      runtime.backends.set(request.rootClassId, result.backend)
+      runtime.backends.set(request.sessionId, result.backend)
     }
     runtime.started = true
     startTimer(runtime)
@@ -133,11 +133,11 @@ export async function shutdownForDisable(runtime: SupervisorRuntime): Promise<vo
       for (const request of runtime.requests) {
         const result = await createObservationBackend(runtime.options, runtime.profileId, request)
         runtime.fallbackDegradation = result.fallbackDegradation ?? runtime.fallbackDegradation
-        observed.set(request.rootClassId, result.backend)
+        observed.set(request.sessionId, result.backend)
       }
       runtime.backends.clear()
-      for (const [rootClassId, backend] of observed) {
-        runtime.backends.set(rootClassId, backend)
+      for (const [sessionId, backend] of observed) {
+        runtime.backends.set(sessionId, backend)
       }
     }
     await terminateOwnedSessionsForDisable(runtime)
@@ -177,7 +177,7 @@ async function observe(runtime: SupervisorRuntime): Promise<DevboxSyncSupervisor
       if (result.backend.observe) {
         await result.backend.observe(request)
       }
-      observed.set(request.rootClassId, result.backend)
+      observed.set(request.sessionId, result.backend)
     }
     return refreshStatus(runtime, false, observed, true)
   })

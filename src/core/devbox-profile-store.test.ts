@@ -104,6 +104,58 @@ describe('DevboxProfileStore', () => {
     expect(normalizeDevboxProfile({ ...profile, shellDir: 'relative' })).toMatchObject({ ok: false, reason: 'malformed' })
   })
 
+  it('round-trips a normalized credential sync configuration', () => {
+    const rootDir = join(temporaryRoot(), 'profiles')
+    const store = new DevboxProfileStore({ rootDir })
+    const credentialSync = {
+      enabled: true,
+      roots: [
+        { id: 'z-root', localRoot: '/local/z', remoteRoot: '/remote/z', excludes: ['*.log', '*.log'] },
+        { id: 'a-root', localRoot: '/local/a', remoteRoot: '/remote/a', excludes: ['first'] }
+      ]
+    }
+    const saved = store.saveProfile({ ...profile, credentialSync })
+    expect(saved).toMatchObject({
+      status: 'saved',
+      profile: {
+        credentialSync: {
+          enabled: true,
+          roots: [
+            { id: 'a-root', excludes: ['first'] },
+            { id: 'z-root', excludes: ['*.log'] }
+          ]
+        }
+      }
+    })
+    expect(saved.status).toBe('saved')
+    if (saved.status === 'saved') {
+      expect(store.loadProfile('profile-1')).toEqual({ status: 'loaded', profile: saved.profile })
+    }
+  })
+
+  it('loads a legacy profile without credential sync unchanged', () => {
+    const result = normalizeDevboxProfile(profile)
+    expect(result).toMatchObject({ ok: true })
+    if (result.ok) {
+      expect(result.profile).not.toHaveProperty('credentialSync')
+    }
+  })
+
+  it('rejects malformed credential sync data', () => {
+    const malformed = {
+      ...profile,
+      credentialSync: {
+        enabled: true,
+        roots: [{ id: 'bad root', localRoot: 'relative', remoteRoot: '/remote', excludes: [] }]
+      }
+    }
+    expect(normalizeDevboxProfile(malformed)).toMatchObject({ ok: false, reason: 'malformed' })
+    expect(new DevboxProfileStore({ rootDir: join(temporaryRoot(), 'profiles') }).saveProfile(malformed)).toMatchObject({
+      status: 'disabled',
+      reason: 'malformed-profile'
+    })
+  })
+
   it('round-trips an absolute local credential env-file path without storing values', () => {
     const rootDir = join(temporaryRoot(), 'profiles')
     const store = new DevboxProfileStore({ rootDir })

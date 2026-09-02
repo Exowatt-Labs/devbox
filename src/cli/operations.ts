@@ -8,6 +8,13 @@ import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { MutagenCli } from '../sync/mutagen-cli'
 import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from './profile-create'
 import { addProfileIgnores, listProfileIgnores, removeProfileIgnores, type DevboxProfileIgnoreResult } from './profile-ignore'
+import {
+  disableDevboxProfileCredentials,
+  enableDevboxProfileCredentials,
+  showDevboxProfileCredentials,
+  type DevboxProfileCredentialsOptions,
+  type DevboxProfileCredentialsResult
+} from './profile-credentials'
 import { runPreflight } from './preflight'
 export { operationKey } from './operation-key'
 import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunInventory, type DevboxProfileRuntime } from './service-runtime'
@@ -123,6 +130,9 @@ export type DevboxServiceLike = {
   addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult>
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult
   removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult>
+  enableProfileCredentials(profileId: string, options?: DevboxProfileCredentialsOptions): Promise<DevboxProfileCredentialsResult>
+  disableProfileCredentials(profileId: string): Promise<DevboxProfileCredentialsResult>
+  showProfileCredentials(profileId: string): DevboxProfileCredentialsResult
   preflight(profileId: string): Promise<DevboxPreflightResult>
   dispose?: () => Promise<void>
 }
@@ -266,6 +276,18 @@ export class DevboxService implements DevboxServiceLike {
   async addProfileIgnores(profileId: string, patterns: readonly string[], rootClass?: string): Promise<DevboxProfileIgnoreResult> { return addProfileIgnores(this.profileRoot, this.env, profileId, patterns, rootClass) }
   listProfileIgnores(profileId: string): DevboxProfileIgnoreResult { return listProfileIgnores(this.profileRoot, this.env, profileId) }
   async removeProfileIgnores(profileId: string, patterns: readonly string[]): Promise<DevboxProfileIgnoreResult> { return removeProfileIgnores(this.profileRoot, this.env, profileId, patterns) }
+
+  async enableProfileCredentials(profileId: string, options?: DevboxProfileCredentialsOptions): Promise<DevboxProfileCredentialsResult> {
+    return enableDevboxProfileCredentials(this.profileRoot, this.env, profileId, options)
+  }
+
+  disableProfileCredentials(profileId: string): Promise<DevboxProfileCredentialsResult> {
+    return Promise.resolve(disableDevboxProfileCredentials(this.profileRoot, this.env, profileId))
+  }
+
+  showProfileCredentials(profileId: string): DevboxProfileCredentialsResult {
+    return showDevboxProfileCredentials(this.profileRoot, this.env, profileId)
+  }
 
   async preflight(profileId: string): Promise<DevboxPreflightResult> {
     return runPreflight(profileId, { profileRoot: this.profileRoot, env: this.env })

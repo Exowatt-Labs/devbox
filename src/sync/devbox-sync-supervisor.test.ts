@@ -141,6 +141,26 @@ describe('DevboxSyncSupervisor', () => {
     expect(backend.calls.filter((call) => call === 'create')).toHaveLength(1)
   })
 
+  it('keeps separate backends for requests sharing a root class', async () => {
+    const firstBackend = new FakeBackend()
+    const secondBackend = new FakeBackend()
+    const supervisor = new DevboxSyncSupervisor({
+      profileId: 'p1',
+      requests: [
+        { ...request, sessionId: 'credentials-1', rootClassId: 'credentials' },
+        { ...request, sessionId: 'credentials-2', rootClassId: 'credentials' }
+      ],
+      backendFactory: (input) => input.sessionId === 'credentials-1' ? firstBackend : secondBackend,
+      statusIntervalMs: 0
+    })
+
+    const result = await supervisor.start()
+
+    expect(result.sessions).toHaveLength(2)
+    expect(firstBackend.calls).toContain('create')
+    expect(secondBackend.calls).toContain('create')
+  })
+
   it('exposes polling SLOs without tightening the polling interval', async () => {
     const backend = new FakeBackend()
     backend.current = status({ watchMode: 'Polling' })

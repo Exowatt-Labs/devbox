@@ -19,7 +19,8 @@ export type DevboxSyncWatchMode = 'Native' | 'Polling' | 'None'
 export type DevboxSyncFreshness = 'fresh' | 'stale' | 'unknown'
 export type DevboxSyncCapability = 'two-way-safe' | 'degraded-directional'
 export type DevboxSyncDirection = 'local-to-remote' | 'remote-to-local'
-export type DevboxSyncRequestedMode = 'two-way-safe' | 'directional'
+export type DevboxSyncRequestedMode = 'two-way-safe' | 'two-way-resolved' | 'directional'
+export type DevboxSyncExclusionPolicy = 'default' | 'explicit-only'
 
 export type DevboxSyncLagObservation = {
   observedAt: number
@@ -53,6 +54,7 @@ export type DevboxSyncCreateRequest = {
   remoteRoot: string
   mode: DevboxSyncRequestedMode
   direction?: DevboxSyncDirection
+  exclusionPolicy?: DevboxSyncExclusionPolicy
   maxEntryCount?: number
   excludes?: readonly string[]
 }

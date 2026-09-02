@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { DevboxProfileStore } from './devbox-profile-store'
 import { DevboxOrchestrator } from './devbox-orchestrator'
+import { devboxSyncRequests } from './devbox-orchestrator-actions'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 
 const profile: DevboxProfileV1 = {
@@ -79,6 +80,38 @@ function fakeSupervisor(counters: {
 }
 
 describe('DevboxOrchestrator', () => {
+  it('appends credential requests after unchanged portable requests', () => {
+    const portableRequests = devboxSyncRequests(profile)
+    const requests = devboxSyncRequests({
+      ...profile,
+      credentialSync: {
+        enabled: true,
+        roots: [
+          {
+            id: 'mcp-auth',
+            localRoot: '/local/.mcp-auth',
+            remoteRoot: '/remote/.mcp-auth',
+            excludes: ['*_lock.json']
+          }
+        ]
+      }
+    })
+
+    expect(requests.slice(0, portableRequests.length)).toEqual(portableRequests)
+    expect(requests).toHaveLength(portableRequests.length + 1)
+    expect(requests.at(-1)).toEqual({
+      profileId: 'profile-1',
+      sessionId: 'profile-1-credentials-mcp-auth',
+      rootClassId: 'credentials',
+      localRoot: '/local/.mcp-auth',
+      remoteRoot: '/remote/.mcp-auth',
+      mode: 'two-way-resolved',
+      exclusionPolicy: 'explicit-only',
+      maxEntryCount: 20_000,
+      excludes: ['*_lock.json']
+    })
+  })
+
   it('forwards enabled job inspection, cancellation, and log tails', async () => {
     const statusResult = {
       id: 'job-1',

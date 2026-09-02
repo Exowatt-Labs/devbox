@@ -170,6 +170,24 @@ export const COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: COMMON
   },
   {
+    path: ['profile', 'credentials', 'enable'],
+    summary: 'Enable opt-in MCP credential roaming for a profile',
+    usage: 'devbox profile credentials enable [--profile <id>] [--local-root <abs>] [--remote-root <abs>] [--exclude <pattern>]... [--json]',
+    allowedFlags: [...COMMON, 'local-root', 'remote-root', 'exclude']
+  },
+  {
+    path: ['profile', 'credentials', 'disable'],
+    summary: 'Disable MCP credential roaming for a profile',
+    usage: 'devbox profile credentials disable [--profile <id>] [--json]',
+    allowedFlags: JSON
+  },
+  {
+    path: ['profile', 'credentials', 'show'],
+    summary: 'Show MCP credential roaming for a profile',
+    usage: 'devbox profile credentials show [--profile <id>] [--json]',
+    allowedFlags: JSON
+  },
+  {
     path: ['profile', 'create'],
     summary: 'Enroll a pinned SSH Devbox profile',
     usage:

@@ -109,7 +109,7 @@ export class MutagenCli {
   ): Promise<MutagenSessionRecord> {
     if (
       request.profileId !== this.profileId ||
-      request.mode !== 'two-way-safe' ||
+      (request.mode !== 'two-way-safe' && request.mode !== 'two-way-resolved') ||
       !options.remoteEndpoint ||
       options.remoteEndpoint.startsWith('-') ||
       !options.name ||

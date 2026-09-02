@@ -160,6 +160,26 @@ describe('RsyncSyncBackend', () => {
     }
   })
 
+  it('omits base exclusions for explicit-only roots', async () => {
+    const commandRunner = vi.fn<RsyncCommandRunner>().mockResolvedValue({
+      exitCode: 0,
+      stdout: '',
+      stderr: ''
+    })
+    const { backend } = makeBackend({ commandRunner })
+    await backend.create({
+      ...request,
+      exclusionPolicy: 'explicit-only',
+      excludes: ['*_lock.json']
+    })
+    await backend.flush()
+
+    const [, args] = commandRunner.mock.calls[0] ?? []
+    expect(args).toEqual(expect.arrayContaining(['--filter', '- *_lock.json']))
+    expect(args).not.toContain('- .git/')
+    expect(args).not.toContain('- **/*token*')
+  })
+
   it('classifies an ENOSPC diagnostic even when rsync uses another exit code', async () => {
     const commandRunner = vi.fn<RsyncCommandRunner>().mockResolvedValue({
       exitCode: 1,

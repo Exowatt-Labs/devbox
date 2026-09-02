@@ -220,23 +220,42 @@ replica:
 | Git durable state          | rsync fallback, checkpoint-only                          |
 | Session durable state      | rsync fallback, authority-only                           |
 | Generated state            | rsync fallback, rebuild-on-host                          |
-| Credentials                | rsync fallback, broker-only                              |
+| Credentials                | Mutagen (opt-in), two-way-resolved, allow-listed roots  |
 | Stateful services          | rsync fallback, host-local                               |
 | Unsupported data           | rsync fallback, excluded                                 |
 
 Only `portable-working` and `portable-declarative` classes are turned into hot sync
-requests by the current orchestrator. `.git`, active Phi sessions, credentials, OAuth
-state, databases, sockets, package stores, virtual environments, and generated/build
-outputs are excluded from the generic working-file channel. The shared exclusion policy
-also excludes common secret-like names and key material. Path-name detection is not a
-promise that an embedded secret in an ordinary-looking source file will be found.
+requests by default. `.git`, active Phi sessions, credentials, OAuth state, databases,
+sockets, package stores, virtual environments, and generated/build outputs remain
+excluded from the generic working-file channel. Credential roaming is an explicit opt-in
+exception: `~/.mcp-auth` is the MCP OAuth token cache shared by phi's native MCP OAuth
+and `mcp-remote`, so one allow-listed root covers Slack plus google, platform-ops, and
+serval. Credential roots use `two-way-resolved` with alpha (the laptop) as the winner;
+this matches Slack's rotating refresh tokens. A rare double-refresh can still require
+one re-login. Transient files `*_lock.json`, `*_debug.log`, `*_code_verifier.txt`, and
+`*.stale-*` (plus `.DS_Store`) are excluded. For an allow-listed credential root only,
+the base secret-name exclusions are bypassed; the root's explicit exclusions still
+apply. Credential roaming is disabled until enabled for a profile:
+
+```bash
+devbox profile credentials enable  [--profile <id>] \
+  [--local-root <abs>] [--remote-root <abs>] [--exclude <pattern>]... [--json]
+devbox profile credentials disable [--profile <id>] [--json]
+devbox profile credentials show    [--profile <id>] [--json]
+```
+
+Enable defaults to the local `~/.mcp-auth` and the remote `$HOME/.mcp-auth`; use the
+root flags when those paths differ. Path-name detection is not a promise that an
+embedded secret in an ordinary-looking source file will be found.
 
 ### Mutagen: the safe backend
 
 Mutagen is the intended hot backend for portable working and declarative files. Its
 session is configured as `two-way-safe`, with VCS ignored, neighboring staging, portable
 permissions/symlinks, a profile-configured entry count (2,000,000 by default), and
-app-owned labels. A modify/modify,
+app-owned labels. Credential roots are the documented exception: they are opt-in
+allow-listed roots using `two-way-resolved`, while `two-way-safe` remains the rule for
+working files. A modify/modify,
 delete/modify, type, permission, case, or Unicode conflict must remain visible; the
 backend must not silently choose a last writer. The app-private Mutagen namespace is
 separate from unrelated user Mutagen sessions, and the SSH transport is bound to the

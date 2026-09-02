@@ -29,6 +29,16 @@ export type DevboxSshIdentity = {
 }
 export type DevboxSshTargetReference = { targetId: string; identity: DevboxSshIdentity }
 export type DevboxRootPair = { localRoot: string; remoteRoot: string }
+export type DevboxCredentialSyncRoot = {
+  id: string
+  localRoot: string
+  remoteRoot: string
+  excludes: readonly string[]
+}
+export type DevboxCredentialSyncConfig = {
+  enabled: boolean
+  roots: readonly DevboxCredentialSyncRoot[]
+}
 export type DevboxSyncBackend = 'mutagen' | 'rsync-fallback'
 export type DevboxSyncClassConfig =
   | {
@@ -137,6 +147,8 @@ export type DevboxProfileV1 = {
   sync: DevboxSyncConfig
   /** Version 1 profiles omit this field and are migrated to a disabled contract. */
   gitRoaming?: DevboxGitRoamingConfig
+  /** Optional per-root credential sync; absent means disabled. */
+  credentialSync?: DevboxCredentialSyncConfig
   credentials: readonly DevboxCredentialCapabilityDeclaration[]
   defaultAuthority: DevboxDefaultAuthority
   projectDefaults: DevboxProjectDefaults

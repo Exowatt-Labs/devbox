@@ -70,7 +70,12 @@ ANSI colour, while `FORCE_COLOR=0`/`false`/`no` disables it.
 Use `--profile <id>` when selecting a different profile on a multi-profile machine;
 `DEVBOX_PROFILE` and `devbox profile use <id>` also set the default. For local-authoritative
 credentials, set once with `devbox profile env-file set ~/.pi/agent/phi.env`; values are
-streamed ephemerally to VM tmpfs for shells and jobs.
+streamed ephemerally to VM tmpfs for shells and jobs. MCP OAuth credential roaming is
+disabled by default; opt in the shared `~/.mcp-auth` cache for a profile with:
+
+```sh
+devbox profile credentials enable --profile <profile-id>
+```
 
 Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),

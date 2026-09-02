@@ -24,6 +24,7 @@ export function formatDevboxStage(
   const body: string[] = []
   let title = commandTitle(command)
   let status = resultStatus(record, command)
+  let trailing: string | undefined
 
   if (['pair', 'status', 'disable', 'sync'].includes(command)) {
     title = command === 'status' ? 'Devbox profile status' : `Devbox ${command}`
@@ -164,6 +165,23 @@ export function formatDevboxStage(
     status = record.requiresRePair === true
       ? { kind: 'warning', message: 'Ignore rules updated; re-pair required' }
       : { kind: 'success', message: 'Ignore rules updated' }
+  } else if (command.startsWith('profile credentials')) {
+    const roots = Array.isArray(record.roots) ? record.roots.map(asRecord) : []
+    const enabled = record.enabled === true
+    body.push(keyValue(presentation, 'Credential roaming', {
+      profile: stringValue(record.profileId),
+      enabled: enabled ? 'yes' : 'no',
+      roots: String(roots.length)
+    }))
+    if (enabled && roots.length > 0) {
+      body.push(section(presentation, 'Roots', roots.map((root) => `${stringValue(root.id)}: ${stringValue(root.localRoot)} -> ${stringValue(root.remoteRoot)} · excludes ${Array.isArray(root.excludes) ? root.excludes.join(', ') : 'none'}`).join('\n')))
+    } else {
+      body.push(presentation.emptyState(enabled ? 'No credential roots configured.' : 'Credential roaming is disabled.'))
+    }
+    status = { kind: enabled ? 'success' : 'muted', message: enabled ? 'Credential roaming enabled' : 'Credential roaming disabled' }
+    if (command === 'profile credentials enable' && enabled) {
+      trailing = `Run: devbox sync --profile ${stringValue(record.profileId)}`
+    }
   } else if (command === 'profile create') {
     const profile = asRecord(record.profile)
     const identity = asRecord(asRecord(profile.sshTarget).identity)
@@ -273,6 +291,6 @@ export function formatDevboxStage(
       : presentation.emptyState('Operation completed without displayable details.'))
   }
 
-  return renderResult(presentation, title, status, body, operationId)
+  return renderResult(presentation, title, status, body, operationId, trailing)
 }
 

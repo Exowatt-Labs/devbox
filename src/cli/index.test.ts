@@ -53,6 +53,7 @@ describe('standalone CLI entry', () => {
     expect(text).toContain('SUMMARY')
     expect(text).toContain('devbox status')
     expect(text).toContain('devbox profile create')
+    expect(text).toContain('devbox profile credentials enable')
     expect(text).not.toContain('devbox profile create --profile <id> --host')
     expect(text).toContain('Global flags: --help --json --version')
     expect(text).not.toContain('\u001b[')

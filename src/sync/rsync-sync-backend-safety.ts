@@ -41,8 +41,13 @@ export function validateCreateRequest(request: DevboxSyncCreateRequest, profileI
   }
 }
 
-function filterArgs(excludes: readonly string[]): string[] {
-  return renderRsyncFilterArguments([...DEVBOX_SYNC_EXCLUSIONS, ...excludes])
+function filterArgs(request: DevboxSyncCreateRequest): string[] {
+  const excludes = request.excludes ?? []
+  const patterns =
+    request.exclusionPolicy === 'explicit-only'
+      ? excludes
+      : [...DEVBOX_SYNC_EXCLUSIONS, ...excludes]
+  return renderRsyncFilterArguments(patterns)
 }
 
 function rootWithTrailingSlash(root: string): string {
@@ -59,5 +64,5 @@ export function buildRsyncSyncArguments(
     request.direction === 'remote-to-local' ? request.localRoot : request.remoteRoot
   const source = relativePath ? join(sourceRoot, relativePath) : rootWithTrailingSlash(sourceRoot)
   const destination = relativePath ? join(destinationRoot, relativePath) : destinationRoot
-  return [...BASE_RSYNC_ARGS, ...filterArgs(request.excludes ?? []), '--', source, destination]
+  return [...BASE_RSYNC_ARGS, ...filterArgs(request), '--', source, destination]
 }

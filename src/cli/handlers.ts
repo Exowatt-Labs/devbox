@@ -10,6 +10,7 @@ import { createPresentation, type PresentationOptions } from './presentation'
 import { handleShell } from './shell-handler'
 import { resolveDevboxEnvFilePath } from './profile-preferences'
 import { runWithCancellation } from './run-cancellation'
+import { DEVBOX_PROFILE_CREDENTIAL_HANDLERS } from './profile-credentials-handlers'
 
 export type HandlerContext = {
   flags: Map<string, string | boolean>
@@ -194,6 +195,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
   'profile ignore add': async ({ flags, service, positionalArgs, json }) => { const patterns = positionalArgs ?? []; if (patterns.length === 0) {throw new CliArgumentError('Usage: devbox profile ignore add <pattern...> [--root-class <class>]')}; const value = await service.addProfileIgnores(profile(flags), patterns, getOptionalStringFlag(flags, 'root-class')); printResult('profile ignore add', 'profile.ignore.add', value, flags, json) },
   'profile ignore list': async ({ flags, service, positionalArgs, json }) => { if ((positionalArgs ?? []).length > 0) {throw new CliArgumentError('Usage: devbox profile ignore list')}; const value = service.listProfileIgnores(profile(flags)); printResult('profile ignore list', 'profile.ignore.list', value, flags, json) },
   'profile ignore rm': async ({ flags, service, positionalArgs, json }) => { const patterns = positionalArgs ?? []; if (patterns.length === 0) {throw new CliArgumentError('Usage: devbox profile ignore rm <pattern...>')}; const value = await service.removeProfileIgnores(profile(flags), patterns); printResult('profile ignore rm', 'profile.ignore.rm', value, flags, json) },
+  ...DEVBOX_PROFILE_CREDENTIAL_HANDLERS,
   'profile create': async ({ flags, service, json }) => {
     const input: ProfileCreateInput = {
       profileId: getRequiredStringFlag(flags, 'profile'),

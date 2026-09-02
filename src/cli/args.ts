@@ -33,7 +33,7 @@ export const BOOLEAN_FLAGS = new Set([
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
-const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore'])
+const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore', 'exclude'])
 
 function setFlag(flags: Map<string, FlagValue>, name: string, value: FlagValue): void {
   const previous = flags.get(name)

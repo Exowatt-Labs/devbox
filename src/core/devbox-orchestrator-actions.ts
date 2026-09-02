@@ -3,6 +3,7 @@ import { createDevboxError } from '../shared/devbox-errors'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
 import { DEVBOX_GIT_ROAMING_EXCLUSIONS, type DevboxProfileV1 } from '../shared/devbox-types'
 import { DevboxPathMapper } from './devbox-path-mapper'
+import { devboxCredentialSyncRequests } from './devbox-credential-sync-requests'
 import type {
   DevboxJobSpec,
   DevboxJobSupervisor,
@@ -19,7 +20,7 @@ import type {
 } from './devbox-orchestrator-types'
 
 export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRequest[] {
-  return profile.sync.classes
+  const existingRequests: DevboxSyncCreateRequest[] = profile.sync.classes
     .filter((item) => item.kind === 'portable-working' || item.kind === 'portable-declarative')
     .map((item) => ({
       profileId: profile.id,
@@ -35,6 +36,7 @@ export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRe
         ...(profile.gitRoaming?.enabled ? DEVBOX_GIT_ROAMING_EXCLUSIONS : [])
       ])]
     }))
+  return [...existingRequests, ...devboxCredentialSyncRequests(profile)]
 }
 
 export async function routeDevboxProject(

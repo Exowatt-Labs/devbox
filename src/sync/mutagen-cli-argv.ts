@@ -70,14 +70,17 @@ export function buildMutagenCreateArgs(
   request: DevboxSyncCreateRequest,
   options: MutagenCreateSessionOptions
 ): string[] {
-  const excludes = [
-    ...new Set([...DEVBOX_SYNC_EXCLUSIONS, ...(options.excludes ?? request.excludes ?? [])])
-  ]
+  const explicitOnly =
+    request.exclusionPolicy === 'explicit-only' ||
+    (request.exclusionPolicy === undefined && options.exclusionPolicy === 'explicit-only')
+  const excludes = explicitOnly
+    ? options.excludes ?? request.excludes ?? []
+    : [...new Set([...DEVBOX_SYNC_EXCLUSIONS, ...(options.excludes ?? request.excludes ?? [])])]
   const args: string[] = [
     'sync',
     'create',
     '--no-global-configuration',
-    '--mode=two-way-safe',
+    `--mode=${request.mode === 'two-way-resolved' ? 'two-way-resolved' : 'two-way-safe'}`,
     `--name=${options.name}`,
     '--permissions-mode=portable',
     '--default-file-mode=0600',

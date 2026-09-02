@@ -243,6 +243,54 @@ describe('MutagenSyncBackend', () => {
     expect(cli.created[0]).toMatchObject({ maxEntryCount: 234_567 })
   })
 
+  it('accepts resolved mode and reports a non-degraded capability', async () => {
+    const cli = new FakeMutagenClient()
+    const backend = makeBackend(cli)
+    await backend.create({
+      ...request,
+      mode: 'two-way-resolved',
+      exclusionPolicy: 'explicit-only',
+      excludes: ['*_lock.json']
+    })
+
+    expect(cli.created[0]).toMatchObject({
+      exclusionPolicy: 'explicit-only',
+      excludes: ['*_lock.json']
+    })
+    await expect(backend.status()).resolves.toMatchObject({
+      capability: 'two-way-safe',
+      direction: null,
+      conflictCount: 0,
+      problemCount: 0,
+      lastError: null
+    })
+  })
+
+  it('allows distinct credential sessions to share the credentials root class', async () => {
+    const cli = new FakeMutagenClient()
+    const first = makeBackend(cli)
+    const second = makeBackend(cli)
+    await first.create({
+      ...request,
+      sessionId: 'profile-credentials-mcp-auth',
+      rootClassId: 'credentials',
+      localRoot: '/local/.mcp-auth',
+      remoteRoot: '/remote/.mcp-auth',
+      mode: 'two-way-resolved'
+    })
+    await expect(
+      second.create({
+        ...request,
+        sessionId: 'profile-credentials-provider-cache',
+        rootClassId: 'credentials',
+        localRoot: '/local/.provider-cache',
+        remoteRoot: '/remote/.provider-cache',
+        mode: 'two-way-resolved'
+      })
+    ).resolves.toMatchObject({ sessionId: 'profile-credentials-provider-cache' })
+    expect(cli.created).toHaveLength(2)
+  })
+
   it('surfaces Mutagen errors, problems, and conflicts as degraded status', async () => {
     const cli = new FakeMutagenClient([rawSession({
       lastError: 'beta scan error: remote error: exceeded allowed entry count',

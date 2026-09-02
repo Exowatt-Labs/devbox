@@ -36,6 +36,9 @@ function fixture() {
     addProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'add' as const, patterns: [], requiresRePair: true, message: '' })),
     listProfileIgnores: vi.fn(() => ({ profileId: 'p1', action: 'list' as const, patterns: [], requiresRePair: true, message: '' })),
     removeProfileIgnores: vi.fn(async () => ({ profileId: 'p1', action: 'rm' as const, patterns: [], requiresRePair: true, message: '' })),
+    enableProfileCredentials: vi.fn(async () => ({ profileId: 'p1', enabled: true, roots: [] })),
+    disableProfileCredentials: vi.fn(async () => ({ profileId: 'p1', enabled: false, roots: [] })),
+    showProfileCredentials: vi.fn(() => ({ profileId: 'p1', enabled: false, roots: [] })),
     preflight: vi.fn(async () => ({ status: 'ready', blockers: [] } as never))
   }
   return { service, calls }
@@ -181,6 +184,26 @@ describe('standalone Devbox handlers', () => {
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(1, 'p1', '/home/felipe')
     expect(service.showProfileShellDir).toHaveBeenCalledWith('p1')
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(2, 'p1', undefined)
+  })
+
+  it('maps profile credential enable/disable/show and repeatable excludes', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile credentials enable'](context(service, {
+      profile: 'p1',
+      'local-root': '/local/.mcp-auth',
+      'remote-root': '/remote/.mcp-auth',
+      exclude: '*.tmp\u0000*.log'
+    }))
+    await DEVBOX_HANDLERS['profile credentials disable'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile credentials show'](context(service, { profile: 'p1' }))
+    expect(service.enableProfileCredentials).toHaveBeenCalledWith('p1', {
+      localRoot: '/local/.mcp-auth',
+      remoteRoot: '/remote/.mcp-auth',
+      excludes: ['*.tmp', '*.log']
+    })
+    expect(service.disableProfileCredentials).toHaveBeenCalledWith('p1')
+    expect(service.showProfileCredentials).toHaveBeenCalledWith('p1')
   })
 
   it('renders a semantic blocked preflight with an adaptive blocker table', async () => {

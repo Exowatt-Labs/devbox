@@ -62,14 +62,14 @@ export async function create(
   validateRequest(state, request)
   await ensureTransport(state, true)
   const owned = await listOwnedRaw(state)
-  const sameRoot = owned.filter(
-    (candidate) => candidate.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] === request.rootClassId
+  const sameSession = owned.filter(
+    (candidate) => candidate.labels[DEVBOX_SYNC_SESSION_LABEL] === request.sessionId
   )
-  if (sameRoot.length > 1) {
-    throw operationRejected(state.profileId, 'duplicate-root-class-session')
+  if (sameSession.length > 1) {
+    throw operationRejected(state.profileId, 'duplicate-session')
   }
-  const existing = sameRoot[0]
-  if (existing && existing.labels[DEVBOX_SYNC_SESSION_LABEL] !== request.sessionId) {
+  const existing = sameSession[0]
+  if (existing && existing.labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] !== request.rootClassId) {
     throw operationRejected(state.profileId, 'root-class-session-identity-mismatch')
   }
   if (existing) {
@@ -84,7 +84,8 @@ export async function create(
     name: `devbox-${request.rootClassId}-${request.sessionId}`,
     labels: labelsFor(request),
     maxEntryCount: request.maxEntryCount,
-    excludes: request.excludes
+    excludes: request.excludes,
+    exclusionPolicy: request.exclusionPolicy
   }
   const created = await state.cli.createSession(request, createOptions)
   if (!isOwnedRaw(created, state.profileId)) {
@@ -233,7 +234,7 @@ function validateRequest(state: MutagenSyncBackendState, request: DevboxSyncCrea
     !request.rootClassId ||
     !request.localRoot ||
     !request.remoteRoot ||
-    request.mode !== 'two-way-safe' ||
+    (request.mode !== 'two-way-safe' && request.mode !== 'two-way-resolved') ||
     request.direction !== undefined
   ) {
     throw operationRejected(state.profileId, 'mutagen-two-way-safe-request')
