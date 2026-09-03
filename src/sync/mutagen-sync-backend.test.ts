@@ -327,12 +327,12 @@ describe('MutagenSyncBackend', () => {
         remoteRoot: '/var/folders/ab/cd/T',
         mode: 'one-way-replica',
         exclusionPolicy: 'explicit-only',
-        excludes: ['*', '!orca-paste-*']
+        excludes: ['*', '!terminal-paste-*']
       })
     ).resolves.toMatchObject({ sessionId: 'profile-paste-clipboard', rootClassId: 'paste' })
     expect(cli.created[0]).toMatchObject({
       name: 'devbox-paste-profile-paste-clipboard',
-      excludes: ['*', '!orca-paste-*'],
+      excludes: ['*', '!terminal-paste-*'],
       exclusionPolicy: 'explicit-only'
     })
     await expect(

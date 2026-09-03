@@ -233,7 +233,7 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS['profile paste enable'](context(service, {
       profile: 'p1',
       'local-root': '/var/folders/ab/cd/T',
-      pattern: 'orca-paste-*\u0000forca-paste-*',
+      pattern: 'terminal-paste-*\u0000remote-paste-*',
       'skip-remote-prepare': true
     }))
     await DEVBOX_HANDLERS['profile paste enable'](context(service, { profile: 'p1' }))
@@ -242,7 +242,7 @@ describe('standalone Devbox handlers', () => {
     expect(service.enableProfilePaste).toHaveBeenNthCalledWith(1, 'p1', {
       localRoot: '/var/folders/ab/cd/T',
       remoteRoot: undefined,
-      patterns: ['orca-paste-*', 'forca-paste-*'],
+      patterns: ['terminal-paste-*', 'remote-paste-*'],
       skipRemotePrepare: true
     })
     expect(service.enableProfilePaste).toHaveBeenNthCalledWith(2, 'p1', {

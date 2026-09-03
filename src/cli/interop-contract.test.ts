@@ -1,5 +1,6 @@
-/** This file guards docs/INTEROP.md so a future change fails loudly rather than breaking Forca. */
+/** This file guards docs/INTEROP.md so a future change fails loudly rather than breaking terminal hosts. */
 import { describe, expect, it } from 'vitest'
+import { buildAttachMarker, buildDetachMarker } from './shell-terminal-marker'
 import {
   allocateDevboxShellId,
   buildDevboxShellAttachCommand,
@@ -32,6 +33,25 @@ describe('docs/INTEROP.md contract', () => {
     expect(parseDevboxShellSessionName(' profile / one ', 'devbox-other-3-worker-one')).toBeUndefined()
     expect(parseDevboxShellSessionName(' profile / one ', 'devbox-profile-one-3-')).toBeUndefined()
     expect(allocateDevboxShellId([{ id: 1 }, { id: 3 }])).toBe(2)
+  })
+
+  it('keeps the OSC 9998 terminal host marker contract stable', () => {
+    expect(buildAttachMarker({
+      profileId: 'roam',
+      sessionId: 2,
+      sessionName: 'devbox-roam-2-emufix',
+      friendlyName: 'emufix',
+      host: 'devbox.example',
+      port: 22,
+      username: 'felipe',
+      remoteCwd: '/home/felipe/exowatt',
+      program: 'phi',
+      tmuxSocket: 'devbox-01ff033d051e',
+      cliVersion: '0.2.15'
+    })).toContain('"event":"attach"')
+    expect(buildDetachMarker({ profileId: 'roam', sessionName: 'devbox-roam-2-emufix' })).toBe(
+      '{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-2-emufix"}'
+    )
   })
 
   it('starts a private server before applying the tmux option and status contract', () => {

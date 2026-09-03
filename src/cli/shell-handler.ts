@@ -34,8 +34,8 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     return
   }
   const value = command.verb === 'new'
-    ? await service.shellNew(profileId, command.name, command.cwd)
-    : await service.shellAttach(profileId, command.target)
+    ? await service.shellNew(profileId, command.name, command.cwd, !json)
+    : await service.shellAttach(profileId, command.target, !json)
   process.exitCode = value.exitCode
 }
 

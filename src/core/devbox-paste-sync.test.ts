@@ -44,20 +44,20 @@ describe('paste sync roots', () => {
       id: 'clipboard',
       localRoot: '/var/folders/54/k6_zvnsn1sn16_5nm3tb75r80000gp/T',
       remoteRoot: '/var/folders/54/k6_zvnsn1sn16_5nm3tb75r80000gp/T',
-      patterns: ['orca-paste-*']
+      patterns: ['terminal-paste-*']
     })
-    expect(clipboardPasteRoot('/tmp', '/home/felipe/paste/', ['forca-paste-*', 'orca-paste-*'])).toEqual({
+    expect(clipboardPasteRoot('/tmp', '/home/felipe/paste/', ['remote-paste-*', 'terminal-paste-*'])).toEqual({
       id: 'clipboard',
       localRoot: '/tmp',
       remoteRoot: '/home/felipe/paste',
-      patterns: ['orca-paste-*', 'forca-paste-*']
+      patterns: ['terminal-paste-*', 'remote-paste-*']
     })
     expect(normalizePasteRootPath('/')).toBe('/')
     expect(normalizePasteRootPath('/a/b///')).toBe('/a/b')
   })
 
   it('accepts plain root-level file globs only', () => {
-    for (const ok of ['orca-paste-*', 'orca-paste-*.png', 'shot-?.png', 'exact.png']) {
+    for (const ok of ['terminal-paste-*', 'terminal-paste-*.png', 'shot-?.png', 'exact.png']) {
       expect(validPastePattern(ok)).toBe(true)
     }
     for (const bad of ['', ' ', '*', '**', '.', '..', 'a/b', 'a\\b', '!x', '#x', 'a\u0000b', 7]) {
@@ -107,8 +107,8 @@ describe('paste sync roots', () => {
   })
 
   it('renders ignore-all plus negations and builds one one-way request per root', () => {
-    const root = clipboardPasteRoot(macTemp, undefined, ['forca-paste-*'])
-    expect(pasteSyncExcludes(root)).toEqual(['*', '!orca-paste-*', '!forca-paste-*'])
+    const root = clipboardPasteRoot(macTemp, undefined, ['remote-paste-*'])
+    expect(pasteSyncExcludes(root)).toEqual(['*', '!terminal-paste-*', '!remote-paste-*'])
     expect(devboxPasteSyncRequests(profile)).toEqual([])
     expect(devboxPasteSyncRequests(disableDevboxPasteSync(enableDevboxPasteSync(profile, root)))).toEqual([])
     expect(devboxPasteSyncRequests(enableDevboxPasteSync(profile, root))).toEqual([{
@@ -120,7 +120,7 @@ describe('paste sync roots', () => {
       mode: 'one-way-replica',
       exclusionPolicy: 'explicit-only',
       maxEntryCount: 50_000,
-      excludes: ['*', '!orca-paste-*', '!forca-paste-*']
+      excludes: ['*', '!terminal-paste-*', '!remote-paste-*']
     }])
   })
 })

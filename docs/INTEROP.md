@@ -1,8 +1,8 @@
 # Devbox interop contract
 
 This is the public contract for a host application that discovers and attaches to
-persistent Devbox shells on a remote host. Forca depends on the rules in this file;
-they are intentionally narrower than Devbox's internal implementation.
+persistent Devbox shells on a remote host. Terminal host integrations depend on the
+rules in this file; they are intentionally narrower than Devbox's internal implementation.
 
 ## Scope and stability
 
@@ -117,6 +117,83 @@ The plugin-free status bar uses built-in formats only: `DEVBOX`, host and sessio
 the left; the active window in the window list; pane command, a tail-truncated current
 working directory, `COPY`/`PREFIX` state, and `%H:%M` on the right. No user config,
 plugin, external executable, or default shared-server option is required.
+
+## Terminal host integration marker (OSC 9998)
+
+The local Devbox CLI emits an optional terminal host integration marker around an
+interactive `shell` attach. This is a local-only signal: it is written to the local
+CLI's stdout and is never sent to the remote host. The attach marker is written
+immediately before the interactive SSH child is spawned, after the target session has
+been resolved or its identity allocated. The detach marker is written immediately after
+the child exits, including signal and error paths, on a best-effort basis.
+
+Markers are emitted only when the local stdout is a TTY and
+`DEVBOX_TERMINAL_MARKERS` is not exactly `0`. They are never emitted for `--json`,
+non-TTY output, `shell ls`, removal commands, or other non-attach paths. The wire frame
+is one UTF-8 line terminated by BEL:
+
+```text
+ESC ] 9998 ; devbox-terminal ; <JSON> BEL
+```
+
+In escaped form, the frame is:
+
+```text
+"\\x1b]9998;devbox-terminal;" + JSON.stringify(payload) + "\\x07"
+```
+
+The payload is serialized with `JSON.stringify` without an additional escaping layer.
+It must contain no control characters, remain one line, and be at most 2048 UTF-8
+bytes. If validation fails, the local CLI skips that marker rather than blocking shell
+attachment. A host should ignore unknown OSC sequences; terminals that do not consume
+this marker safely display no marker text.
+
+An attach payload has this key order and shape (optional fields are omitted):
+
+```json
+{
+  "v": 1,
+  "event": "attach",
+  "profileId": "roam",
+  "sessionId": 2,
+  "sessionName": "devbox-roam-2-emufix",
+  "friendlyName": "emufix",
+  "host": "100.115.247.85",
+  "port": 22,
+  "username": "felipe",
+  "remoteCwd": "/home/felipe/exowatt",
+  "program": "phi",
+  "tmuxSocket": "devbox-01ff033d051e",
+  "cliVersion": "0.2.15"
+}
+```
+
+The detach payload is:
+
+```json
+{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-2-emufix"}
+```
+
+Field rules are strict. `v` is `1`, and `event` is `attach` or `detach`.
+`profileId` matches `^[a-z0-9][a-z0-9-]{0,63}$`. `sessionName` is the canonical
+tmux name `devbox-<profile>-<id>[-<friendly>]` and is at most 128 characters;
+`sessionId` is a positive safe integer. `friendlyName`, when present, is at most 64
+characters and is the sanitized session suffix. `host` is the configured SSH IP or
+hostname and is at most 253 characters; `port` is 1–65535; and `username` is at most
+64 characters. `remoteCwd`, when known, is an absolute path at most 512 characters.
+`program` is `phi` when an existing session's current pane command is exactly `phi`,
+and `shell` otherwise (new sessions are `shell`). `tmuxSocket` is the private socket
+name when one is used and is omitted for legacy default-socket sessions. `cliVersion`
+is the local CLI version string. `sessionId`, `friendlyName`, `remoteCwd`,
+`tmuxSocket`, and `cliVersion` appear only in attach payloads as applicable.
+
+### Host handling
+
+A host may use the attach event to create a tab or badge and the detach event to clear
+it. Hosts must use the canonical `sessionName` as the stable identity and must not
+infer a socket from that name. Marker delivery is advisory; a host must continue to
+work when markers are disabled, unavailable, or skipped because a field cannot be
+represented safely.
 
 ## Machine-readable discovery
 

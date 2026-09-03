@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
-import type { DevboxSshRunner } from '../shared/ssh-runner-types'
+import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
+import { runDevboxShellInteractive } from './shell-terminal-attach'
 import {
   allocateDevboxShellId,
   assertDevboxShellSessionName,
@@ -408,5 +409,52 @@ describe('devbox shell tmux prerequisite and listing', () => {
     const foreign = runnerFor(async () => { throw new Error('remote must not run') })
     await expect(killCurrentDevboxShell('roam', foreign.runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, () => 'devbox-other-1\n')).rejects.toThrow('not owned by selected')
     expect(foreign.calls).toEqual([])
+  })
+})
+
+
+describe('terminal host integration marker shell lifecycle', () => {
+  const endpoint: SshEndpoint = { host: 'host.example', port: 22, username: 'felipe' }
+  const attachInput = {
+    profileId: 'roam',
+    sessionId: 1,
+    sessionName: 'devbox-roam-1',
+    host: endpoint.host,
+    port: endpoint.port,
+    username: endpoint.username,
+    program: 'shell' as const,
+    cliVersion: '0.2.15'
+  }
+
+  it('writes attach before and detach after the interactive SSH child', async () => {
+    const writes: string[] = []
+    const stream = { isTTY: true, write: vi.fn((chunk: string) => { writes.push(chunk); return true }) }
+    const run = vi.fn(async () => 17)
+    await expect(runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, { stream, env: {}, run })).resolves.toBe(17)
+    expect(run).toHaveBeenCalledOnce()
+    expect(writes).toEqual([
+      '\u001b]9998;devbox-terminal;{"v":1,"event":"attach","profileId":"roam","sessionId":1,"sessionName":"devbox-roam-1","host":"host.example","port":22,"username":"felipe","program":"shell","cliVersion":"0.2.15"}\u0007',
+      '\u001b]9998;devbox-terminal;{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-1"}\u0007'
+    ])
+  })
+
+  it('writes detach even when the interactive SSH runner rejects', async () => {
+    const writes: string[] = []
+    const stream = { isTTY: true, write: vi.fn((chunk: string) => { writes.push(chunk); return true }) }
+    const run = vi.fn(async () => { throw new Error('spawn failed') })
+    await expect(runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, { stream, env: {}, run })).rejects.toThrow('spawn failed')
+    expect(writes[1]).toContain('"event":"detach"')
+  })
+
+  it('suppresses both frames when the caller is rendering JSON', async () => {
+    const writes: string[] = []
+    const stream = { isTTY: true, write: vi.fn((chunk: string) => { writes.push(chunk); return true }) }
+    await runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, {
+      stream,
+      env: {},
+      terminalMarkers: false,
+      run: vi.fn(async () => 0)
+    })
+    expect(writes).toEqual([])
   })
 })

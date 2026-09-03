@@ -7,13 +7,13 @@ import type {
 } from '../shared/devbox-types'
 
 /**
- * Forca/Orca writes clipboard images to the control machine's temp directory as
- * `orca-paste-<ts>-<uuid>.png` and pastes that absolute path into the terminal. When the
- * terminal is a remote one the agent reads the path on the remote host, so the file has
- * to exist there at the same absolute path. This root mirrors just those files.
+ * A terminal host writes clipboard images to the control machine's temp directory as
+ * `terminal-paste-<ts>-<uuid>.png` and pastes that absolute path into the terminal. When
+ * the terminal is a remote one the agent reads the path on the remote host, so the file
+ * has to exist there at the same absolute path. This root mirrors just those files.
  */
 export const DEVBOX_PASTE_ROOT_ID = 'clipboard' as const
-export const DEVBOX_PASTE_PATTERNS: readonly string[] = ['orca-paste-*']
+export const DEVBOX_PASTE_PATTERNS: readonly string[] = ['terminal-paste-*']
 /** The temp root itself is never scanned deeply: `*` is ignored and only patterns are un-ignored. */
 export const DEVBOX_PASTE_SYNC_MAX_ENTRY_COUNT = 50_000 as const
 

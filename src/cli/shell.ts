@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
-import { runSystemSshInteractive } from '../ssh/system-ssh-runner'
 import { shellEscape } from '../ssh/shell-escape'
+import { buildShellAttachMarkerInput, runDevboxShellInteractive } from './shell-terminal-attach'
 import {
   killCurrentDevboxShell as killCurrentDevboxShellWithResolution,
   killUnattachedDevboxShells as killUnattachedDevboxShellsWithOperations
@@ -29,13 +29,7 @@ import {
   selectMostRecentCanonicalSession
 } from './shell-lifecycle'
 import type { DevboxShellSocketSelection } from './shell-lifecycle'
-import type {
-  DevboxShellAttachResult,
-  DevboxShellKillAllResult,
-  DevboxShellKillResult,
-  DevboxShellKillUnattachedResult,
-  DevboxShellListResult
-} from './shell-sessions'
+import type { DevboxShellAttachResult, DevboxShellKillAllResult, DevboxShellKillResult, DevboxShellKillUnattachedResult, DevboxShellListResult } from './shell-sessions'
 export {
   assertDevboxOwnedShellSessionName,
   assertDevboxShellSessionName,
@@ -177,7 +171,8 @@ export async function attachDevboxShell(
   runner: DevboxSshRunner,
   endpoint: SshEndpoint,
   output?: ShellOutput,
-  envFile?: string
+  envFile?: string,
+  terminalMarkers = true
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
@@ -200,9 +195,11 @@ export async function attachDevboxShell(
       15_000
     )
   }
-  const exitCode = await runSystemSshInteractive(
+  const exitCode = await runDevboxShellInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
+    buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, existing?.session.currentCommand === 'phi', existing === undefined ? remoteCwd : undefined),
+    { terminalMarkers }
   )
   return { ...identity, profileId, exitCode }
 }
@@ -216,7 +213,8 @@ export async function newDevboxShell(
   runner: DevboxSshRunner,
   endpoint: SshEndpoint,
   output?: ShellOutput,
-  envFile?: string
+  envFile?: string,
+  terminalMarkers = true
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
@@ -231,9 +229,11 @@ export async function newDevboxShell(
       15_000
     )
   }
-  const exitCode = await runSystemSshInteractive(
+  const exitCode = await runDevboxShellInteractive(
     endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName)
+    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
+    buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd),
+    { terminalMarkers }
   )
   return { ...identity, profileId, exitCode }
 }

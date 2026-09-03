@@ -65,7 +65,7 @@ describe('profile paste mirroring', () => {
     expect(result).toEqual({
       profileId: 'p1',
       enabled: true,
-      roots: [{ id: 'clipboard', localRoot, remoteRoot: localRoot, patterns: ['orca-paste-*'] }],
+      roots: [{ id: 'clipboard', localRoot, remoteRoot: localRoot, patterns: ['terminal-paste-*'] }],
       remoteRoot: { root: localRoot, status: 'ready' }
     })
     expect(ssh.command).toHaveBeenCalledTimes(1)
@@ -105,7 +105,7 @@ describe('profile paste mirroring', () => {
     const result = await enableDevboxProfilePaste(root, {}, 'p1', {
       localRoot: `${macTemp}/`,
       remoteRoot: '/home/felipe/.devbox/paste/',
-      patterns: ['forca-paste-*'],
+      patterns: ['remote-paste-*'],
       skipRemotePrepare: true,
       ssh
     })
@@ -114,7 +114,7 @@ describe('profile paste mirroring', () => {
       id: 'clipboard',
       localRoot: macTemp,
       remoteRoot: '/home/felipe/.devbox/paste',
-      patterns: ['orca-paste-*', 'forca-paste-*']
+      patterns: ['terminal-paste-*', 'remote-paste-*']
     })
     expect(result.remoteRoot).toEqual({ root: '/home/felipe/.devbox/paste', status: 'skipped' })
     expect(ssh.command).not.toHaveBeenCalled()
@@ -141,12 +141,12 @@ describe('profile paste mirroring', () => {
     const enabled = formatDevboxStage({
       profileId: 'p1',
       enabled: true,
-      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['orca-paste-*'] }],
+      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['terminal-paste-*'] }],
       remoteRoot: { root: macTemp, status: 'unwritable', hint: 'On the remote host run: sudo mkdir -p X' }
     }, 'paste-key', 'profile paste enable', plain)
     expect(enabled).toContain('Paste mirroring')
     expect(enabled).toContain(`clipboard: ${macTemp} -> ${macTemp}`)
-    expect(enabled).toContain('patterns orca-paste-*')
+    expect(enabled).toContain('patterns terminal-paste-*')
     expect(enabled).toContain('unwritable')
     expect(enabled).toContain('sudo mkdir -p X')
     expect(enabled).toMatch(/Run: devbox sync --profile p1$/u)
@@ -155,7 +155,7 @@ describe('profile paste mirroring', () => {
       profileId: 'p1',
       enabled: true,
       updatedExistingRoot: true,
-      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['orca-paste-*'] }],
+      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['terminal-paste-*'] }],
       remoteRoot: { root: macTemp, status: 'ready' }
     }, 'paste-key', 'profile paste enable', plain)
     expect(updated).toMatch(/Run: devbox disable --profile p1 && devbox sync --profile p1$/u)
@@ -170,7 +170,7 @@ describe('profile paste mirroring', () => {
     const result = {
       profileId: 'p1',
       enabled: true,
-      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['orca-paste-*'] }]
+      roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['terminal-paste-*'] }]
     }
 
     printDevboxResult('profile paste show', 'profile.paste.show', result, 'paste-key', true, formatDevboxStage)

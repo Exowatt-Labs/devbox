@@ -118,15 +118,15 @@ describe('Devbox sync exclusion renderers', () => {
   })
 
   it('hoists negations into rsync include rules ahead of every exclude', () => {
-    expect(renderRsyncFilterArguments(['*', '!orca-paste-*', '!forca-paste-*', '.DS_Store'])).toEqual([
-      '--filter', '+ orca-paste-*',
-      '--filter', '+ forca-paste-*',
+    expect(renderRsyncFilterArguments(['*', '!terminal-paste-*', '!remote-paste-*', '.DS_Store'])).toEqual([
+      '--filter', '+ terminal-paste-*',
+      '--filter', '+ remote-paste-*',
       '--filter', '- *',
       '--filter', '- .DS_Store'
     ])
-    expect(renderMutagenIgnoreArguments(['*', '!orca-paste-*'])).toEqual([
+    expect(renderMutagenIgnoreArguments(['*', '!terminal-paste-*'])).toEqual([
       '--ignore=*',
-      '--ignore=!orca-paste-*'
+      '--ignore=!terminal-paste-*'
     ])
   })
 

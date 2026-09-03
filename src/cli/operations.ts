@@ -95,8 +95,8 @@ export type DevboxServiceLike = {
   ): Promise<unknown>
   handoff?(profileId: string, targetOwner: DevboxAuthorityOwner): Promise<unknown>
   git?(profileId: string, path: string, argv: readonly string[]): Promise<unknown>
-  shellAttach(profileId: string, target?: string): Promise<DevboxShellAttachResult>
-  shellNew(profileId: string, name?: string, cwdOverride?: string): Promise<DevboxShellAttachResult>
+  shellAttach(profileId: string, target?: string, terminalMarkers?: boolean): Promise<DevboxShellAttachResult>
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean): Promise<DevboxShellAttachResult>
   shellList(profileId: string): Promise<DevboxShellListResult>
   shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>
   shellKillCurrent(profileId: string): Promise<DevboxShellKillResult>
@@ -187,9 +187,9 @@ export class DevboxService implements DevboxServiceLike {
     return normalizeLaunchResult(value)
   }
 
-  shellAttach(profileId: string, targetName?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile) }
+  shellAttach(profileId: string, targetName?: string, terminalMarkers = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers) }
 
-  shellNew(profileId: string, name?: string, cwdOverride?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile) }
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers) }
 
   shellList(profileId: string): Promise<DevboxShellListResult> { const target = this.sshTarget(profileId); return listDevboxShellSessions(profileId, target.ssh) }
 

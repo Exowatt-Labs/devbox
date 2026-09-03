@@ -113,7 +113,7 @@ describe('Mutagen CLI argv', () => {
         mode: 'one-way-replica',
         exclusionPolicy: 'explicit-only',
         maxEntryCount: 50_000,
-        excludes: ['*', '!orca-paste-*']
+        excludes: ['*', '!terminal-paste-*']
       },
       {
         remoteEndpoint: 'user@example:/var/folders/ab/cd/T',
@@ -126,7 +126,7 @@ describe('Mutagen CLI argv', () => {
     expect(args).toContain('--mode=one-way-replica')
     expect(args).toContain('--max-entry-count=50000')
     const ignores = args.filter((argument) => argument.startsWith('--ignore='))
-    expect(ignores).toEqual(['--ignore=*', '--ignore=!orca-paste-*'])
+    expect(ignores).toEqual(['--ignore=*', '--ignore=!terminal-paste-*'])
     expect(args.slice(-3)).toEqual(['--', '/var/folders/ab/cd/T', 'user@example:/var/folders/ab/cd/T'])
   })
 

@@ -207,7 +207,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   },
   {
     path: ['profile', 'paste', 'enable'],
-    summary: 'Mirror clipboard-paste images (orca-paste-*) to the same path on the remote',
+    summary: 'Mirror clipboard-paste images (terminal-paste-*) to the same path on the remote',
     usage: 'devbox profile paste enable [--profile <id>] [--local-root <abs>] [--remote-root <abs>] [--pattern <glob>]... [--skip-remote-prepare] [--json]',
     allowedFlags: [...COMMON, 'local-root', 'remote-root', 'pattern', 'skip-remote-prepare'],
     notes: [

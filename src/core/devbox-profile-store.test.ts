@@ -170,8 +170,8 @@ describe('DevboxProfileStore', () => {
     const pasteSync = {
       enabled: true,
       roots: [
-        { id: 'z-root', localRoot: '/var/folders/z/T', remoteRoot: '/var/folders/z/T', patterns: ['orca-paste-*', 'orca-paste-*'] },
-        { id: 'clipboard', localRoot: '/var/folders/a/T', remoteRoot: '/tmp/paste', patterns: ['orca-paste-*'] }
+        { id: 'z-root', localRoot: '/var/folders/z/T', remoteRoot: '/var/folders/z/T', patterns: ['terminal-paste-*', 'terminal-paste-*'] },
+        { id: 'clipboard', localRoot: '/var/folders/a/T', remoteRoot: '/tmp/paste', patterns: ['terminal-paste-*'] }
       ]
     }
     const saved = store.saveProfile({ ...profile, pasteSync })
@@ -182,7 +182,7 @@ describe('DevboxProfileStore', () => {
           enabled: true,
           roots: [
             { id: 'clipboard', remoteRoot: '/tmp/paste' },
-            { id: 'z-root', patterns: ['orca-paste-*'] }
+            { id: 'z-root', patterns: ['terminal-paste-*']}
           ]
         }
       }

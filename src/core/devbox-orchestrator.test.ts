@@ -126,7 +126,7 @@ describe('DevboxOrchestrator', () => {
           id: 'clipboard',
           localRoot: '/var/folders/ab/cd/T',
           remoteRoot: '/var/folders/ab/cd/T',
-          patterns: ['orca-paste-*', 'forca-paste-*']
+          patterns: ['terminal-paste-*', 'remote-paste-*']
         }]
       }
     })
@@ -142,7 +142,7 @@ describe('DevboxOrchestrator', () => {
       mode: 'one-way-replica',
       exclusionPolicy: 'explicit-only',
       maxEntryCount: 50_000,
-      excludes: ['*', '!orca-paste-*', '!forca-paste-*']
+      excludes: ['*', '!terminal-paste-*', '!remote-paste-*']
     })
     expect(devboxSyncRequests({ ...profile, pasteSync: { enabled: false, roots: [] } })).toEqual(portableRequests)
   })

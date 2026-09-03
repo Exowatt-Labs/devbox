@@ -271,13 +271,13 @@ embedded secret in an ordinary-looking source file will be found.
 
 #### Clipboard-paste mirroring (`devbox profile paste`)
 
-Forca (and stock Orca) saves an image pasted into a terminal as
-`<temp>/orca-paste-<ts>-<uuid>.png` on the **control machine** and pastes that absolute
+A terminal host saves an image pasted into a terminal as
+`<temp>/terminal-paste-<ts>-<uuid>.png` on the **control machine** and pastes that absolute
 path. In a remote terminal the agent runs on the devbox host, where the path does not
-exist (`/var/folders/...` is macOS-only). Paste mirroring fixes this without touching
-Forca: an opt-in `pasteSync` root creates a `one-way-replica` Mutagen session from the
-laptop temp directory to the **same absolute path** on the remote, ignoring `*` and
-un-ignoring only the paste patterns (`orca-paste-*` by default). Only root-level matches
+exist (`/var/folders/...` is macOS-only). Paste mirroring makes the path available: an
+opt-in `pasteSync` root creates a `one-way-replica` Mutagen session from the laptop temp
+directory to the **same absolute path** on the remote, ignoring `*` and un-ignoring only
+the paste patterns (`terminal-paste-*` by default). Only root-level matches
 sync; subdirectories are never scanned. Deletions follow the laptop (macOS temp cleanup
 empties the mirror), and nothing on the remote is ever copied back.
 
