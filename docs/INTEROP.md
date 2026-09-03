@@ -139,7 +139,7 @@ ESC ] 9998 ; devbox-terminal ; <JSON> BEL
 In escaped form, the frame is:
 
 ```text
-"\\x1b]9998;devbox-terminal;" + JSON.stringify(payload) + "\\x07"
+"\x1b]9998;devbox-terminal;" + JSON.stringify(payload) + "\x07"
 ```
 
 The payload is serialized with `JSON.stringify` without an additional escaping layer.
