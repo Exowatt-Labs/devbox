@@ -51,6 +51,8 @@ devbox shell                 # attach to the most recent (or create session 1)
 devbox shell new agents       # create another named shell
 devbox shell new agents --cwd /home/user/project  # one-off remote start directory
 devbox shell ls               # list sessions; rm <id-or-name> closes one
+devbox shell resume           # reattach to this terminal's last shell
+devbox shell reconnect --all  # reopen detached shells in Forca terminal tabs
 db shell rm this              # close exactly the current Devbox-owned session
 db shell rm --unattached      # close only detached, profile-owned sessions
 db shell rm --all             # close all profile-owned sessions safely
@@ -58,6 +60,12 @@ devbox run -- /bin/sh -c 'echo hello'
 devbox jobs log --job-id <job-id>
 devbox ports open --remote-port 8080
 ```
+
+**Disconnected?** An SSH transport drop keeps an interactive shell in place: Devbox offers
+an in-place retry and reattaches to the same tmux session. Use `devbox shell resume` to
+pick up the session this terminal last used, or `devbox shell reconnect --all` to reopen
+every detached session through Forca. Pass `--no-reconnect` or set
+`DEVBOX_SHELL_RECONNECT=0` to opt out.
 
 Human output is terminal-aware: titles and status lines use restrained semantic
 colour on an interactive TTY, and tables adapt to the available width by dropping

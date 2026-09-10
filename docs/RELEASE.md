@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.2.15`. The latest published release and tag are `v0.2.14`.
+The next release is Devbox `0.2.16`. The latest published release and tag are `v0.2.15`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,20 +34,19 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.2.14`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.2.15`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Only after that check set both `package.json` and
-`src/cli/version.ts` to `0.2.15`; the package value alone is not enough because the
+`src/cli/version.ts` to `0.2.16`; the package value alone is not enough because the
 binary's `--version` output reads `DEVBOX_VERSION`.
 
-Devbox `0.2.15` adds the opt-in OSC 9998 terminal host integration marker around local
-interactive shell attachment. The marker reports the resolved profile, session, SSH
-endpoint, program classification, private socket, and CLI version without changing the
-remote runtime.
+Devbox `0.2.16` adds in-place reconnect after SSH transport loss, `shell resume` with
+local attach history, and `shell reconnect --all` to open detached sessions through
+Forca terminals.
 
 Release from a clean `main` checkout after the normal CI checks are green:
 
 1. Set `version` in `package.json` and `DEVBOX_VERSION` in `src/cli/version.ts` to
-   `0.2.15`; update `pnpm-lock.yaml` only if package metadata requires it.
+   `0.2.16`; update `pnpm-lock.yaml` only if package metadata requires it.
 2. Install with `pnpm install --frozen-lockfile`, then run the local validation and
    current-platform SEA smoke check described below.
 3. Commit the version bump and merge it to `main` through the repository's normal
@@ -57,8 +56,8 @@ Release from a clean `main` checkout after the normal CI checks are green:
    ```sh
    git checkout main
    git pull --ff-only origin main
-   git tag v0.2.15
-   git push origin v0.2.15
+   git tag v0.2.16
+   git push origin v0.2.16
    ```
 
 The release workflow rejects a tag unless it matches `^v\d+\.\d+\.\d+$` and exactly
@@ -70,12 +69,12 @@ For a local preflight, use:
 
 ```sh
 bash -n scripts/devbox-install.sh
-node config/scripts/check-release-tag.mjs v0.2.15
+node config/scripts/check-release-tag.mjs v0.2.16
 pnpm bundle
 pnpm build:sea
 ```
 
-Before promotion, manually verify a v0.2.15 shell on a tmux 3.4 host: the private
+Before promotion, manually verify a v0.2.16 shell on a tmux 3.4 host: the private
 `devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>` socket is used for a new session,
 status/mouse/clipboard defaults are present, an existing default-socket session remains
 attachable, and repeated `shell rm --all` removes only owned canonical and validated
@@ -85,7 +84,11 @@ only sessions observed detached (`session_attached=0`) and skips attached/unknow
 Capture the local OSC 9998 attach and detach frames in a TTY, verify
 `DEVBOX_TERMINAL_MARKERS=0` suppresses them, exercise human output in a TTY plus
 `NO_COLOR=1` and `TERM=dumb`, and verify both `devbox --version` and `db --version`
-report `0.2.15`. Never use `kill-server` or a wildcard as a release cleanup step.
+report `0.2.16`. Also kill the SSH transport of an attached shell from another terminal
+(for example, `pkill -f 'ssh -t.*devbox'`) and confirm the in-place reconnect prompt
+successfully re-attaches to the same session. Run `devbox shell reconnect --all --dry-run`
+and confirm detached sessions appear with the correct action column. Never use
+`kill-server` or a wildcard as a release cleanup step.
 
 ## Rollback
 

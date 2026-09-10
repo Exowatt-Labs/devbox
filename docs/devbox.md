@@ -494,15 +494,53 @@ session, or creates session `1` when none exists. A fresh session is explicit wi
 the terminal window: tmux keeps the remote process running through either disconnect.
 
 ```bash
-devbox shell [--profile <id>]                         # attach to MRU / create 1
-devbox shell new [name] [--cwd <remote-dir>] [--profile <id>] # create at an override
-devbox shell <id-or-name> [--profile <id>]            # attach an existing session
+devbox shell [--profile <id>] [--no-reconnect]       # attach to MRU / create 1
+devbox shell new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>] # create at an override
+devbox shell <id-or-name> [--no-reconnect] [--profile <id>] # attach an existing session
+devbox shell resume [--no-reconnect] [--profile <id>] # resume this terminal's last shell
+devbox shell reconnect [--profile <id>] # resume (alias for reconnect without --all)
+devbox shell reconnect --all [--dry-run] [--worktree <selector>] [--profile <id>] # reopen detached shells
 devbox shell ls [--profile <id>] [--json]             # list and mark MRU
 devbox shell rm <id-or-name> [--profile <id>]         # close one
 devbox shell rm this [--profile <id>]                 # close the current session
 devbox shell rm --unattached [--profile <id>]         # close detached sessions only
 devbox shell rm --all [--profile <id>]                # close all owned sessions
 ```
+
+#### Reconnecting after a dropped connection
+
+When an interactive SSH child exits 255, `devbox shell` and `devbox shell new` remain in
+place and offer to reconnect to the **same tmux session**. The stderr prompt is:
+
+```text
+devbox: connection lost (ssh exit 255) — reconnecting to shell #7 (betterssh) on felipe@100.115.247.85 in 1s… [Enter] now · [q] quit
+```
+
+Retries continue forever with a 1-second-to-15-second backoff; an attach that stays
+healthy resets the backoff. Enter or `r` retries immediately. `q`, Esc, Ctrl-C, or SIGINT
+abandons the loop and points to `devbox shell resume`. `Ctrl-b d` remains a clean detach.
+
+`devbox shell resume` (and `devbox shell reconnect` without `--all`) first selects the
+session this terminal last attached to: Forca's `ORCA_TERMINAL_HANDLE` identifies a pane,
+otherwise Devbox uses the tty. If that record is stale it falls back to the profile's
+last-attached session, then the most recently used session, and writes a one-line stderr
+notice for the fallback. With no sessions, it behaves like bare `devbox shell`.
+
+`devbox shell reconnect --all` resumes this terminal's last detached session in place,
+opens every other detached session in a Forca terminal tab running
+`devbox shell <id> --profile <profile>`, and reports attached sessions as skipped. It
+targets the worktree matching the current directory, falls back to Forca's
+active worktree, and accepts `--worktree <selector>` as an override. Use `--dry-run` to
+print the plan without opening tabs. Opening tabs requires the `forca` CLI and a reachable
+Forca runtime; when either is unavailable, the error includes manual
+`devbox shell <session-id> --profile <profile-id>` commands. `--json` returns the
+plan/result and never attaches in place.
+
+Pass `--no-reconnect` to `shell`, `shell new`, or `shell resume`, or set
+`DEVBOX_SHELL_RECONNECT=0`, to opt out. Reconnect is disabled automatically for `--json`
+and non-TTY output. Attach history is best-effort internal state at
+`~/.local/state/devbox/shell-attach-history.json`, mode `0600`; hosts must not rely on it,
+and it is safe to delete.
 
 The table reports ID, friendly name, CREATED, ATTACHED, LAST-USED, and the pane's
 current command/title; `*` marks the MRU session. IDs are stable until removal, and

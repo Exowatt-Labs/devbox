@@ -125,7 +125,10 @@ interactive `shell` attach. This is a local-only signal: it is written to the lo
 CLI's stdout and is never sent to the remote host. The attach marker is written
 immediately before the interactive SSH child is spawned, after the target session has
 been resolved or its identity allocated. The detach marker is written immediately after
-the child exits, including signal and error paths, on a best-effort basis.
+the child exits, including signal and error paths, on a best-effort basis. On a reconnect
+attempt, that detach marker is emitted when the SSH child exits, and a fresh attach marker
+is emitted before each retry. Hosts MUST tolerate detach → attach cycles for the same
+`sessionName`.
 
 Markers are emitted only when the local stdout is a TTY and
 `DEVBOX_TERMINAL_MARKERS` is not exactly `0`. They are never emitted for `--json`,
@@ -164,7 +167,7 @@ An attach payload has this key order and shape (optional fields are omitted):
   "remoteCwd": "/home/felipe/exowatt",
   "program": "phi",
   "tmuxSocket": "devbox-01ff033d051e",
-  "cliVersion": "0.2.15"
+  "cliVersion": "0.2.16"
 }
 ```
 
@@ -194,6 +197,18 @@ it. Hosts must use the canonical `sessionName` as the stable identity and must n
 infer a socket from that name. Marker delivery is advisory; a host must continue to
 work when markers are disabled, unavailable, or skipped because a field cannot be
 represented safely.
+
+An interactive attach JSON result may carry the additive `reconnectAttempts` number. Hosts
+must ignore this field when it is absent or when running a version that does not emit it.
+
+### Host-driven reconnect
+
+`devbox shell reconnect --all` shells out to the Forca CLI using
+`forca status --json`, `forca worktree current --json`, and
+`forca terminal create --worktree <selector> --command <text> --json`. Devbox is consuming
+the host's CLI here; these calls are not a new Devbox contract surface. The local
+`~/.local/state/devbox/shell-attach-history.json` file is internal attach history, and
+hosts must not read it or depend on its shape.
 
 ## Machine-readable discovery
 

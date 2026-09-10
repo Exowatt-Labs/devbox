@@ -113,6 +113,31 @@ success; rerun the command if the remote connection failed. Never replace this w
 server-wide kill or wildcard deletion, and never remove a foreign prefix or malformed
 session.
 
+### Shell connection dropped
+
+When an attached shell reports an SSH transport loss (exit 255), stay at the in-place
+prompt and let Devbox retry the same tmux session:
+
+```text
+devbox: connection lost (ssh exit 255) — reconnecting to shell #7 (betterssh) on felipe@100.115.247.85 in 1s… [Enter] now · [q] quit
+```
+
+If you quit that loop or the pane is no longer attached, recover in this order:
+
+1. Reattach the session last used by this terminal:
+   `db shell resume --profile <profile-id>`.
+2. Reopen every detached session through Forca, resuming this terminal's session in
+   place: `db shell reconnect --all --profile <profile-id>`.
+3. As a last resort, list the profile's sessions and attach one explicitly:
+   `db shell ls --profile <profile-id>`, then
+   `db shell <id-or-name> --profile <profile-id>`.
+
+`--dry-run` on `reconnect --all` prints its plan without opening tabs. Opening tabs
+requires the `forca` CLI and a reachable Forca runtime; use the manual commands in its
+error if either is unavailable. Pass `--no-reconnect` or set
+`DEVBOX_SHELL_RECONNECT=0` only when you intentionally want the old return-to-prompt
+behavior.
+
 ## Failure modes
 
 ### 1. Mutagen daemon or sync daemon is dead

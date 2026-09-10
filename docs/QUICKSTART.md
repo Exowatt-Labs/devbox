@@ -273,11 +273,48 @@ devbox shell new agents  # create a fresh session with the friendly name "agents
 devbox shell 1           # attach by stable numeric id
 devbox shell agents      # attach by friendly name; unknown names fail with a listing
 devbox shell ls          # list this profile's sessions; add --json for scripts
+devbox shell resume      # reattach to this terminal's last shell
+devbox shell reconnect --all  # reopen detached shells in Forca tabs
 devbox shell rm 2        # close one named/id session
 db shell rm this         # close exactly the current Devbox-owned session
 db shell rm --unattached # close only detached sessions for this profile
 db shell rm --all        # close every owned session on both supported sockets
 ```
+
+### Reconnecting after a dropped connection
+
+When the SSH transport drops with exit 255, an interactive `shell` or `shell new` stays
+in this terminal instead of returning to the local prompt. Devbox prints a prompt such as:
+
+```text
+devbox: connection lost (ssh exit 255) — reconnecting to shell #7 (betterssh) on felipe@100.115.247.85 in 1s… [Enter] now · [q] quit
+```
+
+It retries the **same tmux session** forever with a 1-second-to-15-second backoff. A
+healthy attach resets the backoff; press Enter or `r` to retry immediately. Press `q`,
+Esc, or Ctrl-C to abandon the loop; Devbox tells you to run `devbox shell resume`. A
+clean tmux detach (`Ctrl-b d`) still exits normally.
+
+`devbox shell resume` (also `devbox shell reconnect` without `--all`) reattaches to the
+session this terminal last used. In a Forca pane it uses `ORCA_TERMINAL_HANDLE`; otherwise
+it uses the tty, then falls back to the profile's last-attached session and finally the
+most recently used session, with a one-line stderr notice for a fallback. With no sessions
+it behaves like plain `devbox shell`.
+
+`devbox shell reconnect --all` lists the profile's sessions, resumes this terminal's last
+detached session in place, skips already-attached sessions, and opens each other detached
+session in a Forca terminal tab running `devbox shell <id> --profile <profile>`. It
+targets the worktree matching the current directory, falls back to Forca's active
+worktree, and accepts `--worktree <selector>` as an override.
+`--dry-run` prints the plan without opening tabs. Opening tabs requires the `forca` CLI and
+a reachable Forca runtime; failures include manual `devbox shell <id> --profile <profile>`
+commands. `--json` returns the plan/result without attaching in place.
+
+Pass `--no-reconnect` to `shell`, `shell new`, or `shell resume`, or set
+`DEVBOX_SHELL_RECONNECT=0`, to opt out. Reconnect is also disabled automatically for
+`--json` and non-TTY output. Attach history is best-effort local state at
+`~/.local/state/devbox/shell-attach-history.json` (mode `0600`); it is internal and safe
+to delete.
 
 The list shows ID, friendly name, creation time, attached state, last-used time, and
 pane command/title; `*` marks the most recently used session. IDs are stable for a
