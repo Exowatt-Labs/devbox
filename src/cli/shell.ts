@@ -213,7 +213,7 @@ export async function resumeDevboxShell(
     const name = target.session.name === undefined ? '' : ` (${target.session.name})`
     const suffix = target.source === 'profile' ? ' — last used from this machine' : ' — no record for this terminal'
     try {
-      process.stderr.write(`devbox: resuming most recent shell #${target.session.id}${name}${suffix}\\n`)
+      process.stderr.write(`devbox: resuming most recent shell #${target.session.id}${name}${suffix}\n`)
     } catch {
       // Resume notices are best effort.
     }

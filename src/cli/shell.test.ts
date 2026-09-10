@@ -463,7 +463,7 @@ describe('shell reconnect and attach history integration', () => {
     const run = vi.spyOn(shellTerminalAttach, 'runDevboxShellInteractive').mockResolvedValue(0)
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     await resumeDevboxShell('roam', '/remote', undefined, runner, endpoint, attachHistory, undefined, undefined, false, { reconnect: false })
-    expect(stderr).toHaveBeenCalledWith('devbox: resuming most recent shell #3 (hypervansys) — last used from this machine\\n')
+    expect(stderr).toHaveBeenCalledWith('devbox: resuming most recent shell #3 (hypervansys) — last used from this machine\n')
     expect(run).toHaveBeenCalledWith(endpoint, expect.stringContaining("session='devbox-roam-3-hypervansys'"), expect.anything(), { terminalMarkers: false })
     run.mockRestore()
     stderr.mockRestore()
