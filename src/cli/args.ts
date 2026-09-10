@@ -26,6 +26,7 @@ export const BOOLEAN_FLAGS = new Set([
   'yes',
   'consistent',
   'clear',
+  'no-reconnect',
   'list',
   'all',
   'git-roaming',

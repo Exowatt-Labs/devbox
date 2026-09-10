@@ -11,6 +11,7 @@ import {
   syncSection,
   table
 } from './format-sections'
+import { renderDevboxShellReconnectAll } from './format-shell'
 import { renderPasteStage } from './format-paste'
 import { renderProfileCreateStage } from './format-profile-create'
 import { createPresentation, type PresentationOptions } from './presentation'
@@ -253,6 +254,12 @@ export function formatDevboxStage(
         })
       ))
     }
+  } else if (command === 'shell reconnect --all') {
+    const rendered = renderDevboxShellReconnectAll(presentation, record)
+    title = rendered.title
+    status = rendered.status
+    body.push(...rendered.body)
+    trailing = rendered.trailing
   } else if (command === 'shell rm' || command === 'shell rm --all' || command === 'shell rm --unattached') {
     const bulk = command !== 'shell rm'
     body.push(keyValue(

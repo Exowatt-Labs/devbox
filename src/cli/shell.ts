@@ -1,23 +1,31 @@
-import { isAbsolute } from 'node:path'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
-import { shellEscape } from '../ssh/shell-escape'
 import { buildShellAttachMarkerInput, runDevboxShellInteractive } from './shell-terminal-attach'
+import {
+  formatDevboxShellReconnectLabel,
+  isDevboxShellReconnectEnabled,
+  runDevboxShellWithReconnect
+} from './shell-reconnect'
+import {
+  resolveDevboxResumeTarget,
+  type DevboxShellAttachHistory
+} from './shell-attach-history'
+import { buildDevboxShellAttachCommand, buildDevboxShellCredentialPrepareScript } from './shell-scripts'
+import { ensureDevboxShellDirectory, resolveDevboxShellCwd } from './shell-paths'
 import {
   killCurrentDevboxShell as killCurrentDevboxShellWithResolution,
   killUnattachedDevboxShells as killUnattachedDevboxShellsWithOperations
 } from './shell-current'
+
+export {
+  buildDevboxShellAttachCommand,
+  buildDevboxShellCredentialPrepareScript
+} from './shell-scripts'
 import type { TmuxDisplayMessage } from './shell-current'
-import {
-  buildDevboxShellEnvironmentRefreshScript,
-  buildDevboxShellSourceCommand,
-  stageDevboxCredentialEnv
-} from '../core/devbox-credential-env'
+import { stageDevboxCredentialEnv } from '../core/devbox-credential-env'
 
 import { assertDevboxOwnedShellSessionName } from './shell-sessions'
 import {
   buildDevboxShellKillCommand,
-  buildDevboxTmuxDefaults,
-  buildDevboxTmuxInvocation,
   devboxShellSocketName,
   ensureDevboxTmux
 } from './shell-tmux'
@@ -61,99 +69,12 @@ export {
   ensureDevboxTmux
 } from './shell-tmux'
 export { buildDevboxShellKillIfUnattachedCommand } from './shell-current'
+export { ensureDevboxShellDirectory, resolveDevboxShellCwd, validateDevboxShellPath } from './shell-paths'
 
 export type ShellOutput = (line: string) => void
-
-/** Build the exact remote tmux command after the session name has been validated. */
-export function buildDevboxShellAttachCommand(
-  sessionName: string,
-  remoteCwd: string,
-  profileId?: string,
-  socketName?: string
-): string {
-  const source = profileId === undefined ? '' : ` ${shellEscape(buildDevboxShellSourceCommand(profileId))}`
-  const tmux = buildDevboxTmuxInvocation(socketName, true)
-  const create = `${tmux} new-session -d -s "$session" -c "$cwd"${source}`
-  return [
-    'set -e',
-    ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
-    `session=${shellEscape(sessionName)}`,
-    `cwd=${shellEscape(remoteCwd)}`,
-    ...buildDevboxSessionEnsureScript(tmux, create, 'cwd', socketName),
-    `exec ${tmux} attach-session -t "$session"`
-  ].join('\n')
-}
-
-export function resolveDevboxShellCwd(
-  remoteRoot: string,
-  profileShellDir?: string,
-  cwdOverride?: string
-): string {
-  return validateDevboxShellPath(cwdOverride ?? profileShellDir ?? remoteRoot)
-}
-
-export function validateDevboxShellPath(remoteCwd: string): string {
-  if (!isAbsolute(remoteCwd) || remoteCwd.includes('\u0000')) {
-    throw new Error(`Devbox shell directory must be an absolute remote path: ${remoteCwd}`)
-  }
-  return remoteCwd
-}
-
-export async function ensureDevboxShellDirectory(
-  runner: DevboxSshRunner,
-  remoteCwd: string
-): Promise<void> {
-  const validated = validateDevboxShellPath(remoteCwd)
-  try {
-    await runner.command(`test -d ${shellEscape(validated)}`, 10_000)
-  } catch {
-    throw new Error(`Devbox shell directory does not exist remotely or is not a directory: ${validated}`)
-  }
-}
-
-export function buildDevboxShellCredentialPrepareScript(
-  profileId: string,
-  sessionName: string,
-  remoteRoot: string,
-  socketName?: string
-): string {
-  const source = shellEscape(buildDevboxShellSourceCommand(profileId))
-  const tmux = buildDevboxTmuxInvocation(socketName, true)
-  const create = `${tmux} new-session -d -s "$session" -c "$root" ${source}`
-  return [
-    'set -Eeuo pipefail',
-    ...(socketName === undefined ? [] : [`socket=${shellEscape(socketName)}`]),
-    `session=${shellEscape(sessionName)}`,
-    `root=${shellEscape(remoteRoot)}`,
-    ...buildDevboxSessionEnsureScript(tmux, create, 'root', socketName),
-    buildDevboxShellEnvironmentRefreshScript(profileId, sessionName, socketName)
-  ].join('\n')
-}
-
-function buildDevboxSessionEnsureScript(
-  tmux: string,
-  create: string,
-  cwdVariable: 'cwd' | 'root',
-  socketName?: string
-): string[] {
-  if (socketName === undefined) {
-    return [`if ! ${tmux} has-session -t "$session" 2>/dev/null; then`, `  ${create}`, 'fi']
-  }
-  const defaults = buildDevboxTmuxDefaults(tmux)
-  const cleanup = `${tmux} kill-session -t "$bootstrap" 2>/dev/null || true`
-  return [
-    `if ${tmux} has-session -t "$session" 2>/dev/null; then`,
-    ...defaults.map((command) => `  ${command}`),
-    'else',
-    '  bootstrap="devbox-bootstrap-$$"',
-    `  ${tmux} new-session -d -s "$bootstrap" -c "$${cwdVariable}"`,
-    `  trap '${cleanup}' EXIT`,
-    ...defaults.map((command) => `  ${command}`),
-    `  ${create}`,
-    `  ${cleanup}`,
-    '  trap - EXIT',
-    'fi'
-  ]
+export type DevboxShellAttachOptions = {
+  reconnect?: boolean
+  history?: DevboxShellAttachHistory
 }
 
 export function resolveDevboxShellAttachSocket(
@@ -172,7 +93,8 @@ export async function attachDevboxShell(
   endpoint: SshEndpoint,
   output?: ShellOutput,
   envFile?: string,
-  terminalMarkers = true
+  terminalMarkers = true,
+  options: DevboxShellAttachOptions = {}
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
@@ -180,6 +102,11 @@ export async function attachDevboxShell(
     ? selectMostRecentCanonicalSession(sessions)
     : resolveDevboxShellTarget(target, sessions)
   const identity = existing?.session ?? createNextShellIdentity(profileId, canonicalSessions(sessions))
+  try {
+    await options.history?.record({ profileId, sessionName: identity.sessionName, id: identity.id, ...(identity.name === undefined ? {} : { name: identity.name }) })
+  } catch {
+    // Attach history is best effort and must never block the shell.
+  }
   // New sessions always use the private socket. An existing canonical session
   // keeps the socket on which lifecycle discovery found it, including legacy
   // default-socket sessions during the transition.
@@ -195,13 +122,23 @@ export async function attachDevboxShell(
       15_000
     )
   }
-  const exitCode = await runDevboxShellInteractive(
-    endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
-    buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, existing?.session.currentCommand === 'phi', existing === undefined ? remoteCwd : undefined),
-    { terminalMarkers }
-  )
-  return { ...identity, profileId, exitCode }
+  const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, existing?.session.currentCommand === 'phi', existing === undefined ? remoteCwd : undefined)
+  const outcome = await runDevboxShellWithReconnect({
+    attempt: () => runDevboxShellInteractive(
+      endpoint,
+      buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
+      markerInput,
+      { terminalMarkers }
+    ),
+    label: formatDevboxShellReconnectLabel({ id: identity.id, name: identity.name, username: endpoint.username, host: endpoint.host }),
+    enabled: options.reconnect !== false && terminalMarkers !== false && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
+  })
+  return {
+    ...identity,
+    profileId,
+    exitCode: outcome.exitCode,
+    ...(outcome.attempts > 1 ? { reconnectAttempts: outcome.attempts - 1 } : {})
+  }
 }
 
 export async function newDevboxShell(
@@ -214,11 +151,17 @@ export async function newDevboxShell(
   endpoint: SshEndpoint,
   output?: ShellOutput,
   envFile?: string,
-  terminalMarkers = true
+  terminalMarkers = true,
+  options: DevboxShellAttachOptions = {}
 ): Promise<DevboxShellAttachResult> {
   await ensureDevboxTmux(runner, output)
   const sessions = await listOwnedDevboxShellSessions(profileId, runner)
   const identity = createNextShellIdentity(profileId, canonicalSessions(sessions), name)
+  try {
+    await options.history?.record({ profileId, sessionName: identity.sessionName, id: identity.id, ...(identity.name === undefined ? {} : { name: identity.name }) })
+  } catch {
+    // Attach history is best effort and must never block the shell.
+  }
   const socketName = devboxShellSocketName(profileId)
   const remoteCwd = resolveDevboxShellCwd(remoteRoot, profileShellDir, cwdOverride)
   await ensureDevboxShellDirectory(runner, remoteCwd)
@@ -229,13 +172,53 @@ export async function newDevboxShell(
       15_000
     )
   }
-  const exitCode = await runDevboxShellInteractive(
-    endpoint,
-    buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
-    buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd),
-    { terminalMarkers }
-  )
-  return { ...identity, profileId, exitCode }
+  const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd)
+  const outcome = await runDevboxShellWithReconnect({
+    attempt: () => runDevboxShellInteractive(
+      endpoint,
+      buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
+      markerInput,
+      { terminalMarkers }
+    ),
+    label: formatDevboxShellReconnectLabel({ id: identity.id, name: identity.name, username: endpoint.username, host: endpoint.host }),
+    enabled: options.reconnect !== false && terminalMarkers !== false && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
+  })
+  return {
+    ...identity,
+    profileId,
+    exitCode: outcome.exitCode,
+    ...(outcome.attempts > 1 ? { reconnectAttempts: outcome.attempts - 1 } : {})
+  }
+}
+
+export async function resumeDevboxShell(
+  profileId: string,
+  remoteRoot: string,
+  profileShellDir: string | undefined,
+  runner: DevboxSshRunner,
+  endpoint: SshEndpoint,
+  history: DevboxShellAttachHistory,
+  output?: ShellOutput,
+  envFile?: string,
+  terminalMarkers = true,
+  options: DevboxShellAttachOptions = {}
+): Promise<DevboxShellAttachResult> {
+  await ensureDevboxTmux(runner, output)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const target = await resolveDevboxResumeTarget(history, profileId, canonicalSessions(sessions))
+  if (target === undefined) {
+    return attachDevboxShell(profileId, undefined, remoteRoot, profileShellDir, runner, endpoint, output, envFile, terminalMarkers, options)
+  }
+  if (target.source !== 'terminal') {
+    const name = target.session.name === undefined ? '' : ` (${target.session.name})`
+    const suffix = target.source === 'profile' ? ' — last used from this machine' : ' — no record for this terminal'
+    try {
+      process.stderr.write(`devbox: resuming most recent shell #${target.session.id}${name}${suffix}\\n`)
+    } catch {
+      // Resume notices are best effort.
+    }
+  }
+  return attachDevboxShell(profileId, target.session.sessionName, remoteRoot, profileShellDir, runner, endpoint, output, envFile, terminalMarkers, options)
 }
 
 export async function listDevboxShellSessions(

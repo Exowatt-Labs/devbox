@@ -42,12 +42,16 @@ import {
   killUnattachedDevboxShells,
   listDevboxShellSessions,
   newDevboxShell,
+  resumeDevboxShell,
   type DevboxShellAttachResult,
   type DevboxShellKillAllResult,
   type DevboxShellKillResult,
   type DevboxShellKillUnattachedResult,
   type DevboxShellListResult
 } from './shell'
+import type { DevboxShellAttachHistory } from './shell-attach-history'
+import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } from './shell-service-operations'
+import type { DevboxShellReconnectAllResult } from './shell-reconnect-all'
 
 export const DEVBOX_RETRY_LIMIT = 2
 export type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
@@ -95,8 +99,10 @@ export type DevboxServiceLike = {
   ): Promise<unknown>
   handoff?(profileId: string, targetOwner: DevboxAuthorityOwner): Promise<unknown>
   git?(profileId: string, path: string, argv: readonly string[]): Promise<unknown>
-  shellAttach(profileId: string, target?: string, terminalMarkers?: boolean): Promise<DevboxShellAttachResult>
-  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean): Promise<DevboxShellAttachResult>
+  shellAttach(profileId: string, target?: string, terminalMarkers?: boolean, reconnect?: boolean): Promise<DevboxShellAttachResult>
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean, reconnect?: boolean): Promise<DevboxShellAttachResult>
+  shellResume(profileId: string, terminalMarkers?: boolean, reconnect?: boolean): Promise<DevboxShellAttachResult>
+  shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult>
   shellList(profileId: string): Promise<DevboxShellListResult>
   shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>
   shellKillCurrent(profileId: string): Promise<DevboxShellKillResult>
@@ -143,6 +149,7 @@ export class DevboxService implements DevboxServiceLike {
   private readonly profileRoot: string
   private readonly env: NodeJS.ProcessEnv
   private readonly profiles = new Map<string, DevboxProfileRuntime>()
+  private shellAttachHistoryInstance: DevboxShellAttachHistory | undefined
 
   constructor(options: { env?: NodeJS.ProcessEnv; stateRoot?: string } = {}) {
     this.env = options.env ?? process.env
@@ -176,20 +183,15 @@ export class DevboxService implements DevboxServiceLike {
     return runtime.orchestrator.runGit(side, path, argv)
   }
 
-  async launchTerminal(
-    profileId: string,
-    localPath: string,
-    kind: 'terminal' | 'agent',
-    command?: readonly string[]
-  ): Promise<unknown> {
-    await this.start(profileId)
-    const value = await this.withRetry(async () => (await this.runtime(profileId)).orchestrator.launchTerminal(localPath, kind, command))
-    return normalizeLaunchResult(value)
-  }
+  async launchTerminal(profileId: string, localPath: string, kind: 'terminal' | 'agent', command?: readonly string[]): Promise<unknown> { await this.start(profileId); const value = await this.withRetry(async () => (await this.runtime(profileId)).orchestrator.launchTerminal(localPath, kind, command)); return normalizeLaunchResult(value) }
 
-  shellAttach(profileId: string, targetName?: string, terminalMarkers = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers) }
+  shellAttach(profileId: string, targetName?: string, terminalMarkers = true, reconnect = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect)) }
 
-  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers) }
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true, reconnect = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect)) }
+
+  shellResume(profileId: string, terminalMarkers = true, reconnect = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return resumeDevboxShell(profileId, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, this.shellAttachHistory(), undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect)) }
+
+  shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult> { const target = this.sshTarget(profileId); return runDevboxServiceShellReconnectAll({ profileId, runner: target.ssh, history: this.shellAttachHistory(), ...input, env: this.env }) }
 
   shellList(profileId: string): Promise<DevboxShellListResult> { const target = this.sshTarget(profileId); return listDevboxShellSessions(profileId, target.ssh) }
 
@@ -298,6 +300,10 @@ export class DevboxService implements DevboxServiceLike {
     this.profiles.clear()
     await Promise.allSettled(runtimes.map((runtime) => runtime.dispose()))
   }
+
+  private shellAttachHistory(): DevboxShellAttachHistory { return this.shellAttachHistoryInstance ??= createDevboxServiceShellHistory(this.stateRoot, this.env) }
+
+  private shellAttachOptions(reconnect: boolean): { reconnect: boolean; history: DevboxShellAttachHistory } { return { reconnect, history: this.shellAttachHistory() } }
 
   private async runtime(profileId: string): Promise<DevboxProfileRuntime> {
     const existing = this.profiles.get(profileId)

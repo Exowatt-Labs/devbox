@@ -31,6 +31,7 @@ export type DevboxShellListResult = {
 export type DevboxShellAttachResult = DevboxShellSessionIdentity & {
   profileId: string
   exitCode: number
+  reconnectAttempts?: number
 }
 
 export type DevboxShellKillResult = {

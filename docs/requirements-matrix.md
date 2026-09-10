@@ -30,6 +30,9 @@ not turn a blocked external transport requirement into a local pass.
 | R-020 roaming preflight | T-012, T-015 | Fixtures + manual pilot | `src/core/devbox-git-roaming-preflight.ts`, `src/core/devbox-preflight-paths.ts`; pilot: pair-time dirty/unpublished/worktree findings are informational, hard path collisions block, ignored/out-of-root issues warn with JSON evidence. |
 | R-021 crash recovery | T-014, T-016 | Fixtures + manual pilot | `src/core/authority/devbox-git-roaming.test.ts`, `docs/devbox-recovery.md`; pilot: SIGINT at pair-init and handoff park stages, candidate/committed replay with no deleted metadata. |
 | R-022 release/live smoke | T-016 | Manual pilot / release evidence | `docs/design/git-roaming.md`, `docs/RELEASE.md`; pilot: throwaway two-machine fixture, private tmux socket/status/mouse/clipboard evidence, OSC 9998 terminal host marker byte capture, degraded-status evidence, teardown, v0.2.15 assets and local reinstall verification. |
+| R-023 in-place shell reconnect | T-017 | Fixtures + manual pilot | `src/cli/shell-reconnect.test.ts`, `src/cli/shell.test.ts`; pilot: ssh exit 255 reconnect prompt, Enter retry, q/Ctrl-C opt-out, marker re-emission, and `DEVBOX_SHELL_RECONNECT=0`. |
+| R-024 shell resume history | T-017 | Fixtures + manual pilot | `src/cli/shell-attach-history.test.ts`, `src/cli/shell.test.ts`, `src/cli/shell-command.test.ts`; pilot: terminal → profile → most-recent precedence, stale record skipping, and local `shell-attach-history.json` persistence. |
+| R-025 reconnect-all Forca recovery | T-017 | Fixtures + manual pilot | `src/cli/shell-reconnect-all.test.ts`, `src/cli/forca-terminals.test.ts`, `src/cli/format.test.ts`, `src/cli/handlers.test.ts`; pilot: dry-run plan, sequential Forca launch, failed-row reporting, unavailable-Forca manual fallback, and here-session attach. |
 
 ## Release interpretation
 

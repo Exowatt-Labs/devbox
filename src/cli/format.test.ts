@@ -214,6 +214,27 @@ describe('Devbox CLI format', () => {
     expect(empty).toContain('No shell sessions.')
   })
 
+  it('renders reconnect-all plans with action/status columns and launch footer', () => {
+    const rendered = formatDevboxStage({
+      profileId: 'roam',
+      dryRun: false,
+      rows: [
+        { id: 1, name: 'main', action: 'skip-attached', status: 'planned', command: 'devbox shell 1 --profile roam' },
+        { id: 2, action: 'forca', status: 'launched', handle: 'term_2', command: 'devbox shell 2 --profile roam' },
+        { id: 3, action: 'here', status: 'planned', error: 'none', command: 'devbox shell 3 --profile roam' }
+      ]
+    }, 'reconnect-key', 'shell reconnect --all', { ...plain, width: 120 })
+    expect(rendered).toContain('Devbox shell reconnect --all (roam)')
+    expect(rendered).toContain('ACTION')
+    expect(rendered).toContain('STATUS')
+    expect(rendered).toContain('TARGET')
+    expect(rendered).toContain('term_2')
+    expect(rendered).toContain('1 launched in Forca · 1 resumed here · 1 already attached')
+
+    const dryRun = formatDevboxStage({ profileId: 'roam', dryRun: true, rows: [] }, 'dry-key', 'shell reconnect --all', plain)
+    expect(dryRun).toContain('Dry run — nothing launched. Re-run without --dry-run to open the tabs.')
+  })
+
   it('renders settings, ignore rules, and generic results without changing their values', () => {
     const settings = formatDevboxStage({ profileId: 'p1', envFile: null }, 'env-key', 'profile env-file show', plain)
     expect(settings).toContain('Credential env-file')

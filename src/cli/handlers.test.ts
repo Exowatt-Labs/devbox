@@ -13,6 +13,8 @@ function fixture() {
     launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
     shellAttach: vi.fn(async (id, target) => { calls.push(`shell:${id}:${target}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', ...(target === undefined ? {} : { name: target }), exitCode: 0 } }),
     shellNew: vi.fn(async (id, name, cwd) => { calls.push(`shell-new:${id}:${name}:${cwd}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
+    shellResume: vi.fn(async (id) => { calls.push(`shell-resume:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', exitCode: 0 } }),
+    shellReconnectAll: vi.fn(async (id) => { calls.push(`shell-reconnect-all:${id}`); return { profileId: id, dryRun: true, rows: [] } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
     shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
     shellKillCurrent: vi.fn(async (id) => { calls.push(`shell-kill-current:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', killed: true as const } }),
@@ -107,6 +109,58 @@ describe('standalone Devbox handlers', () => {
       'terminal:terminal'
     ])
     expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])
+  })
+
+  it('prints reconnect-all then attaches the planned here session in place', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const ttyDescriptor = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    vi.mocked(service.shellReconnectAll).mockResolvedValue({
+      profileId: 'p1',
+      dryRun: false,
+      rows: [
+        { id: 2, sessionName: 'devbox-p1-2', action: 'here', status: 'planned', command: 'devbox shell 2 --profile p1' }
+      ],
+      here: { id: 2, sessionName: 'devbox-p1-2' }
+    })
+    try {
+      await DEVBOX_HANDLERS.shell({
+        ...context(service, { profile: 'p1', all: true }),
+        json: false,
+        positionalArgs: ['reconnect']
+      })
+    } finally {
+      if (ttyDescriptor) {
+        Object.defineProperty(process.stdout, 'isTTY', ttyDescriptor)
+      } else {
+        delete (process.stdout as { isTTY?: boolean }).isTTY
+      }
+    }
+    expect(service.shellReconnectAll).toHaveBeenCalledWith('p1', {
+      cwd: '/workspace',
+      dryRun: false,
+      worktreeOverride: undefined,
+      allowHere: true
+    })
+    expect(service.shellAttach).toHaveBeenLastCalledWith('p1', '2', true, true)
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('downgrades reconnect-all here handling in JSON mode', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.mocked(service.shellReconnectAll).mockResolvedValue({
+      profileId: 'p1',
+      dryRun: false,
+      rows: [{ id: 2, sessionName: 'devbox-p1-2', action: 'forca', status: 'planned', command: 'devbox shell 2 --profile p1' }]
+    })
+    await DEVBOX_HANDLERS.shell({
+      ...context(service, { profile: 'p1', all: true }),
+      positionalArgs: ['reconnect']
+    })
+    expect(service.shellReconnectAll).toHaveBeenCalledWith('p1', expect.objectContaining({ allowHere: false }))
+    expect(service.shellAttach).not.toHaveBeenCalled()
   })
 
   it('labels unattached removal distinctly in JSON while preserving its result', async () => {

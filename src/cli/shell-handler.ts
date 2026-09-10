@@ -4,7 +4,7 @@ import { operationKey } from './operations'
 import { parseDevboxShellCommand } from './shell-command'
 import type { HandlerContext } from './handlers'
 
-export async function handleShell({ flags, service, positionalArgs, rawArgs, json }: HandlerContext): Promise<void> {
+export async function handleShell({ flags, service, positionalArgs, rawArgs, json, cwd }: HandlerContext): Promise<void> {
   if (rawArgs && rawArgs.length > 0) {
     throw new CliArgumentError('devbox shell does not accept passthrough arguments; use a shell verb or target.')
   }
@@ -33,9 +33,31 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     printShellResult('shell rm', 'shell.kill', value, flags, json)
     return
   }
+  if (command.verb === 'resume') {
+    const value = await service.shellResume(profileId, !json, !command.noReconnect)
+    process.exitCode = value.exitCode
+    return
+  }
+  if (command.verb === 'reconnect-all') {
+    const value = await service.shellReconnectAll(profileId, {
+      cwd,
+      dryRun: command.dryRun,
+      worktreeOverride: command.worktree,
+      allowHere: !json && process.stdout.isTTY === true
+    })
+    printShellResult('shell reconnect --all', 'shell.reconnect-all', value, flags, json)
+    if (!json && !command.dryRun) {
+      const hereRow = value.rows.find((row) => row.action === 'here')
+      if (hereRow !== undefined && hereRow.status !== 'failed') {
+        const attached = await service.shellAttach(profileId, String(hereRow.id), true, true)
+        process.exitCode = attached.exitCode
+      }
+    }
+    return
+  }
   const value = command.verb === 'new'
-    ? await service.shellNew(profileId, command.name, command.cwd, !json)
-    : await service.shellAttach(profileId, command.target, !json)
+    ? await service.shellNew(profileId, command.name, command.cwd, !json, !command.noReconnect)
+    : await service.shellAttach(profileId, command.target, !json, !command.noReconnect)
   process.exitCode = value.exitCode
 }
 

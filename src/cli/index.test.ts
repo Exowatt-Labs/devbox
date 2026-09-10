@@ -99,8 +99,10 @@ describe('standalone CLI entry', () => {
       presentation: { width: 60, env: { TERM: 'xterm-256color' }, isTTY: false }
     })
     const text = output.mock.calls.flat().map(String).join('\n')
-    expect(text).toContain('devbox shell [<id-or-name>]')
+    expect(text).toContain('devbox shell [<id-or-name>] [--no-reconnect]')
+    expect(text).toContain('reconnect --all')
     expect(text).toContain('rm --unattached')
+    expect(text).toContain('devbox shell resume')
     expect(text).toContain('Detach with Ctrl-b d')
     expect(text).toContain('devbox shell rm agents')
     expect(text.split('\n').every((line) => visibleWidth(line) <= 60)).toBe(true)

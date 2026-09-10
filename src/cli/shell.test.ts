@@ -2,9 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
 import { runDevboxShellInteractive } from './shell-terminal-attach'
+import * as shellTerminalAttach from './shell-terminal-attach'
+import * as shellReconnect from './shell-reconnect'
+import type { DevboxShellAttachHistory } from './shell-attach-history'
 import {
   allocateDevboxShellId,
   assertDevboxShellSessionName,
+  attachDevboxShell,
   buildDevboxShellAttachCommand,
   buildDevboxShellCredentialPrepareScript,
   devboxShellSocketName,
@@ -26,7 +30,8 @@ import {
   killAllDevboxShells,
   killCurrentDevboxShell,
   killDevboxShell,
-  killUnattachedDevboxShells
+  killUnattachedDevboxShells,
+  resumeDevboxShell
 } from './shell'
 
 function runnerFor(
@@ -412,6 +417,58 @@ describe('devbox shell tmux prerequisite and listing', () => {
   })
 })
 
+
+describe('shell reconnect and attach history integration', () => {
+  const endpoint: SshEndpoint = { host: 'host.example', port: 22, username: 'felipe' }
+
+  function history(overrides: Partial<DevboxShellAttachHistory> = {}): DevboxShellAttachHistory {
+    return {
+      terminalKey: 'orca:term_test',
+      record: vi.fn(async () => undefined),
+      lastForTerminal: vi.fn(async () => undefined),
+      lastForProfile: vi.fn(async () => undefined),
+      ...overrides
+    }
+  }
+
+  it('records the resolved attach identity before the interactive attempt', async () => {
+    const { runner } = runnerFor(async (command) => command === 'command -v tmux' ? '/usr/bin/tmux\n' : '')
+    const attachHistory = history()
+    const run = vi.spyOn(shellTerminalAttach, 'runDevboxShellInteractive').mockResolvedValue(0)
+    await attachDevboxShell('roam', undefined, '/remote', undefined, runner, endpoint, undefined, undefined, false, { history: attachHistory, reconnect: false })
+    expect(attachHistory.record).toHaveBeenCalledWith({ profileId: 'roam', sessionName: 'devbox-roam-1', id: 1 })
+    expect(run).toHaveBeenCalledOnce()
+    run.mockRestore()
+  })
+
+  it('adds reconnectAttempts only after a retrying interactive outcome', async () => {
+    const { runner } = runnerFor(async (command) => command === 'command -v tmux' ? '/usr/bin/tmux\n' : '')
+    const attachHistory = history()
+    const interactive = vi.spyOn(shellTerminalAttach, 'runDevboxShellInteractive').mockResolvedValue(0)
+    const reconnect = vi.spyOn(shellReconnect, 'runDevboxShellWithReconnect').mockResolvedValue({ exitCode: 0, attempts: 3, reconnected: true, abandoned: false })
+    const result = await attachDevboxShell('roam', undefined, '/remote', undefined, runner, endpoint, undefined, undefined, true, { history: attachHistory })
+    expect(result).toMatchObject({ exitCode: 0, reconnectAttempts: 2 })
+    expect(reconnect).toHaveBeenCalledOnce()
+    interactive.mockRestore()
+    reconnect.mockRestore()
+  })
+
+  it('resumes the profile record and explains why this terminal was not recorded', async () => {
+    const { runner } = runnerFor(async (command) => command === 'command -v tmux'
+      ? '/usr/bin/tmux\n'
+      : 'devbox-roam-3-hypervansys\t1710000000\t0\t1710000010\tbash\thypervansys\n')
+    const attachHistory = history({
+      lastForProfile: vi.fn(async () => ({ profileId: 'roam', sessionName: 'devbox-roam-3-hypervansys', id: 3, name: 'hypervansys', terminalKey: 'orca:other', attachedAt: 1 }))
+    })
+    const run = vi.spyOn(shellTerminalAttach, 'runDevboxShellInteractive').mockResolvedValue(0)
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    await resumeDevboxShell('roam', '/remote', undefined, runner, endpoint, attachHistory, undefined, undefined, false, { reconnect: false })
+    expect(stderr).toHaveBeenCalledWith('devbox: resuming most recent shell #3 (hypervansys) — last used from this machine\\n')
+    expect(run).toHaveBeenCalledWith(endpoint, expect.stringContaining("session='devbox-roam-3-hypervansys'"), expect.anything(), { terminalMarkers: false })
+    run.mockRestore()
+    stderr.mockRestore()
+  })
+})
 
 describe('terminal host integration marker shell lifecycle', () => {
   const endpoint: SshEndpoint = { host: 'host.example', port: 22, username: 'felipe' }
