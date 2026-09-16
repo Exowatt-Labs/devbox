@@ -70,6 +70,14 @@ export GH_TOKEN='<release-read-token>'
 sh ./devbox-install.sh
 ```
 
+## Prepare an Ubuntu execution host
+
+Before creating a profile, prepare the approved Ubuntu 22.04/24.04 execution
+host. The [Ubuntu developer-box bootstrap](ubuntu-developer-box-bootstrap.md)
+covers the SSH/Tailscale boundary, host prerequisites, Phi and P3 remote setup,
+and the workspace/credential exclusions that keep the remote host safe. Return
+here for the Devbox profile, preflight, pairing, and synchronization workflow.
+
 ## Human output and terminal modes
 
 The default human renderer is adaptive: titles and semantic status lines are easy to

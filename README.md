@@ -93,7 +93,8 @@ the agent can read the pasted path (opt-in, one-way, laptop → remote):
 devbox profile paste enable --profile <profile-id>   # then: devbox sync --profile <profile-id>
 ```
 
-Docs: [`docs/devbox.md`](docs/devbox.md) (operator guide),
+Docs: [`docs/ubuntu-developer-box-bootstrap.md`](docs/ubuntu-developer-box-bootstrap.md) (Ubuntu host bootstrap),
+[`docs/devbox.md`](docs/devbox.md) (operator guide),
 [`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
 [`docs/embedding.md`](docs/embedding.md) (embedding contract), [`docs/INTEROP.md`](docs/INTEROP.md) (terminal host interop contract), and
 [`docs/RELEASE.md`](docs/RELEASE.md) (release/runbook).
