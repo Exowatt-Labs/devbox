@@ -16,15 +16,21 @@ Before making host changes, establish a reviewed access path:
   trusting it.
 - Use a named engineering account with passwordless `sudo` only where the
   organization has reviewed that access.
-- Prefer direct Tailscale SSH connectivity. If a temporary jump host or firewall
-  exception is required, restrict it to the target and SSH port, record its
-  owner, and remove it after direct connectivity works.
+- Prefer direct Tailscale connectivity with ordinary OpenSSH over the tailnet.
+  If a temporary jump host or firewall exception is required, restrict it to
+  the target and SSH port, record its owner, and remove it only after direct
+  connectivity and P3 reconnection work.
+- Decide who owns the tailnet before enrollment. A developer-owned personal
+  tailnet is the default for a personal execution box; do not assume a
+  corporate tailnet or corporate tailnet administrator exists merely because
+  the login uses a company email address.
 - Keep credentials host-local. Do not copy a laptop's `~/.pi`, `~/.t3`, SSH
   keys, OAuth token caches, `.env` files, or 1Password material to the box.
 
-Tailscale enrollment also requires an approved node in the intended tailnet.
-Installing `tailscaled` is not sufficient when a tailnet administrator must
-approve the machine or the control surface.
+Installing `tailscaled` is not enrollment. Both machines must authenticate to
+and actively select the same intended tailnet. Account and tailnet names are
+not interchangeable: verify `CurrentTailnet.Name`, the active account, and peer
+visibility on both ends instead of inferring ownership from a DNS suffix.
 
 ## Baseline operating-system prerequisites
 
@@ -56,12 +62,58 @@ systemctl --user is-system-running
 ```
 
 The user manager must be usable across remote reconnects. Enable user linger
-when the administrator has approved it:
+when the box owner has approved it:
 
 ```sh
 sudo loginctl enable-linger "$USER"
 loginctl show-user "$USER" -p Linger
 ```
+
+## Personal Tailscale enrollment
+
+Keep the verified jump path working throughout this procedure. Tailscale 1.102
+can retain multiple account profiles and switch between them, so adding a
+personal tailnet does not require deleting the existing profile first.
+
+1. Choose the personal identity that will own the tailnet. Authenticate the Mac
+   to that identity with the Tailscale app's **Add account** action or
+   `tailscale login`. If this is a new identity, complete the browser flow and
+   create its tailnet in the Tailscale admin console.
+2. From the still-working jump-host SSH session, run the following on Ubuntu and
+   open the displayed URL in a trusted browser. Sign in with the same personal
+   identity used on the Mac:
+
+   ```sh
+   sudo tailscale login --hostname <developer-box-name> --operator "$USER"
+   ```
+
+3. On each machine, list the stored profiles and select the new one. Profile IDs
+   are local to each machine:
+
+   ```sh
+   tailscale switch --list
+   tailscale switch <local-profile-id-or-tailnet-name>
+   tailscale status --json
+   ```
+
+4. Confirm that both `CurrentTailnet.Name` values match and that each machine
+   appears in the other's peer map. Then validate the path before changing SSH
+   configuration:
+
+   ```sh
+   tailscale ping <developer-box-magicdns-name-or-100.x-address>
+   ssh <developer-box-user>@<developer-box-magicdns-name-or-100.x-address>
+   ```
+
+Ordinary OpenSSH over a Tailscale address does not require `tailscale up --ssh`.
+The `--ssh` flag enables Tailscale's policy-controlled SSH server, which is a
+separate access mode and should be enabled only deliberately.
+
+After direct SSH works, point P3 at a direct-connection SSH alias and prove a
+thread reconnect. Only then remove the jump-only firewall suppression and
+retire the jump alias, or retain it under a clearly named recovery alias. If the
+new profile fails, use the jump path and `tailscale switch <old-profile-id>` to
+roll back; do not `tailscale logout` unless the old node key should be expired.
 
 ## Phi on the execution host
 
@@ -159,7 +211,7 @@ rather than becoming a competing source of truth. Its inputs should include:
 - target account and approved sudo policy;
 - pinned SSH fingerprint and connection method;
 - supported Node/Phi release versions and checksum source;
-- optional Tailscale enrollment policy; and
+- Tailscale ownership, identity, enrollment, and rollback policy; and
 - explicitly selected repositories or portable workspace roots.
 
 Its postconditions should be the validation commands in this document plus a
