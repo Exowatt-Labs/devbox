@@ -72,48 +72,72 @@ loginctl show-user "$USER" -p Linger
 ## Personal Tailscale enrollment
 
 Keep the verified jump path working throughout this procedure. Tailscale 1.102
-can retain multiple account profiles and switch between them, so adding a
-personal tailnet does not require deleting the existing profile first.
+can retain multiple account profiles, but only one tailnet is active on a host
+at a time. Retained profiles are a rollback mechanism, not simultaneous
+connectivity. Switching the control surface can remove tailnet-provided routes
+or DNS and interrupt every tool that depends on internal names.
 
-1. Choose the personal identity that will own the tailnet. Authenticate the Mac
-   to that identity with the Tailscale app's **Add account** action or
-   `tailscale login`. If this is a new identity, complete the browser flow and
-   create its tailnet in the Tailscale admin console.
+Before any control-surface profile change, capture and test its network
+contract. On macOS, record the full resolver configuration rather than assuming
+one visible internal domain is the only dependency:
+
+```sh
+tailscale switch --list
+tailscale status --json
+scutil --dns > tailscale-dns-preflight.txt
+dscacheutil -q host -a name <each-critical-internal-host>
+```
+
+Write the cutover trigger, critical host checks, and exact rollback profile down
+before switching. Stop for the operator to choose the cutover window. If the
+resolver inventory has an unscoped or supplemental corporate DNS server but no
+explicit domain list, treat all internal DNS as dependent; do not infer that
+only the first failing zone is affected.
+
+For a work Mac that must remain on its existing tailnet, prefer Tailscale
+[machine sharing](https://tailscale.com/kb/1084/sharing/) instead of switching
+the Mac:
+
+1. Choose a personal identity that the developer controls independently and
+   create its personal tailnet in the Tailscale admin console. Keep the Mac's
+   work profile active.
 2. From the still-working jump-host SSH session, run the following on Ubuntu and
-   open the displayed URL in a trusted browser. Sign in with the same personal
-   identity used on the Mac:
+   open the displayed URL in a trusted browser. Authenticate with the personal
+   identity:
 
    ```sh
    sudo tailscale login --hostname <developer-box-name> --operator "$USER"
    ```
 
-3. On each machine, list the stored profiles and select the new one. Profile IDs
-   are local to each machine:
+3. In the personal tailnet's **Machines** page, share only the developer-box
+   machine with the identity active on the Mac. Treat the single-use share URL
+   like a password.
+4. Accept the share as the Mac's active identity without switching its local
+   profile. A shared machine can be reached by that recipient across the
+   tailnet boundary but cannot initiate connections back into the recipient's
+   tailnet.
+5. Discover the shared machine's recipient-side name or address and validate
+   routing plus ordinary OpenSSH while explicitly bypassing old SSH proxy and
+   multiplexing state:
 
    ```sh
-   tailscale switch --list
-   tailscale switch <local-profile-id-or-tailnet-name>
-   tailscale status --json
-   ```
-
-4. Confirm that both `CurrentTailnet.Name` values match and that each machine
-   appears in the other's peer map. Then validate the path before changing SSH
-   configuration:
-
-   ```sh
-   tailscale ping <developer-box-magicdns-name-or-100.x-address>
-   ssh <developer-box-user>@<developer-box-magicdns-name-or-100.x-address>
+   tailscale ping --until-direct <shared-name-or-100.x-address>
+   ssh -o ProxyCommand=none -o ProxyJump=none -o ControlMaster=no \
+     -o ConnectTimeout=10 \
+     <developer-box-user>@<shared-name-or-100.x-address> \
+     'hostname; id; exit'
    ```
 
 Ordinary OpenSSH over a Tailscale address does not require `tailscale up --ssh`.
 The `--ssh` flag enables Tailscale's policy-controlled SSH server, which is a
 separate access mode and should be enabled only deliberately.
 
-After direct SSH works, point P3 at a direct-connection SSH alias and prove a
-thread reconnect. Only then remove the jump-only firewall suppression and
-retire the jump alias, or retain it under a clearly named recovery alias. If the
-new profile fails, use the jump path and `tailscale switch <old-profile-id>` to
-roll back; do not `tailscale logout` unless the old node key should be expired.
+After a fresh direct SSH connection works, point P3 at a direct-connection SSH
+alias and prove a thread reconnect. Only then remove the jump-only firewall
+suppression and retire the jump alias, or retain it under a clearly named
+recovery alias. If personal enrollment or sharing fails, keep the Mac unchanged
+and use the jump path to run `tailscale switch <old-profile-id>` on the box. Do
+not `tailscale logout` unless the old node key should be expired.
 
 ## Phi on the execution host
 
