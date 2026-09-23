@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.2.16`. The latest published release and tag are `v0.2.15`.
+The next release is Devbox `0.2.17`. The latest published release and tag are `v0.2.16`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,19 +34,21 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.2.15`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.2.16`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Only after that check set both `package.json` and
-`src/cli/version.ts` to `0.2.16`; the package value alone is not enough because the
+`src/cli/version.ts` to `0.2.17`; the package value alone is not enough because the
 binary's `--version` output reads `DEVBOX_VERSION`.
 
-Devbox `0.2.16` adds in-place reconnect after SSH transport loss, `shell resume` with
-local attach history, and `shell reconnect --all` to open detached sessions through
-Forca terminals.
+Devbox `0.2.17` stops passing a default `--max-staging-file-size` (formerly 100 MB) when
+creating Mutagen sessions. Mutagen does not skip over-cap files; it aborted their staging
+and retried the full transfer every cycle, so any large artifact in a sync root never
+converged and stretched every cycle. Sessions created by `<= 0.2.16` keep the cap until
+the profile is disabled and paired again.
 
 Release from a clean `main` checkout after the normal CI checks are green:
 
 1. Set `version` in `package.json` and `DEVBOX_VERSION` in `src/cli/version.ts` to
-   `0.2.16`; update `pnpm-lock.yaml` only if package metadata requires it.
+   `0.2.17`; update `pnpm-lock.yaml` only if package metadata requires it.
 2. Install with `pnpm install --frozen-lockfile`, then run the local validation and
    current-platform SEA smoke check described below.
 3. Commit the version bump and merge it to `main` through the repository's normal
@@ -56,8 +58,8 @@ Release from a clean `main` checkout after the normal CI checks are green:
    ```sh
    git checkout main
    git pull --ff-only origin main
-   git tag v0.2.16
-   git push origin v0.2.16
+   git tag v0.2.17
+   git push origin v0.2.17
    ```
 
 The release workflow rejects a tag unless it matches `^v\d+\.\d+\.\d+$` and exactly
@@ -69,12 +71,12 @@ For a local preflight, use:
 
 ```sh
 bash -n scripts/devbox-install.sh
-node config/scripts/check-release-tag.mjs v0.2.16
+node config/scripts/check-release-tag.mjs v0.2.17
 pnpm bundle
 pnpm build:sea
 ```
 
-Before promotion, manually verify a v0.2.16 shell on a tmux 3.4 host: the private
+Before promotion, manually verify a v0.2.17 shell on a tmux 3.4 host: the private
 `devbox-<sha256(profile-id UTF-8).hex.slice(0,12)>` socket is used for a new session,
 status/mouse/clipboard defaults are present, an existing default-socket session remains
 attachable, and repeated `shell rm --all` removes only owned canonical and validated
@@ -84,7 +86,7 @@ only sessions observed detached (`session_attached=0`) and skips attached/unknow
 Capture the local OSC 9998 attach and detach frames in a TTY, verify
 `DEVBOX_TERMINAL_MARKERS=0` suppresses them, exercise human output in a TTY plus
 `NO_COLOR=1` and `TERM=dumb`, and verify both `devbox --version` and `db --version`
-report `0.2.16`. Also kill the SSH transport of an attached shell from another terminal
+report `0.2.17`. Also kill the SSH transport of an attached shell from another terminal
 (for example, `pkill -f 'ssh -t.*devbox'`) and confirm the in-place reconnect prompt
 successfully re-attaches to the same session. Run `devbox shell reconnect --all --dry-run`
 and confirm detached sessions appear with the correct action column. Never use
