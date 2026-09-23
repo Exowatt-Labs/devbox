@@ -142,10 +142,10 @@ official docs, so this audit does not guess.
 <td>Large workspaces can fail or lose the guardrail.</td>
 </tr>
 <tr>
-<td><code>--max-staging-file-size=100 MB</code> is valid.</td>
-<td><code>mutagen-cli-argv.ts:82</code></td>
-<td>Confirmed flag type and size-limit docs.</td>
-<td>Large-file transfers can fail unexpectedly.</td>
+<td><code>--max-staging-file-size</code> is only emitted when a caller opts in; no default cap.</td>
+<td><code>mutagen-cli-argv.ts</code> (<code>buildMutagenCreateArgs</code>)</td>
+<td>Contradicted the former 100 MB default: <code>staging/store/store.go</code> <code>Storage.Write</code> returns <code>maximum file size reached</code>, so over-cap files are not skipped — staging aborts, the transition fails with <code>no such file or directory</code>, and the full transfer is retried every cycle.</td>
+<td>With any cap, every over-cap file re-transfers on every cycle forever and stretches cycle time; exclude large artifacts with ignores instead.</td>
 </tr>
 <tr>
 <td><code>--ignore-vcs</code> enables VCS ignores.</td>

@@ -6,7 +6,6 @@ import { DEVBOX_SYNC_EXCLUSIONS, renderMutagenIgnoreArguments } from './devbox-s
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import {
   MUTAGEN_DEFAULT_MAX_ENTRY_COUNT,
-  MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE,
   MUTAGEN_JSON_TEMPLATE,
   MUTAGEN_POLLING_INTERVAL_SECONDS,
   type MutagenCommandRunner,
@@ -102,7 +101,8 @@ export function buildMutagenCreateArgs(
     `--watch-polling-interval=${options.pollingIntervalSeconds ?? request.watchPollingIntervalSeconds ?? MUTAGEN_POLLING_INTERVAL_SECONDS}`,
     '--stage-mode=neighboring',
     `--max-entry-count=${options.maxEntryCount ?? MUTAGEN_DEFAULT_MAX_ENTRY_COUNT}`,
-    `--max-staging-file-size=${options.maxStagingFileSize ?? MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE}`,
+    // No default staging cap: Mutagen retries (not skips) over-cap files every cycle.
+    ...(options.maxStagingFileSize ? [`--max-staging-file-size=${options.maxStagingFileSize}`] : []),
     '--ignore-vcs'
   ]
   for (const [key, value] of Object.entries(options.labels)) {

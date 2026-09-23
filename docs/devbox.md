@@ -182,6 +182,15 @@ session is created. Changing it never re-pairs, disables, terminates, or refresh
 current session. The default is intentionally high enough for large workspaces; an
 operator can set a smaller value for a throwaway profile to make scan failures visible.
 
+Devbox passes **no** `--max-staging-file-size` when it creates a session, so Mutagen's own
+unlimited default applies. Mutagen does not skip a file that exceeds that cap: it streams
+the file, aborts the staging write at the limit, fails the transition with `no such file or
+directory`, and retries the full transfer on every cycle. Sessions created by Devbox
+`<= 0.2.16` carried a 100 MB cap and looped like this on every large artifact (an
+`~/exowatt`-sized workspace re-sent ~15 GB per cycle and every cycle took minutes); disable
+and pair again to recreate them. Keep large build or data artifacts out of a sync root with
+ignore patterns instead of a size cap.
+
 Mutagen watch detection cadence is also an optional profile preference:
 
 ```bash

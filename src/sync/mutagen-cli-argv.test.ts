@@ -58,6 +58,26 @@ describe('Mutagen CLI argv', () => {
     expect(args).not.toContain('--watch-polling-interval=10')
   })
 
+  it('passes no staging file-size cap unless a caller opts in explicitly', () => {
+    // Mutagen does not skip over-cap files; it aborts their staging and retries the
+    // whole transfer every cycle, so a default cap must never be emitted.
+    const request = {
+      profileId: 'profile-one',
+      sessionId: 'session-one',
+      rootClassId: 'working',
+      localRoot: '/local/project',
+      remoteRoot: '/remote/project',
+      mode: 'two-way-safe' as const
+    }
+    const options = { remoteEndpoint: 'user@example:/remote/project', name: 'session-one', labels: {} }
+
+    const defaults = buildMutagenCreateArgs(request, options)
+    expect(defaults.some((argument) => argument.startsWith('--max-staging-file-size='))).toBe(false)
+
+    const explicit = buildMutagenCreateArgs(request, { ...options, maxStagingFileSize: '8 GB' })
+    expect(explicit).toContain('--max-staging-file-size=8 GB')
+  })
+
   it('renders resolved mode with only explicit exclusions', () => {
     const args = buildMutagenCreateArgs(
       {
@@ -91,7 +111,6 @@ describe('Mutagen CLI argv', () => {
       '--watch-polling-interval=10',
       '--stage-mode=neighboring',
       '--max-entry-count=2000000',
-      '--max-staging-file-size=100 MB',
       '--ignore-vcs',
       '--ignore=*_lock.json',
       '--ignore=*_debug.log',

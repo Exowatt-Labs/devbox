@@ -10,7 +10,14 @@ import type { MutagenCli } from './mutagen-cli'
 export const MUTAGEN_JSON_TEMPLATE = '{{json .}}' as const
 export const MUTAGEN_POLLING_INTERVAL_SECONDS = DEVBOX_DEFAULT_WATCH_POLLING_INTERVAL_SECONDS
 export const MUTAGEN_DEFAULT_MAX_ENTRY_COUNT = DEVBOX_DEFAULT_MAX_ENTRY_COUNT
-export const MUTAGEN_DEFAULT_MAX_STAGING_FILE_SIZE = '100 MB' as const
+// Devbox deliberately passes no default `--max-staging-file-size`, leaving Mutagen's
+// own default (unlimited). Mutagen (v0.18.1, staging/store.Storage.Write) does not
+// skip a file that exceeds the cap: it streams it, aborts the staging write at the
+// limit, then fails the transition ("no such file or directory") and retries the
+// full transfer on every cycle. With the former 100 MB default an `exowatt`-sized
+// workspace re-sent ~15 GB per cycle forever and every cycle stretched to minutes.
+// Large artifacts must be excluded with ignore patterns instead; an explicit
+// `maxStagingFileSize` is still honored when a caller opts in.
 
 export type MutagenCommandResult = {
   exitCode: number
