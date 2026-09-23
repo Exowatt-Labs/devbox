@@ -210,6 +210,15 @@ The default is 2,000,000 entries and is passed when a new Mutagen session is cre
 `devbox status` makes a session's `lastError`, problems, and conflicts visible and
 reports the sync state as `degraded` instead of claiming readiness.
 
+The app-private Mutagen daemon is started on demand by `status`, `sync`, and `pair`, and
+nothing restarts it after a reboot or logout of the machine running it; `shell`, `run`,
+`jobs`, and `ports` never start it. If that machine must keep syncing across reboots, run
+the daemon under a user service — see failure mode 1 in
+[`docs/devbox-recovery.md`](devbox-recovery.md) for the validated macOS LaunchAgent. No
+default `--max-staging-file-size` is passed (Devbox `>= 0.2.17`); sessions created by
+older releases carry a 100 MB cap that makes every larger file re-transfer on every cycle
+(failure mode 10), so disable and pair such profiles again after upgrading.
+
 To change only Mutagen's watch detection cadence for a profile, use the optional
 per-profile override:
 

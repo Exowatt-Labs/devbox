@@ -50,6 +50,21 @@ Record the `state`, `operationId`, `generationId`, `journalRestored`, `sync.stat
 sync observation fields when they are present. The human formatter intentionally shows
 only a compact subset; use JSON for incident evidence.
 
+When the Devbox status is not enough, read the app-private Mutagen state directly. This is
+read-only and must use Devbox's private data directory, never the global Mutagen namespace:
+
+```bash
+MUTAGEN_DATA_DIRECTORY="$HOME/.local/state/devbox/mutagen" \
+  "$HOME/.local/opt/mutagen-0.18.1/extracted/mutagen" \
+  sync list --label-selector devbox-profile=<profile-id> --template '{{json .}}'
+```
+
+The human `sync list -l` output truncates every conflict and problem list to ten entries
+and prints `...+N more...`; only the JSON template exposes the complete `conflicts`,
+`excludedConflicts`, `alpha.transitionProblems`, `beta.transitionProblems`,
+`alpha.scanProblems`, and `beta.scanProblems` fields, plus the session configuration
+(`maxEntryCount`, `maxStagingFileSize`, `ignore.paths`).
+
 If a command returns `offline`, retry `devbox pair` or `devbox sync` after SSH reachability is
 restored, then repeat `status`. If it returns `ssh_identity_mismatch`, do not retry
 mutating commands: re-verify the exact SSH endpoint and host key in Devbox first.
@@ -142,6 +157,13 @@ behavior.
 
 ### 1. Mutagen daemon or sync daemon is dead
 
+**Why it happens:** Devbox starts its app-private Mutagen daemon on demand, from a
+sync-touching command (`status`, `sync`, `pair`). Nothing keeps it alive. A reboot or
+logout of the machine that runs the daemon kills it, and `devbox shell`, `run`, `jobs`,
+and `ports` never restart it, so a profile can be silently unsynchronized for weeks while
+shells keep working. Running `devbox status` restarts the daemon as a side effect, so the
+status you read *after* running it does not prove the daemon was alive *before*.
+
 **Diagnose:**
 
 ```bash
@@ -150,7 +172,77 @@ devbox status --profile <profile-id> --json
 
 Look for a sync session with `phase: "halted"` or `capability: "unavailable"`, a
 `degradation` of `mutagen-error` or `mutagen-unavailable`, or a lifecycle state that is
-not `ready`.
+not `ready`. To establish whether the daemon was actually running and when the last
+cycle completed, check before running any Devbox command:
+
+```bash
+pgrep -fl 'mutagen daemon run' || echo 'daemon is not running'
+ls -la ~/.local/state/devbox/mutagen/archives/   # per-session mtime = last successful cycle
+```
+
+**Keep it alive (macOS operator workaround):** until Devbox owns the daemon lifecycle,
+run the daemon under a user LaunchAgent. The wrapper picks the newest Devbox-managed
+binary, waits behind a daemon that a Devbox command started on demand (it never
+interrupts a running sync), and takes over when that daemon exits. Validated 2026-09-23:
+`daemon stop` → replacement daemon under launchd within ~35 s, all sessions resumed.
+
+`~/.local/bin/devbox-mutagen-daemon` (mode `0755`):
+
+```sh
+#!/bin/sh
+set -u
+export MUTAGEN_DATA_DIRECTORY="${MUTAGEN_DATA_DIRECTORY:-$HOME/.local/state/devbox/mutagen}"
+LOCK="$MUTAGEN_DATA_DIRECTORY/daemon/daemon.lock"
+log() { printf '%s devbox-mutagen-daemon: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+waiting=0
+while :; do
+  bin=$(ls -d "$HOME"/.local/opt/mutagen-*/extracted/mutagen 2>/dev/null | sort -V | tail -n 1)
+  if [ -z "${bin:-}" ] || [ ! -x "$bin" ]; then
+    log "no devbox-managed mutagen under ~/.local/opt (run 'devbox status' once); retrying in 300s"
+    sleep 300; continue
+  fi
+  if [ -e "$LOCK" ] && holder=$(lsof -t "$LOCK" 2>/dev/null) && [ -n "$holder" ]; then
+    [ "$waiting" -eq 0 ] && log "daemon lock held by pid $holder; waiting to take over"
+    waiting=1; sleep 60; continue
+  fi
+  waiting=0
+  log "starting: $bin daemon run"
+  "$bin" daemon run
+  log "daemon exited rc=$?; restarting in 15s"
+  sleep 15
+done
+```
+
+`~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.exowatt.devbox.mutagen-daemon</string>
+  <key>ProgramArguments</key><array><string>/Users/USER/.local/bin/devbox-mutagen-daemon</string></array>
+  <key>EnvironmentVariables</key><dict>
+    <key>MUTAGEN_DATA_DIRECTORY</key><string>/Users/USER/.local/state/devbox/mutagen</string>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>/Users/USER/Library/Logs/devbox-mutagen-daemon.log</string>
+  <key>StandardErrorPath</key><string>/Users/USER/Library/Logs/devbox-mutagen-daemon.log</string>
+</dict></plist>
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist
+launchctl print gui/$(id -u)/com.exowatt.devbox.mutagen-daemon | grep -E 'state|pid'
+```
+
+The agent starts the same app-private daemon that Devbox starts on demand, with the same
+data directory; it is not the global daemon that the rules below forbid. `devbox disable`
+still stops the daemon as documented; the agent restarts it within a minute with the
+remaining sessions, which is harmless because `disable` has already terminated the
+profile's own sessions.
 
 **Recover:** after the approved dependency and SSH identity are available, ask the
 runtime to recreate or resume the app-owned supervisor:
@@ -423,7 +515,7 @@ retrying the original job ID is safe and attaches to the existing registry recor
 not reuse a failed ID when the intent is to execute again: the current handler sees the
 existing record and returns it.
 
-### 8. Credential or OAuth expiry
+### 9. Credential or OAuth expiry
 
 The credential broker deliberately keeps auth state out of the profile and generic sync.
 It can classify a capability as forwarded-only, machine-enrolled, OAuth-per-host, or
@@ -453,11 +545,36 @@ secret. If no existing provider flow is available, leave the capability unavaila
 keep ordinary sync/terminal work separate, and escalate. Do not claim auth recovery
 from a green sync status.
 
+### 10. Large files never converge (staging file-size cap loop)
+
+Sessions created by Devbox `<= 0.2.16` carry `--max-staging-file-size=100 MB`. Mutagen
+(v0.18.1, `staging/store/store.go`, `Storage.Write`) does not skip a file over the cap: it
+streams the file, aborts the staging write at the cap, fails the transition, and retries
+the full transfer on the next cycle. Every over-cap file is re-sent forever and every
+cycle waits for them, so small changes take minutes instead of seconds.
+
+**Diagnose:** `sync list -l` shows `Status: Staging files on alpha` (or `beta`) cycling
+over the same file count and gigabytes; the JSON shows `maxStagingFileSize: 100000000`
+and transition problems of the form
+`unable to create file: unable to set staged file permissions: ... chmod .../.mutagen-temporary-staging-<session>-alpha/<xx>/<digest>: no such file or directory`.
+Conflict and problem counts are otherwise normal. Observed 2026-09-23 on the `exowatt`
+profile: 38 files, ~15 GB, re-sent every cycle, cycle time ~10 minutes.
+
+**Recover:** upgrade to Devbox `>= 0.2.17` (no default cap), then recreate the profile's
+sessions: `devbox disable --profile <profile-id> --json`, then
+`devbox pair --profile <profile-id> --json`. Verify with the JSON template that
+`maxStagingFileSize` is absent on every session. Recreated sessions have no ancestor, so
+their first cycle reports every file that differs on both sides as a conflict and never
+infers a deletion; identical files are not transferred again. Keep large build or data
+artifacts out of a sync root with ignore patterns; do not reintroduce a size cap.
+
 ## What is and is not recovered by the current CLI
 
 | Incident                    | Safe current action                                             | Current result                                                                      |
 | --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Mutagen/daemon interruption | `sync`, then `status`                                           | Reconnect/recreate only when the approved backend is configured; no install command |
+| Daemon dead after reboot    | `status` restarts it; keep it alive with the LaunchAgent in §1  | No daemon-persistence or health surface in the CLI; `shell`/`run` never restart it   |
+| Staging cap loop (<= 0.2.16) | Upgrade to `>= 0.2.17`, `disable`, then `pair`                 | Sessions are recreated without a cap; no in-place session reconfiguration           |
 | App kill during generation  | `sync`, then the same consistent run/job ID                     | Generation recovery is triggered by the next run; no standalone verify command      |
 | Network partition           | Wait for reachability, `sync`, then `status`                    | Authority is preserved; mirror freshness must be rescanned                          |
 | Working-file conflict       | `status`, then `disable`                                        | New writes stop; no CLI conflict backup/list/resolve                                |
