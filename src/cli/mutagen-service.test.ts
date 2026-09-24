@@ -1,5 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -33,6 +34,37 @@ describe('Mutagen service renderers', () => {
     writeFileSync(wrapperPath, wrapper, { mode: 0o755 })
     expect(spawnSync('sh', ['-n', wrapperPath], { encoding: 'utf8' }).status).toBe(0)
     rmSync(root, { recursive: true, force: true })
+  })
+
+  it('forwards termination signals to the daemon child', async () => {
+    const root = tempRoot()
+    const binaryPath = join(root, 'mutagen')
+    const terminatedPath = join(root, 'terminated')
+    writeFileSync(binaryPath, `#!/bin/sh
+PID_FILE='${join(root, 'child.pid')}'
+TERMINATED_FILE='${terminatedPath}'
+printf '%s\\n' "$$" > "$PID_FILE"
+trap 'printf terminated > "$TERMINATED_FILE"; exit 0' TERM INT HUP
+while :; do sleep 1; done
+`, { mode: 0o755 })
+    const wrapperPath = join(root, 'wrapper.sh')
+    writeFileSync(wrapperPath, renderMutagenWrapperScript({ binaryPath, dataDirectory: join(root, 'data'), devboxVersion: '1.2.3', home: root }), { mode: 0o755 })
+    const child = spawn('sh', [wrapperPath], { stdio: 'ignore' })
+    try {
+      for (let attempt = 0; attempt < 50 && !existsSync(join(root, 'child.pid')); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      expect(existsSync(join(root, 'child.pid'))).toBe(true)
+      child.kill('SIGTERM')
+      await once(child, 'exit')
+      for (let attempt = 0; attempt < 50 && !existsSync(terminatedPath); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      expect(readFileSync(terminatedPath, 'utf8')).toBe('terminated')
+    } finally {
+      if (child.exitCode === null) {child.kill('SIGKILL')}
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('renders XML-safe launchd and correctly quoted systemd values', () => {

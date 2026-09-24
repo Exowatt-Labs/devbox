@@ -117,8 +117,9 @@ function factsUser(target: DevboxProfileSshTarget): string { return target.profi
 
 function buildHints(service: MutagenDaemonServiceState, daemon: MutagenDaemonProbe, list: ListMutagenSessionViewsResult, violations: readonly string[], hub: HubView | null, binaryHint?: string): string[] {
   const hints: string[] = []
+  if (daemon.origin === 'unknown' && !daemon.running) {hints.push('Unable to determine whether the app-private daemon is running; the process probe failed.')}
   if (!service.installed) {hints.push('Run `devbox mutagen setup` to keep the daemon alive across reboots.')}
-  else if (!daemon.running) {hints.push('The keepalive service is installed but no daemon runs: `devbox mutagen start`, then `devbox mutagen logs`.')}
+  else if (!daemon.running && daemon.origin !== 'unknown') {hints.push('The keepalive service is installed but no daemon runs: `devbox mutagen start`, then `devbox mutagen logs`.')}
   else if (daemon.origin === 'on-demand') {hints.push('A devbox command started this daemon; `devbox mutagen setup` hands it over to the service.')}
   if (binaryHint) {hints.push(binaryHint)}
   if (!list.available) {hints.push(`${list.detail ?? 'Mutagen sessions are unavailable.'} Start the daemon with ` + '`devbox mutagen start` (or `devbox sync`).')}

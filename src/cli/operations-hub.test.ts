@@ -8,6 +8,7 @@ import type { ConnectWorkspaceInput, InitWorkspaceInput, MutagenDaemonProbe, Mut
 import type { MutagenCli } from '../sync/mutagen-cli'
 import type { DevboxProfileSshTarget } from './profile-ssh'
 import type { MutagenDaemonService, ServiceExec } from './mutagen-service'
+import * as mutagenService from './mutagen-service'
 import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
 import { DevboxService, type DevboxHubServiceAdapter } from './operations'
 
@@ -161,6 +162,56 @@ describe('DevboxHubOperations', () => {
     const deleted = await runAction('delete', [probe({ running: true, origin: 'service' })])
     expect(deleted.result.via).toBe('systemd-user')
     expect(deleted.result.detail).toBe('Keepalive service removed; sessions untouched. Sync-touching commands (status, sync, pair) start the daemon on demand; `devbox mutagen status` never does.')
+  })
+
+  it('passes the default executor through the production service wiring', async () => {
+    const stateRoot = await mkdtemp(join(tmpdir(), 'devbox-production-wiring-'))
+    cleanup.push(stateRoot)
+    const calls: string[] = []
+    const executor = vi.spyOn(mutagenService, 'defaultServiceExec').mockImplementation(async (command) => {
+      calls.push(command)
+      return { exitCode: 0, stdout: '', stderr: '' }
+    })
+    try {
+      const service = new DevboxService({ stateRoot, env: { HOME: stateRoot, DEVBOX_MUTAGEN_BINARY: join(stateRoot, 'mutagen') } })
+      const result = await service.mutagenStatus(undefined, { remote: false })
+      expect(result.daemon.origin).toBe('none')
+      expect(calls).toContain('ps')
+      await service.dispose()
+    } finally {
+      executor.mockRestore()
+    }
+  })
+
+  it('stops the daemon gracefully before stopping or restarting its service', async () => {
+    const events: string[] = []
+    const exec: ServiceExec = async (_command, args) => {
+      events.push(`mutagen:${args.join(' ')}`)
+      return { exitCode: 0, stdout: '', stderr: '' }
+    }
+    const manager = service({
+      stop: vi.fn(async () => { events.push('service:stop'); return state({ running: false, pid: null }) }),
+      restart: vi.fn(async () => { events.push('service:restart'); return state({ running: true, pid: 99 }) })
+    })
+    const deps = await base({ exec, daemonService: manager })
+    deps.probe = sequence([
+      probe({ running: true, origin: 'service', pid: 7 }),
+      probe({ running: false }),
+      probe({ running: true, origin: 'service', pid: 99 })
+    ])
+    const operations = new DevboxHubOperations(deps)
+    await operations.mutagenServiceAction('stop')
+    expect(events.slice(0, 2)).toEqual(['mutagen:daemon stop', 'service:stop'])
+
+    events.length = 0
+    deps.probe = sequence([
+      probe({ running: true, origin: 'service', pid: 7 }),
+      probe({ running: true, origin: 'service', pid: 99 }),
+      probe({ running: true, origin: 'service', pid: 99 })
+    ])
+    const restarted = await operations.mutagenServiceAction('restart')
+    expect(events.slice(0, 2)).toEqual(['mutagen:daemon stop', 'service:restart'])
+    expect(restarted.detail).toMatch(/completed in \d+ms/u)
   })
 
   it('collects one result per session when an action fails', async () => {

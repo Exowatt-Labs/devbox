@@ -11,8 +11,8 @@ export const DEVBOX_MUTAGEN_HANDLERS: Record<string, CommandHandler> = {
     const profileId = getOptionalStringFlag(ctx.flags, 'profile')
     const value = await service(profileId, { remote: ctx.flags.get('no-remote') !== true })
     printResult('mutagen status', 'mutagen.status', value, ctx)
-    const result = value as { topology?: { verdict?: string }; service?: { installed?: boolean }; daemon?: { running?: boolean } }
-    const unhealthy = result.topology?.verdict === 'violation' || (result.service?.installed === true && result.daemon?.running === false)
+    const result = value as { topology?: { verdict?: string }; service?: { installed?: boolean }; daemon?: { running?: boolean; origin?: string } }
+    const unhealthy = result.topology?.verdict === 'violation' || (result.service?.installed === true && result.daemon?.running === false && result.daemon?.origin !== 'unknown')
     process.exitCode = unhealthy ? 1 : 0
   },
   'mutagen setup': async (ctx) => {

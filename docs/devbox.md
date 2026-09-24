@@ -392,9 +392,12 @@ devbox mutagen resume [--profile <id>] [--json]
 ```
 
 When installed, start/stop/restart use `launchctl bootstrap`/`bootout`/`kickstart` on
-macOS or `systemctl --user start`/`stop`/`restart` on Linux. Without a service, `start`
-and `stop` call `mutagen daemon start|stop` directly, while `restart` calls `mutagen
-daemon stop` followed by `mutagen daemon start`; `stop` also stops an on-demand daemon.
+macOS or `systemctl --user start`/`stop`/`restart` on Linux. Before an installed
+service is stopped or restarted, Devbox first runs graceful `mutagen daemon stop`,
+then asks the service manager to stop/restart; the wrapper forwards SIGTERM to its
+child daemon. Without a service, `start` and `stop` call `mutagen daemon start|stop`
+directly, while `restart` calls `mutagen daemon stop` followed by `mutagen daemon start`.
+After an installed restart, the app-private daemon should return within about 45 seconds.
 Paused sessions resume when the daemon returns. `flush`, `pause`, and `resume` apply to every
 Devbox-owned session of the selected profile. `delete` removes only the LaunchAgent or
 systemd unit and wrapper; sessions and the Mutagen data directory remain. Sync-touching
@@ -405,7 +408,8 @@ The generated wrapper runs `mutagen daemon run` in a loop. If no managed binary 
 available it logs the condition and retries after 300 seconds. If the child exits within
 5 seconds (typically because an on-demand daemon owns the lock), it retries every 60
 seconds and takes over when the lock is free; otherwise it restarts after 15 seconds. It
-never kills a running sync. Local state is relocatable with `DEVBOX_STATE_ROOT`.
+forwards termination signals to the child so service stop/restart cannot orphan a daemon.
+Local state is relocatable with `DEVBOX_STATE_ROOT`.
 
 All of these commands accept `--json` and use the standard envelope
 `{ schemaVersion: 1, command, ok, operationKey, result }`; errors are

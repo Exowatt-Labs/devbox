@@ -72,6 +72,15 @@ async function deps(overrides: Partial<Parameters<typeof assembleMutagenStatus>[
 }
 
 describe('assembleMutagenStatus', () => {
+  it('reports an unknown daemon when the process probe cannot run', async () => {
+    const result = await assembleMutagenStatus(await deps({
+      probe: undefined,
+      exec: async (command) => command === 'ps' ? { exitCode: 127, stdout: '', stderr: 'ps unavailable' } : { exitCode: 0, stdout: '', stderr: '' }
+    }), undefined, { remote: false })
+    expect(result.daemon).toMatchObject({ running: false, origin: 'unknown' })
+    expect(result.hints.join(' ')).toContain('Unable to determine')
+  })
+
   it('covers missing service, installed-down, on-demand, and unavailable-session hints', async () => {
     const missing = await assembleMutagenStatus(await deps({ daemonService: { ...services, describe: async () => state() }, listSessions: async () => ({ available: false, sessions: [], detail: 'sync list failed' }) }), undefined, { remote: false })
     expect(missing.hints[0]).toContain('devbox mutagen setup')

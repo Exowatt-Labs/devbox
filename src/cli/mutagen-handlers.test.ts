@@ -43,6 +43,20 @@ describe('Mutagen CLI handlers', () => {
     expect(envelope.result).toBeTruthy()
   })
 
+  it('does not mark status unhealthy when the daemon probe is unknown', async () => {
+    const service = {
+      mutagenStatus: vi.fn(async () => ({
+        service: { installed: true },
+        daemon: { running: false, origin: 'unknown' },
+        topology: { verdict: 'no-sessions', violations: [] },
+        sessions: [], hints: []
+      }))
+    } as unknown as DevboxServiceLike
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_MUTAGEN_HANDLERS['mutagen status']!(context(service, {}))
+    expect(process.exitCode).toBe(0)
+  })
+
   it('maps service actions and uninstall to delete', async () => {
     const service = { mutagenServiceAction: vi.fn(async () => ({ action: 'delete', via: 'mutagen-cli', service: {}, daemon: {} })) } as unknown as DevboxServiceLike
     vi.spyOn(console, 'log').mockImplementation(() => undefined)

@@ -26,6 +26,7 @@ import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } fr
 import type { DevboxShellReconnectAllResult } from './shell-reconnect-all'
 import type { BootstrapProgress, ConnectWorkspaceInput, DevboxHubServiceLike, InitWorkspaceInput, MutagenServiceAction, MutagenSessionAction } from './hub-types'
 import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
+import { defaultServiceExec } from './mutagen-service'
 import { DEVBOX_VERSION } from './version'
 export { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations-blocked'
 export type { DevboxBlockedOperation } from './operations-blocked'
@@ -300,7 +301,7 @@ export class DevboxService implements DevboxServiceLike {
       useProfile: (id) => this.useProfile(id),
       configuredDefaultProfile: () => new DevboxProfileConfigStore(join(this.stateRoot, 'config.json')).getDefaultProfile(),
       setProfileEnvFile: (id, path) => this.setProfileEnvFile(id, path),
-      setProfileShellDir: (id, path) => this.setProfileShellDir(id, path)
+      setProfileShellDir: (id, path) => this.setProfileShellDir(id, path), exec: defaultServiceExec
     }
   }
 

@@ -7,13 +7,14 @@ import type { DevboxPreflightResult } from '../core/devbox-preflight'
 import type { DevboxHubServiceLike, MutagenDaemonProbe, MutagenSetupServiceAction, MutagenServiceAction, MutagenServiceActionResult, MutagenSetupResult, MutagenSessionAction, MutagenSessionActionResult, MutagenStatusResult, MutagenLogsResult, MutagenSpokesResult, WorkspaceBootstrapResult, InitWorkspaceInput, ConnectWorkspaceInput, BootstrapProgress } from './hub-types'
 import type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
 import type { DevboxProfileSshTarget } from './profile-ssh'
-import { createMutagenDaemonService, detectLegacyWrapper, mutagenServicePaths, type MutagenDaemonService, type ServiceExec } from './mutagen-service'
+import { createMutagenDaemonService, defaultServiceExec, detectLegacyWrapper, mutagenServicePaths, type MutagenDaemonService, type ServiceExec } from './mutagen-service'
 import { probeMutagenDaemon } from './mutagen-daemon-probe'
 import { assembleMutagenStatus } from './mutagen-status'
 import { hubIdForRoot, loadOrCreateSpokeIdentity, recordSpokeRoot } from './spoke-identity'
 import { registerHubAndSpoke, readHub, type HubRegistryTarget, type SpokeFacts } from './hub-registry'
 import { runWorkspaceBootstrap, type WorkspaceBootstrapDeps } from './workspace-bootstrap'
 import type { ScannedKey } from './profile-create'
+
 
 export type DevboxHubOperationsDeps = {
   stateRoot: string
@@ -50,10 +51,10 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
   private readonly platform: NodeJS.Platform
 
   constructor(deps: DevboxHubOperationsDeps) {
-    this.deps = deps
+    this.deps = { ...deps, exec: deps.exec ?? defaultServiceExec }
     this.home = deps.home ?? deps.env.HOME ?? homedir()
     this.platform = deps.platform ?? process.platform
-    this.daemonService = deps.daemonService ?? createMutagenDaemonService({ stateRoot: deps.stateRoot, home: this.home, platform: this.platform, env: deps.env, devboxVersion: deps.devboxVersion, exec: deps.exec })
+    this.daemonService = deps.daemonService ?? createMutagenDaemonService({ stateRoot: deps.stateRoot, home: this.home, platform: this.platform, env: deps.env, devboxVersion: deps.devboxVersion, exec: this.deps.exec })
   }
 
   mutagenStatus(profileId: string | undefined, options: { remote: boolean }): Promise<MutagenStatusResult> {
@@ -77,7 +78,7 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
           try { await this.cli('devbox', binaryPath).daemonStop() } catch { /* handoff continues with restart */ }
           try {
             service = await this.daemonService.restart()
-            daemon = await this.waitForDaemon(binaryPath, service.pid, 20_000, (value) => value.running && value.origin === 'service')
+            daemon = await this.waitForDaemon(binaryPath, service.pid, 45_000, (value) => value.running && value.origin === 'service')
           } catch {
             daemon = await this.probe(binaryPath, service.pid)
           }
@@ -115,6 +116,7 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
   }
 
   async mutagenServiceAction(action: MutagenServiceAction): Promise<MutagenServiceActionResult> {
+    const startedAt = Date.now()
     const binaryPath = action === 'delete' ? null : await (this.deps.resolveBinary ?? (() => resolveMutagenBinary({ env: this.deps.env, home: this.home, platform: this.platform })))()
     const current = await this.daemonService.describe()
     const cli = (): MutagenCli => {
@@ -129,29 +131,34 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
         await this.waitForDaemon(binaryPath, service.pid, 10_000, (value) => value.running)
       } else {await cli().daemonStart()}
     } else if (action === 'stop') {
-      if (current.installed) {
-        const probePid = current.pid ?? 0
-        const beforeStop = await this.probe(binaryPath, probePid)
-        service = await this.daemonService.stop()
-        const stopped = await this.probe(binaryPath, probePid)
-        if ((beforeStop.running && beforeStop.origin === 'on-demand') || (stopped.running && stopped.origin === 'on-demand')) {
-          await cli().daemonStop()
-          await this.waitForDaemon(binaryPath, probePid, 10_000, (value) => !value.running)
-        }
-      } else {
+      const beforeStop = await this.probe(binaryPath, current.pid)
+      if (beforeStop.running) {
         await cli().daemonStop()
-        await this.waitForDaemon(binaryPath, null, 10_000, (value) => !value.running)
+      } else if (!current.installed) {
+        await cli().daemonStop()
       }
+      if (current.installed) {
+        service = await this.daemonService.stop()
+      }
+      await this.waitForDaemon(binaryPath, current.pid, 10_000, (value) => !value.running)
     } else if (action === 'restart') {
+      const beforeRestart = await this.probe(binaryPath, current.pid)
+      if (beforeRestart.running) {
+        await cli().daemonStop()
+      }
       if (current.installed) {
         service = await this.daemonService.restart()
-        await this.waitForDaemon(binaryPath, service.pid, 10_000, (value) => value.running)
-      } else { await cli().daemonStop(); await cli().daemonStart() }
+      } else {
+        await cli().daemonStart()
+      }
+      await this.waitForDaemon(binaryPath, service.pid, 45_000, (value) => value.running && (!current.installed || value.origin === 'service'))
     } else {
       service = await this.daemonService.uninstall()
     }
     const daemon = await this.probe(binaryPath, service.pid)
-    const detail = action === 'delete' ? 'Keepalive service removed; sessions untouched. Sync-touching commands (status, sync, pair) start the daemon on demand; `devbox mutagen status` never does.' : undefined
+    const detail = action === 'delete'
+      ? 'Keepalive service removed; sessions untouched. Sync-touching commands (status, sync, pair) start the daemon on demand; `devbox mutagen status` never does.'
+      : action === 'restart' ? `daemon restart completed in ${Date.now() - startedAt}ms` : undefined
     return { action, via, service, daemon, ...(detail ? { detail } : {}) }
   }
 
@@ -185,7 +192,7 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
 
   private registry(target: DevboxProfileSshTarget): HubRegistryTarget { return { ssh: target.ssh, host: target.endpoint.host, port: target.endpoint.port, user: target.endpoint.username, remoteRoot: target.profile.roots.remoteRoot } }
   private facts(profileId: string, profile: DevboxProfileV1): SpokeFacts { const identity = loadOrCreateSpokeIdentity(this.deps.stateRoot); return { spokeId: identity.spokeId, hostname: this.deps.hostname ?? systemHostname(), platform: this.platform, username: this.deps.username ?? this.deps.env.USER ?? userInfo().username, localRoot: profile.roots.localRoot, profileId, devboxVersion: this.deps.devboxVersion } }
-  private cli(profileId: string, binaryPath: string): MutagenCli { return new MutagenCli({ profileId, binaryPath, dataDirectory: join(this.deps.stateRoot, 'mutagen'), appDataRoot: this.deps.stateRoot, environment: this.deps.env, ...(this.deps.exec ? { commandRunner: async (command, args, options) => this.deps.exec!(command, args, options) } : {}) }) }
+  private cli(profileId: string, binaryPath: string): MutagenCli { return new MutagenCli({ profileId, binaryPath, dataDirectory: join(this.deps.stateRoot, 'mutagen'), appDataRoot: this.deps.stateRoot, environment: this.deps.env, commandRunner: async (command, args, options) => this.deps.exec!(command, args, options) }) }
   private probe(binaryPath: string | null, servicePid: number | null): Promise<MutagenDaemonProbe> { return (this.deps.probe ?? probeMutagenDaemon)({ dataDirectory: join(this.deps.stateRoot, 'mutagen'), binaryPath, platform: this.platform, exec: this.deps.exec, servicePid }) }
   private async waitForDaemon(binaryPath: string | null, servicePid: number | null, timeout: number, predicate: (probe: MutagenDaemonProbe) => boolean): Promise<MutagenDaemonProbe> { const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))); let result = await this.probe(binaryPath, servicePid); for (let elapsed = 0; elapsed < timeout && !predicate(result); elapsed += 1000) { await sleep(1000); result = await this.probe(binaryPath, servicePid) } return result }
 }

@@ -57,7 +57,7 @@ export type MutagenDaemonServiceState = {
 export type MutagenDaemonProbe = {
   running: boolean
   pid: number | null
-  /** 'service' = child of the managed wrapper; 'on-demand' = started by a devbox command; 'unknown' = running, but no service pid to compare against; 'none' when not running. */
+  /** 'service' = child of the managed wrapper; 'on-demand' = started by a devbox command; 'unknown' = process ownership or probing is unavailable; 'none' when the probe confirms no matching daemon. */
   origin: 'service' | 'on-demand' | 'unknown' | 'none'
   binaryPath: string | null
   version: string | null

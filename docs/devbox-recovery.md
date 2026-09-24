@@ -191,7 +191,7 @@ Use `status` first to inspect `service.running`, `daemon.running`, daemon `origi
 selected profile, status attempts to update the remote spoke `lastSeenAt` when that
 spoke is registered and the hub is reachable; add `--no-remote` to skip that registry
 touch. An installed service with no running daemon, or any topology violation, exits `1`. `start` uses the service manager when installed and otherwise
-starts the private daemon directly. Do not use a global `mutagen daemon` namespace.
+starts the private daemon directly. `stop` and `restart` gracefully run `mutagen daemon stop` before the service manager action; the generated wrapper forwards SIGTERM to its child, so an installed restart should recover within about 45 seconds. Do not use a global `mutagen daemon` namespace.
 
 **Legacy manual recipe (pre-0.3.0):** `db mutagen setup` replaces this hand-rolled
 LaunchAgent and flags its old `~/.local/bin/devbox-mutagen-daemon` wrapper as unused.

@@ -248,7 +248,7 @@ db jobs log --job-id <id>                 # bounded job-log tail
 db ports open --remote-port <port>        # foreground SSH port forward
 db mutagen status                         # daemon/service/topology/hub health
 db mutagen logs                           # keepalive log tail
-db mutagen restart                        # restart the supervised daemon
+db mutagen restart                        # graceful daemon stop, then service restart (about 45s)
 db profile env-file set ~/.pi/agent/phi.env  # opt-in local credential passthrough
 ```
 
@@ -268,7 +268,7 @@ and conflict policy. Spokes always sync only with the one hub.
 | `hub-is-local` | Choose a remote Ubuntu hub | Local ↔ local is an operation conflict (exit 6). |
 | `hub-root-is-a-spoke` | Connect to that spoke's actual hub | Spoke-to-spoke chaining is forbidden (exit 1). |
 | `origin: on-demand` | `db mutagen setup --profile <id>` | The service does not own the daemon across reboot. |
-| Service installed but daemon stopped | `db mutagen logs --lines 80`; `db mutagen restart` | Inspect the keepalive log before changing sessions. |
+| Service installed but daemon stopped | `db mutagen logs --lines 80`; `db mutagen restart` | Devbox gracefully stops Mutagen first; the wrapper forwards SIGTERM and recovery should take about 45s. |
 | `systemd --user`/linger failure | `sudo loginctl enable-linger <user>`; fresh SSH; rerun setup | Durable user services need a healthy manager and `Linger=yes`. |
 | Topology not `ok` | `db mutagen status --profile <id> --json` | Inspect every session; repair to local root → hub, never spoke → spoke. |
 

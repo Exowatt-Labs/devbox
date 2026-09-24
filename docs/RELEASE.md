@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.3.0`. The latest published release and tag are `v0.2.17`.
+The next release is Devbox `0.3.1`. The latest published release and tag are `v0.3.0`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,17 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.2.17`. If it reports a newer tag, stop and recalculate
-the next version from that tag. Only after that check set both `package.json` and
-`src/cli/version.ts` to `0.3.0`; the package value alone is not enough because the
-binary's `--version` output reads `DEVBOX_VERSION`.
+For this cut it must report `v0.3.0`. If it reports a newer tag, stop and recalculate
+the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
+`0.3.1`; the package value alone is not enough because the binary's `--version` output
+reads `DEVBOX_VERSION`.
+
+### Devbox 0.3.1 release notes
+
+Devbox 0.3.1 fixes app-private daemon status false negatives by wiring the production
+process probe, forwards wrapper termination signals so stop/restart cannot orphan a
+daemon, and gracefully stops Mutagen before asking the service manager to stop or
+restart it.
 
 ### Devbox 0.3.0 release notes
 

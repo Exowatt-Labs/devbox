@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { probeMutagenDaemon } from './mutagen-daemon-probe'
+import * as mutagenService from './mutagen-service'
 
 type Result = { exitCode: number; stdout: string; stderr: string }
 
@@ -42,6 +43,22 @@ describe('Mutagen daemon probe', () => {
     const probe = await probeMutagenDaemon({ dataDirectory, binaryPath: '/opt/mutagen', platform: 'linux', servicePid: 500, exec })
     expect(probe).toMatchObject({ running: true, pid: 100, origin: 'service', version: 'Mutagen v0.18.1', binaryPath: '/opt/mutagen', dataDirectory })
     expect(probe.lastCycleAt).toBe(newTime.getTime())
+  })
+
+  it('uses the default service executor when exec is omitted', async () => {
+    root = tempRoot()
+    const calls: string[] = []
+    const executor = vi.spyOn(mutagenService, 'defaultServiceExec').mockImplementation(async (command) => {
+      calls.push(command)
+      return ok()
+    })
+    try {
+      const result = await probeMutagenDaemon({ dataDirectory: join(root, 'mutagen'), binaryPath: null, platform: 'linux' })
+      expect(result).toMatchObject({ running: false, origin: 'none' })
+      expect(calls).toContain('ps')
+    } finally {
+      executor.mockRestore()
+    }
   })
 
   it('reports on-demand origin and none when no matching daemon exists', async () => {

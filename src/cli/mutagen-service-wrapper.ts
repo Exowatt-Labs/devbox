@@ -44,6 +44,8 @@ set -u
 export HOME=${home}
 export MUTAGEN_DATA_DIRECTORY=${dataDirectory}
 BIN=${binaryPath}
+child=''
+trap 'if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; fi; exit 0' TERM INT HUP
 
 candidate_version() {
   candidate_dir=\${1%/mutagen}
@@ -102,8 +104,11 @@ while :; do
     continue
   fi
   start=$(date +%s)
-  "$bin" daemon run
+  "$bin" daemon run &
+  child=$!
+  wait "$child"
   rc=$?
+  child=''
   elapsed=$(( $(date +%s) - start ))
   if [ "$elapsed" -lt 5 ]; then
     log "exited rc=$rc after \${elapsed}s (daemon lock held by another daemon?) — retrying in 60s"

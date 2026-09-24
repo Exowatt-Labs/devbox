@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { MutagenDaemonProbe } from './hub-types'
-import type { ServiceExec, ServiceExecResult } from './mutagen-service'
+import { defaultServiceExec, type ServiceExec, type ServiceExecResult } from './mutagen-service'
 
 const PROBE_EXEC_TIMEOUT_MS = 2_000
 
@@ -81,28 +81,32 @@ function newestArchiveMtime(dataDirectory: string): number | null {
   return newest
 }
 
-async function findLinuxCandidate(options: ProbeMutagenDaemonOptions, exec: ServiceExec): Promise<ProcessCandidate | null> {
+type CandidateSearch = { candidate: ProcessCandidate | null; available: boolean }
+
+async function findLinuxCandidate(options: ProbeMutagenDaemonOptions, exec: ServiceExec): Promise<CandidateSearch> {
   const processList = await runProbeExec(exec, 'ps', ['-axo', 'pid=,ppid=,command='])
   if (processList.exitCode !== 0) {
-    return null
+    return { candidate: null, available: false }
   }
   const candidates = parsePsCandidates(processList.stdout)
   for (const candidate of candidates) {
     const environment = await runProbeExec(exec, 'sh', ['-c', `cat /proc/${candidate.pid}/environ | tr '\\0' '\\n'`])
     if (environment.exitCode === 0 && hasDataDirectory(environment.stdout, options.dataDirectory)) {
-      return candidate
+      return { candidate, available: true }
     }
   }
-  return null
+  return { candidate: null, available: true }
 }
 
-async function findDarwinCandidate(options: ProbeMutagenDaemonOptions, exec: ServiceExec): Promise<ProcessCandidate | null> {
+async function findDarwinCandidate(options: ProbeMutagenDaemonOptions, exec: ServiceExec): Promise<CandidateSearch> {
   const lockPath = join(options.dataDirectory, 'daemon/daemon.lock')
   const lockResult = await runProbeExec(exec, 'lsof', ['-t', '--', lockPath])
   const preferredPids = lockResult.exitCode === 0 ? parsePids(lockResult.stdout) : []
+  let psAvailable = true
   const inspect = async (pid: number, lockHolder: boolean): Promise<ProcessCandidate | null> => {
     const processResult = await runProbeExec(exec, 'ps', ['-E', '-o', 'command=', '-p', String(pid)])
     if (processResult.exitCode !== 0) {
+      psAvailable = false
       return lockHolder ? { pid, ppid: 0, command: '' } : null
     }
     if (!hasDataDirectory(processResult.stdout, options.dataDirectory) || !isDarwinMutagenDaemonCommand(processResult.stdout)) {
@@ -114,20 +118,20 @@ async function findDarwinCandidate(options: ProbeMutagenDaemonOptions, exec: Ser
   for (const pid of preferredPids) {
     const candidate = await inspect(pid, true)
     if (candidate) {
-      return candidate
+      return { candidate, available: psAvailable }
     }
   }
   const processList = await runProbeExec(exec, 'ps', ['-axo', 'pid=,ppid=,command='])
   if (processList.exitCode !== 0) {
-    return null
+    return { candidate: null, available: false }
   }
   for (const candidate of parsePsCandidates(processList.stdout)) {
     const inspected = await inspect(candidate.pid, false)
     if (inspected) {
-      return { ...inspected, ppid: candidate.ppid }
+      return { candidate: { ...inspected, ppid: candidate.ppid }, available: psAvailable }
     }
   }
-  return null
+  return { candidate: null, available: psAvailable }
 }
 
 async function hasServiceAncestor(pid: number, servicePid: number, exec: ServiceExec): Promise<boolean> {
@@ -161,15 +165,16 @@ async function readVersion(binaryPath: string | null, exec: ServiceExec): Promis
 }
 
 export async function probeMutagenDaemon(options: ProbeMutagenDaemonOptions): Promise<MutagenDaemonProbe> {
-  const exec = options.exec ?? (async () => ({ exitCode: 127, stdout: '', stderr: 'no executor' }))
-  let candidate: ProcessCandidate | null = null
+  const exec = options.exec ?? defaultServiceExec
+  let search: CandidateSearch = { candidate: null, available: true }
   if (options.platform === 'linux') {
-    candidate = await findLinuxCandidate(options, exec)
+    search = await findLinuxCandidate(options, exec)
   } else if (options.platform === 'darwin') {
-    candidate = await findDarwinCandidate(options, exec)
+    search = await findDarwinCandidate(options, exec)
   }
+  const candidate = search.candidate
   const running = candidate !== null
-  let origin: MutagenDaemonProbe['origin'] = 'none'
+  let origin: MutagenDaemonProbe['origin'] = search.available ? 'none' : 'unknown'
   if (candidate) {
     if (options.servicePid === null || options.servicePid === undefined) {
       origin = 'unknown'
