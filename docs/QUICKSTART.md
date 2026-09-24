@@ -1,5 +1,7 @@
 # Devbox quickstart
 
+> First-time local + remote setup: [AGENT-SETUP.md](../AGENT-SETUP.md).
+
 Devbox is a standalone CLI for a resilient roaming development workspace: an approved
 Linux host is the execution machine, your Mac remains the control surface, and the
 workspace's portable files stay synchronized over pinned OpenSSH and Mutagen. The same
@@ -150,7 +152,7 @@ root cannot become another machine's hub. For both `db init` and `db connect`,
 `operation_conflict` and exit `6`. `hub-root-is-a-spoke` is refused in the `remote`
 step for both commands, producing `result.status: "failed"` and exit `1`; the
 `hub-registry` warning path is not reached. The service and registry details are in the
-[agent setup runbook](AGENT-SETUP.md).
+[agent setup runbook](../AGENT-SETUP.md).
 
 ## Manual profile creation (advanced)
 

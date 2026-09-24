@@ -1,5 +1,7 @@
 # Install Devbox
 
+> First-time local + remote setup: [AGENT-SETUP.md](../AGENT-SETUP.md).
+
 Devbox releases are published as private GitHub Releases in
 `Exowatt-Labs/devbox`. Authenticate before downloading:
 
@@ -59,7 +61,7 @@ db --version
 ```
 
 Both commands must report the same version. For the first local/remote setup after
-installation, follow the literal [agent setup runbook](AGENT-SETUP.md). If GitHub CLI is
+installation, follow the literal [agent setup runbook](../AGENT-SETUP.md). If GitHub CLI is
 not available, use an authenticated GitHub browser/API client to download the private
 `devbox-install.sh` release asset and save it as `./devbox-install.sh`. A bare
 private-release URL, including one sent with a token header, returns 404:

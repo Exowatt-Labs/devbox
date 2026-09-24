@@ -155,7 +155,8 @@ function renderGenericHelp(presentation: Presentation): string {
     fitHelpLine(presentation.section('Commands'), presentation.width),
     renderCommandListing(COMMAND_SPECS, presentation),
     '',
-    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width)
+    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width),
+    fitHelpLine(presentation.style('First-time setup (local + remote): AGENT-SETUP.md in the repo · devbox help init · devbox help connect', 'muted'), presentation.width)
   ]
   return lines.join('\n')
 }

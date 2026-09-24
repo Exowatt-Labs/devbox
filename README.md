@@ -1,4 +1,5 @@
 # Devbox
+> **Agents (and humans) doing first-time setup — local or remote — start here: [AGENT-SETUP.md](AGENT-SETUP.md).**
 
 Resilient roaming dev workspaces: pair a local workspace with a remote Linux
 host, keep it bidirectionally synced (Mutagen v0.18.1, two-way-safe), run
@@ -60,46 +61,9 @@ db connect --host 100.115.247.85 --user felipe --remote-root /home/felipe/exowat
 db mutagen status
 ```
 
-### What `db init` does
-
-`db init` records these bootstrap steps in this order (a step that was not requested is
-still present with `status: "skipped"`):
-
-```text
-local-root → host-key → profile → remote → preflight → default-profile
-→ env-file → shell-dir → service → pair → hub-registry
-```
-
-- `local-root` creates the local root (and permits existing seed files).
-- `host-key` scans the endpoint and pins `--fingerprint`, or accepts the first scanned
-  key with `--yes`.
-- `profile` saves the profile under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/profiles/`.
-- `remote` creates the remote root and the remote user's `$HOME/.local/state/devbox/<profile>`
-  state, and checks/installs remote tmux and user linger.
-- `preflight` verifies the endpoint and host prerequisites; a blocker saves the profile
-  but does not pair it.
-- `default-profile`, `env-file`, and `shell-dir` apply the corresponding local settings.
-- `service` installs the local app-private Mutagen keepalive unless `--no-service` is
-  supplied; `pair` creates sessions and starts syncing unless `--no-pair` is supplied.
-  `--no-pair` deliberately leaves the bootstrap `result.status: "blocked"` (exit `1`)
-  so the profile can be paired later.
-- `hub-registry` records this spoke on the remote hub. A paired successful run ends
-  `result.status: "ready"`; a blocked or failed run ends `"blocked"` or `"failed"`.
-
-The default profile ID is the basename of `--local-root` for `init` or `--remote-root`
-for `connect`, sanitized to `[A-Za-z0-9._-]` (other characters become `-`, capped at
-64 characters, required to start alphanumeric, with fallback `devbox`). A local hub
-(`hub-is-local`) is refused before any bootstrap step with an error envelope code
-`operation_conflict` and exit `6`. A remote root that is itself a spoke root
-(`hub-root-is-a-spoke`) is refused in the `remote` step for both `init` and `connect`,
-producing `result.status: "failed"` and exit `1`.
-
-`db mutagen setup` registers the spoke only when a profile is selected and
-`--no-remote` is not passed. `db mutagen logs --lines <n>` accepts a positive integer
-(default `80`; minimum `1`; `0` is rejected with usage exit `2`).
-
-For non-JSON output, step progress is written to stderr and the final rendered result to
-stdout. With `--json`, only the final standard envelope is written to stdout.
+For the complete remote preparation, defaults, fingerprint flow, JSON acceptance checks,
+recovery, and teardown, follow the canonical [first-time setup runbook](AGENT-SETUP.md).
+It is the source of truth; this README intentionally does not duplicate those details.
 
 ### Verify
 
@@ -110,15 +74,14 @@ db shell
 ```
 
 For the literal agent runbook, defaults, fingerprints, JSON acceptance checks, multi-machine
-rules, and recovery, read [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md). The longer operator
-reference is [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
+rules, and recovery, read [`AGENT-SETUP.md`](AGENT-SETUP.md). The longer operator reference
+is [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
 
 ## Quick start
 
-Use [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the complete workflow and
-[`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md) when an agent must set up a Mac or Linux
-spoke against an Ubuntu hub without guessing. Those guides cover profiles, safe two-way
-sync, shells, jobs, ports, state, recovery, and cleanup.
+Use [`AGENT-SETUP.md`](AGENT-SETUP.md) for first-time local + remote setup and
+[`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the longer operator workflow. Those guides
+cover profiles, safe two-way sync, shells, jobs, ports, state, recovery, and cleanup.
 
 ## Development
 

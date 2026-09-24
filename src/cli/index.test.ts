@@ -57,6 +57,7 @@ describe('standalone CLI entry', () => {
     expect(text).toContain('devbox profile paste enable')
     expect(text).not.toContain('devbox profile create --profile <id> --host')
     expect(text).toContain('Global flags: --help --json --version')
+    expect(text).toContain('AGENT-SETUP.md')
     expect(text).not.toContain('\u001b[')
     expect(text.split('\n').every((line) => visibleWidth(line) <= 120)).toBe(true)
   })
