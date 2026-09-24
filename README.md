@@ -36,76 +36,97 @@ authenticated GitHub browser/API client to download the private `devbox-install.
 asset, then export `GH_TOKEN` and run the downloaded installer as shown in
 [`docs/INSTALL.md`](docs/INSTALL.md).
 
+## Set up in three commands (agents start here)
+
+`db` and `devbox` are the same binary; use whichever name is shorter in a shell or script.
+A workspace has one remote **hub** (Linux host + remote root, the source of truth) and one
+or more local **spokes** (Mac or Linux machines). Spokes never sync with each other.
+
+```text
+laptop A (spoke)  <──────>  HUB: Ubuntu host + remote root  <──────>  laptop B (spoke)
+                         ✗ A <──────────────> B
+                         no spoke-to-spoke sync
+```
+
+Run these commands literally. The first machine seeds the hub; each additional machine
+joins that same hub:
+
+```sh
+# 1. Machine that already has the files (it becomes a spoke; the remote becomes the hub):
+db init --host 100.115.247.85 --user felipe --local-root ~/exowatt --remote-root /home/felipe/exowatt --yes
+# 2. Any other machine that should join the same hub:
+db connect --host 100.115.247.85 --user felipe --remote-root /home/felipe/exowatt --yes
+# 3. Check the daemon service, sessions, topology, and hub registry:
+db mutagen status
+```
+
+### What `db init` does
+
+`db init` records these bootstrap steps in this order (a step that was not requested is
+still present with `status: "skipped"`):
+
+```text
+local-root → host-key → profile → remote → preflight → default-profile
+→ env-file → shell-dir → service → pair → hub-registry
+```
+
+- `local-root` creates the local root (and permits existing seed files).
+- `host-key` scans the endpoint and pins `--fingerprint`, or accepts the first scanned
+  key with `--yes`.
+- `profile` saves the profile under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/profiles/`.
+- `remote` creates the remote root and the remote user's `$HOME/.local/state/devbox/<profile>`
+  state, and checks/installs remote tmux and user linger.
+- `preflight` verifies the endpoint and host prerequisites; a blocker saves the profile
+  but does not pair it.
+- `default-profile`, `env-file`, and `shell-dir` apply the corresponding local settings.
+- `service` installs the local app-private Mutagen keepalive unless `--no-service` is
+  supplied; `pair` creates sessions and starts syncing unless `--no-pair` is supplied.
+  `--no-pair` deliberately leaves the bootstrap `result.status: "blocked"` (exit `1`)
+  so the profile can be paired later.
+- `hub-registry` records this spoke on the remote hub. A paired successful run ends
+  `result.status: "ready"`; a blocked or failed run ends `"blocked"` or `"failed"`.
+
+The default profile ID is the basename of `--local-root` for `init` or `--remote-root`
+for `connect`, sanitized to `[A-Za-z0-9._-]` (other characters become `-`, capped at
+64 characters, required to start alphanumeric, with fallback `devbox`). A local hub
+(`hub-is-local`) is refused before any bootstrap step with an error envelope code
+`operation_conflict` and exit `6`. A remote root that is itself a spoke root
+(`hub-root-is-a-spoke`) is refused in the `remote` step for both `init` and `connect`,
+producing `result.status: "failed"` and exit `1`.
+
+`db mutagen setup` registers the spoke only when a profile is selected and
+`--no-remote` is not passed. `db mutagen logs --lines <n>` accepts a positive integer
+(default `80`; minimum `1`; `0` is rejected with usage exit `2`).
+
+For non-JSON output, step progress is written to stderr and the final rendered result to
+stdout. With `--json`, only the final standard envelope is written to stdout.
+
+### Verify
+
+```sh
+db mutagen status
+db status
+db shell
+```
+
+For the literal agent runbook, defaults, fingerprints, JSON acceptance checks, multi-machine
+rules, and recovery, read [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md). The longer operator
+reference is [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
+
 ## Quick start
 
-See [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the turnkey install, shell setup,
-fingerprint-pinned profile lifecycle, safe two-way sync, jobs, ports, disable guarantees,
-state locations, zero-environment contract, automatic Mutagen resolution, and cleanup recipe.
-
-Installing the binary is the opt-in; everyday commands work with zero required environment variables and use the selected profile automatically:
-
-```sh
-devbox profile list
-devbox status
-devbox shell                 # attach to the most recent (or create session 1)
-devbox shell new agents       # create another named shell
-devbox shell new agents --cwd /home/user/project  # one-off remote start directory
-devbox shell ls               # list sessions; rm <id-or-name> closes one
-devbox shell resume           # reattach to this terminal's last shell
-devbox shell reconnect --all  # reopen detached shells in Forca terminal tabs
-db shell rm this              # close exactly the current Devbox-owned session
-db shell rm --unattached      # close only detached, profile-owned sessions
-db shell rm --all             # close all profile-owned sessions safely
-devbox run -- /bin/sh -c 'echo hello'
-devbox jobs log --job-id <job-id>
-devbox ports open --remote-port 8080
-```
-
-**Disconnected?** An SSH transport drop keeps an interactive shell in place: Devbox offers
-an in-place retry and reattaches to the same tmux session. Use `devbox shell resume` to
-pick up the session this terminal last used, or `devbox shell reconnect --all` to reopen
-every detached session through Forca. Pass `--no-reconnect` or set
-`DEVBOX_SHELL_RECONNECT=0` to opt out.
-
-Human output is terminal-aware: titles and status lines use restrained semantic
-colour on an interactive TTY, and tables adapt to the available width by dropping
-low-priority optional columns before truncating values. Use `--json` for a stable,
-ANSI-free machine-readable envelope. Automatic colour is disabled whenever
-`NO_COLOR` is present (even when empty) or `TERM=dumb`; status symbols also fall back
-to ASCII in a dumb or non-UTF-8 locale. `FORCE_COLOR=1` can explicitly opt back into
-ANSI colour, while `FORCE_COLOR=0`/`false`/`no` disables it.
-
-Use `--profile <id>` when selecting a different profile on a multi-profile machine;
-`DEVBOX_PROFILE` and `devbox profile use <id>` also set the default. For local-authoritative
-credentials, set once with `devbox profile env-file set ~/.pi/agent/phi.env`; values are
-streamed ephemerally to VM tmpfs for shells and jobs. MCP OAuth credential roaming is
-disabled by default; opt in the shared `~/.mcp-auth` cache for a profile with:
-
-```sh
-devbox profile credentials enable --profile <profile-id>
-```
-
-Images pasted into a remote terminal host land in the laptop's temp dir as
-`terminal-paste-*.png`; mirror just those files to the same absolute path on the remote so
-the agent can read the pasted path (opt-in, one-way, laptop → remote):
-
-```sh
-devbox profile paste enable --profile <profile-id>   # then: devbox sync --profile <profile-id>
-```
-
-Docs: [`docs/ubuntu-developer-box-bootstrap.md`](docs/ubuntu-developer-box-bootstrap.md) (Ubuntu host bootstrap),
-[`docs/devbox.md`](docs/devbox.md) (operator guide),
-[`docs/devbox-recovery.md`](docs/devbox-recovery.md) (recovery),
-[`docs/embedding.md`](docs/embedding.md) (embedding contract), [`docs/INTEROP.md`](docs/INTEROP.md) (terminal host interop contract), and
-[`docs/RELEASE.md`](docs/RELEASE.md) (release/runbook).
+Use [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the complete workflow and
+[`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md) when an agent must set up a Mac or Linux
+spoke against an Ubuntu hub without guessing. Those guides cover profiles, safe two-way
+sync, shells, jobs, ports, state, recovery, and cleanup.
 
 ## Development
 
-Node 24, pnpm 10.24.0 (corepack). No Docker anywhere.
+Node 24, pnpm 10.24.0. No Docker anywhere.
 
 ```sh
-corepack pnpm install --frozen-lockfile
-corepack pnpm ci          # typecheck + tests + lint + ratchet + requirement matrix
-corepack pnpm bundle      # dist/cli/index.mjs (esbuild fallback artifact)
-corepack pnpm build:sea   # native executable for the current platform
+pnpm install --frozen-lockfile
+pnpm ci          # typecheck + tests + lint + ratchet + requirement matrix
+pnpm bundle      # dist/cli/index.mjs (esbuild fallback artifact)
+pnpm build:sea   # native executable for the current platform
 ```

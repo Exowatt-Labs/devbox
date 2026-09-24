@@ -18,19 +18,34 @@ required environment variables; profile, sync, job, SSH, and shell commands are
 available immediately after installation. It uses the default state locations below
 and resolves its approved Mutagen dependency automatically.
 
-## Local state, remote state, and installation
+## State: local state, remote state, and installation
 
-The standalone CLI keeps its local state under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`. The root contains these app-owned subdirectories:
+The standalone CLI keeps its local state under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`; set
+`DEVBOX_STATE_ROOT` to relocate it. Under the default root, the root contains these
+app-owned paths:
 
-- `profiles/` — validated profiles, journals, and profile-local durable state;
-- `generations/` — isolated workspace generations and recovery checkpoints; and
-- `mutagen/` — the app-private Mutagen data directory.
+- `~/.local/state/devbox/profiles/` — validated profiles, journals, and profile-local durable state;
+- `~/.local/state/devbox/generations/` — isolated workspace generations and recovery checkpoints;
+- `~/.local/state/devbox/mutagen/` — the app-private Mutagen data directory;
+- `~/.local/state/devbox/bin/devbox-mutagen-daemon` — the generated keepalive wrapper;
+- `~/.local/state/devbox/logs/mutagen-daemon.log` — the keepalive service log;
+- `~/.local/state/devbox/spoke.json` — this machine's spoke identity; and
+- `~/.local/state/devbox/spoke-roots.json` — local roots enrolled as spokes (the no-chaining guard reads it).
 
-The remote job/witness root is `$HOME/.local/state/devbox/<profile>`. Do not
-replace it with a global or unrelated Mutagen namespace. Mutagen v0.18.1 is an external,
-managed binary and is not bundled in Devbox; supply its approved absolute path through
-`DEVBOX_MUTAGEN_BINARY` and keep its data directory under the app-private
-`$HOME/.local/state/devbox/mutagen` path.
+On macOS the service unit is `~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist`;
+on Linux it is `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/devbox-mutagen-daemon.service`
+(`XDG_CONFIG_HOME` is honored). The former uses RunAtLoad + KeepAlive; the latter uses
+Restart=always and requires a logged-in user manager or `loginctl enable-linger`.
+
+The remote user's job/witness root is `$HOME/.local/state/devbox/<profile>`. Hub registry records
+are under `$HOME/.local/state/devbox/hub/<hubId>/hub.json` and
+`$HOME/.local/state/devbox/hub/<hubId>/spokes/<spokeId>.json`, where `hubId` is the first
+12 hex characters of sha256(remote root path). The remote hosts no Devbox service or
+Mutagen daemon; Mutagen installs its SSH agent under `~/.mutagen/agents/0.18.1/` as
+needed. Do not replace these paths with a global or unrelated Mutagen namespace.
+Mutagen v0.18.1 is an external, managed binary and is not bundled in Devbox; supply its
+approved absolute path through `DEVBOX_MUTAGEN_BINARY` and keep its data directory under
+the app-private `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen` path.
 
 
 Install a published binary with the private-release installer after authenticating
@@ -307,6 +322,103 @@ chown -R <user> ...` line for the remote. Then `devbox sync --profile <id>` (or
 (typically under two seconds). Patterns are plain root-level file globs: no separators,
 no `..`, no leading `!`.
 
+### Mutagen daemon service and hub registry
+
+For `db init`, the default profile ID is the basename of `--local-root`; for `db connect`,
+it is the basename of `--remote-root`. Both are sanitized to `[A-Za-z0-9._-]` (other
+characters become `-`), capped at 64 characters, required to start alphanumeric, and
+fall back to `devbox` otherwise.
+
+Devbox owns one app-private Mutagen daemon per spoke. The hub is only the remote Linux
+host and remote root: it runs no daemon, only the `mutagen-agent` processes spawned over
+SSH by each spoke. A workspace has one hub and N spokes; every owned session must have
+`alpha = local root` and `beta = ssh://<hub user>@<hub host>/<hub root>`. Spokes never
+sync with one another. For both `db init` and `db connect`, a local hub (`hub-is-local`)
+is refused before any bootstrap step with an error envelope code
+`operation_conflict` and exit `6`. A remote root recorded as a spoke root
+(`hub-root-is-a-spoke`) is refused in the `remote` step for both commands; the result
+status is `failed`, exit `1`, and the later `hub-registry` warning path is not reached.
+`status` reports any session that breaks this shape as a topology violation.
+
+```text
+laptop A (spoke)  <──────>  HUB: remote Linux + remote root  <──────>  laptop B (spoke)
+                         ✗ A <──────────────> B
+```
+
+Install or refresh the local keepalive service and register this spoke:
+
+```bash
+devbox mutagen setup [--profile <id>] [--no-service] [--no-remote] [--json]
+```
+
+`setup` is idempotent, makes the supervised wrapper own the daemon, and hands over from
+an on-demand daemon without killing a running sync. It writes/touches the spoke and hub
+records on the remote only when a profile is selected and `--no-remote` is not passed;
+with no profile or `--no-remote`, remote registry work is skipped. Re-run it after
+upgrading Devbox. A pre-0.3.0 `~/.local/bin/devbox-mutagen-daemon` wrapper is reported as legacy
+and unused after setup; it may then be deleted. `status` attempts to touch the selected
+spoke's remote `lastSeenAt` when that spoke is already registered and the hub is
+reachable; `--no-remote` skips the attempt. `spokes` only reads the registry.
+
+Inspect service, daemon, sessions, topology, and registry:
+
+```bash
+devbox mutagen status [--profile <id>] [--no-remote] [--json]
+devbox mutagen logs [--lines <n>] [--json]       # default: 80; <n> must be a positive integer (>= 1)
+devbox mutagen spokes [--profile <id>] [--json]
+```
+
+Status reports manager (`launchd`, `systemd-user`, or `none`), label, installed/loaded/
+running state, pid, unit and log paths; the daemon binary, version, private data directory,
+origin (`service`, `on-demand`, `unknown`, or `none`), pid, and last completed cycle; each
+profile session and its alpha/beta endpoints, conflicts, problems, and topology verdict;
+and the hub's reachability, registration, hub ID, live agent count, and spoke last-seen
+records. It works without a profile and then reports binary, service, daemon, sessions
+(all Devbox-owned), topology, and hints with `hub: null`. It exits `1` for a topology
+violation or an installed service with no running daemon; a healthy status returns `0`
+(an empty session set has verdict `no-sessions`). Session enumeration uses
+`MUTAGEN_DISABLE_AUTOSTART=1`, so status does not start a daemon.
+
+Control the service without terminating sessions:
+
+```bash
+devbox mutagen start [--json]
+devbox mutagen stop [--json]
+devbox mutagen restart [--json]
+devbox mutagen delete [--json]       # alias: uninstall
+devbox mutagen flush [--profile <id>] [--json]
+devbox mutagen pause [--profile <id>] [--json]
+devbox mutagen resume [--profile <id>] [--json]
+```
+
+When installed, start/stop/restart use `launchctl bootstrap`/`bootout`/`kickstart` on
+macOS or `systemctl --user start`/`stop`/`restart` on Linux. Without a service, `start`
+and `stop` call `mutagen daemon start|stop` directly, while `restart` calls `mutagen
+daemon stop` followed by `mutagen daemon start`; `stop` also stops an on-demand daemon.
+Paused sessions resume when the daemon returns. `flush`, `pause`, and `resume` apply to every
+Devbox-owned session of the selected profile. `delete` removes only the LaunchAgent or
+systemd unit and wrapper; sessions and the Mutagen data directory remain. Sync-touching
+commands (`status`, `sync`, `pair`) start the daemon on demand; `devbox mutagen status`
+never does.
+
+The generated wrapper runs `mutagen daemon run` in a loop. If no managed binary is
+available it logs the condition and retries after 300 seconds. If the child exits within
+5 seconds (typically because an on-demand daemon owns the lock), it retries every 60
+seconds and takes over when the lock is free; otherwise it restarts after 15 seconds. It
+never kills a running sync. Local state is relocatable with `DEVBOX_STATE_ROOT`.
+
+All of these commands accept `--json` and use the standard envelope
+`{ schemaVersion: 1, command, ok, operationKey, result }`; errors are
+`{ schemaVersion: 1, command, ok: false, error: { code, message, retryable, context } }`.
+Bootstrap results expose `.result.status` and `.result.steps[]`; status results expose
+`.result.daemon.running`, `.result.service.running`, `.result.topology.verdict`,
+`.result.hub.registered`, and `.result.sessions[].status`. Human bootstrap progress is
+stderr and the final result is stdout; JSON output is stdout. Exit `0` means ready/ok,
+exit `1` means blocked, failed, topology violation, installed service without a running
+daemon, or another uncategorized failure; exit `2` is `invalid_argument` usage, exit
+`3` is `devbox_operation_blocked`, exit `5` is an auth/bridge denial, exit `6` is a
+propagated `operation_conflict`, and exit `130` is `cancelled`.
+
 ### Mutagen: the safe backend
 
 Mutagen is the intended hot backend for portable working and declarative files. Its
@@ -327,8 +439,8 @@ it in this order: an optional `DEVBOX_MUTAGEN_BINARY` override, the managed cach
 `mutagen version` reports 0.18.x, Felipe's `$HOME/.local/opt/mutagen-*/extracted/mutagen`
 layout, and finally an official GitHub release download verified by a pinned SHA-256
 for the current supported platform. The downloaded executable is cached permanently.
-The app-private `MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace
-remains separate from unrelated user Mutagen sessions.
+The app-private `MUTAGEN_DATA_DIRECTORY=${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen`
+namespace remains separate from unrelated user Mutagen sessions.
 
 ### rsync fallback: degraded-directional only
 
@@ -685,7 +797,7 @@ devbox ports open [--profile <id>] --remote-port <port> \
 Jobs are keyed by job ID and full command specification hash. If the remote registry
 already has that ID, `devbox run` attaches to it; it does not launch a second command.
 Use a new ID for a deliberate retry after a failed job. `jobs log` reads a bounded tail;
-`--offset` and `--limit` are non-negative integers. `ports open` uses the exact profile
+`--offset` and `--limit` are integers greater than or equal to zero. `ports open` uses the exact profile
 SSH endpoint (including user, port, and pinned known_hosts file), prints the bound
 loopback address, and remains in the foreground until SIGINT/SIGTERM; either signal
 closes the forward cleanly. The public-listener acknowledgement flag in this

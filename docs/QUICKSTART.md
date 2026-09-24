@@ -90,9 +90,69 @@ Automatic colour is enabled only for a TTY. `NO_COLOR` disables it whenever the
 variable is present, including `NO_COLOR=''`; `TERM=dumb` also disables colour and
 selects ASCII status symbols. A non-UTF-8 locale likewise uses ASCII symbols.
 `FORCE_COLOR=1` explicitly enables ANSI colour, while `FORCE_COLOR=0`, `false`, or
-`no` explicitly disables it.
+`no` explicitly disables it. For `db init`/`db connect`, human step progress is written
+to stderr and the final rendered result to stdout; `--json` writes only the standard
+JSON envelope to stdout. Scripts should inspect both the envelope's `ok`/`result` fields
+and the process exit code: `0` is successful/ready, `1` is blocked/failed or an
+unhealthy Mutagen status, `2` is usage (`invalid_argument`), and a propagated
+`operation_conflict` exits `6`.
 
-## Create and pair a profile
+## Turnkey setup: `db init` / `db connect`
+
+For a new workspace, the machine that already has the files seeds an Ubuntu hub:
+
+```sh
+db init --host <hub-host> --user <hub-user> --local-root <absolute-local-root> [--remote-root <absolute-remote-root>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--adopt-remote] [--no-service] [--no-pair] [--force] [--json]
+```
+
+The default profile is the local-root basename sanitized to `[A-Za-z0-9._-]` (every
+other character becomes `-`, capped at 64 characters; it must start with an alphanumeric
+character or falls back to `devbox`). The default remote root is the remote user's
+`$HOME` plus that basename; SSH
+port defaults to 22. The local root is the seed and may contain files. The remote root
+must be missing or empty unless `--adopt-remote` is explicit; adoption is two-way-safe
+and differing files become conflicts, never deletions. `init` runs the ordered steps
+`local-root`, `host-key`, `profile`, `remote`, `preflight`, `default-profile`,
+`env-file`, `shell-dir`, `service`, `pair`, `hub-registry`; `env-file` and `shell-dir`
+are `skipped` when not requested. It saves the profile, runs read-only preflight,
+installs the local Mutagen keepalive service, creates spoke-to-hub sessions, and writes
+hub/spoke registry records. Use `--no-service` to skip the service step. `--no-pair`
+skips pairing and deliberately leaves `result.status: "blocked"` (exit `1`) so the
+profile can be paired later. A blocked preflight likewise leaves the profile saved but
+unpaired.
+
+To join an existing hub from another Mac or Linux machine:
+
+```sh
+db connect --host <hub-host> --user <hub-user> --remote-root <absolute-remote-root> [--local-root <absolute-local-root>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--allow-non-empty-local] [--no-service] [--no-pair] [--force] [--json]
+```
+
+The default profile is the basename of `--remote-root` sanitized to `[A-Za-z0-9._-]`
+(other characters become `-`, capped at 64 characters; it must start with an
+alphanumeric character or falls back to `devbox`). The default local root is `<local
+$HOME>/<basename(remote-root)>`. The remote root must exist and is
+the source of truth; an unregistered root receives its hub record. The local root must be
+missing or empty unless `--allow-non-empty-local` is explicit. With an empty local root
+the first sync pulls the hub into it; with the override, differing files become
+two-way-safe conflicts rather than deletions. Both commands report the ordered bootstrap steps
+(`local-root`, `host-key`, `profile`, `remote`, `preflight`, `default-profile`,
+`env-file`, `shell-dir`, `service`, `pair`, `hub-registry`) as `ok`, `skipped`, `warning`,
+or `failed`; optional settings are represented as `skipped` when absent. They then end
+`result.status` `ready`, `blocked`, or `failed`; `--no-pair` deliberately produces
+`blocked`. For a completed bootstrap, exit `0` means `ready` and exit `1` means
+`blocked`/`failed`; usage errors are exit `2` and propagated operation conflicts are exit
+`6`.
+
+A workspace has one remote hub and N local spokes. Every session is local root →
+`ssh://<hub user>@<hub host>/<hub root>`; spokes never sync with each other and a spoke
+root cannot become another machine's hub. For both `db init` and `db connect`,
+`hub-is-local` is refused before any bootstrap step with an error envelope code
+`operation_conflict` and exit `6`. `hub-root-is-a-spoke` is refused in the `remote`
+step for both commands, producing `result.status: "failed"` and exit `1`; the
+`hub-registry` warning path is not reached. The service and registry details are in the
+[agent setup runbook](AGENT-SETUP.md).
+
+## Manual profile creation (advanced)
 
 A profile pins one SSH endpoint, its host key, and an absolute local/remote root pair.
 For a new or disposable workspace, guard both roots before creating the profile; do not
@@ -126,7 +186,7 @@ local Devbox state.
 ```sh
 ssh-keyscan -T 10 -p 22 "$HOST" > /tmp/devbox-known-hosts
 ssh-keygen -lf /tmp/devbox-known-hosts -E sha256
-FINGERPRINT='SHA256:replace-with-the-reviewed-key-fingerprint'
+FINGERPRINT='SHA256:<reviewed-host-key>'
 
 devbox profile create \
   --profile "$PROFILE" \
@@ -210,14 +270,22 @@ The default is 2,000,000 entries and is passed when a new Mutagen session is cre
 `devbox status` makes a session's `lastError`, problems, and conflicts visible and
 reports the sync state as `degraded` instead of claiming readiness.
 
-The app-private Mutagen daemon is started on demand by `status`, `sync`, and `pair`, and
-nothing restarts it after a reboot or logout of the machine running it; `shell`, `run`,
-`jobs`, and `ports` never start it. If that machine must keep syncing across reboots, run
-the daemon under a user service — see failure mode 1 in
-[`docs/devbox-recovery.md`](devbox-recovery.md) for the validated macOS LaunchAgent. No
-default `--max-staging-file-size` is passed (Devbox `>= 0.2.17`); sessions created by
-older releases carry a 100 MB cap that makes every larger file re-transfer on every cycle
-(failure mode 10), so disable and pair such profiles again after upgrading.
+`db mutagen setup` installs or refreshes the keepalive service and makes it own the
+app-private daemon. It registers the spoke only when a profile is selected and
+`--no-remote` is not passed; with no profile or `--no-remote`, remote registry work is
+skipped. `db init` and `db connect` run that setup automatically unless `--no-service`
+is supplied. `pair` and `sync` may start the daemon on demand when no service is
+installed; status probes do not start it (`MUTAGEN_DISABLE_AUTOSTART=1` is
+used while listing sessions). `shell`, `run`, `jobs`, and `ports` do not start it. Use
+`db mutagen status` to inspect the service, daemon origin, sessions, topology, and hub
+registry; without a profile it still returns binary/service/daemon/session/topology fields
+but has no hub. With a selected profile it attempts to update the spoke's remote
+`lastSeenAt` when that spoke is already registered; `--no-remote` skips the attempt.
+`devbox mutagen logs --lines <n>` accepts a positive integer only (default `80`; minimum
+`1`, so `0` is rejected). `db mutagen start|stop|restart` controls the daemon without terminating sessions. No default `--max-staging-file-size` is passed (Devbox `>= 0.2.17`);
+sessions created by older releases carry a 100 MB cap that makes every larger file
+re-transfer on every cycle (failure mode 10), so disable and pair such profiles again
+after upgrading.
 
 To change only Mutagen's watch detection cadence for a profile, use the optional
 per-profile override:
@@ -475,8 +543,10 @@ ${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen/        private Mutagen 
 The remote state root is
 `$HOME/.local/state/devbox/<profile-id>`; job units use the `devbox-*.service` prefix
 under the remote user's `systemd --user`. The remote workspace itself is the profile's
-configured `remote-root` (for example `/home/felipe/roam`). To inspect only Devbox's
-Mutagen sessions:
+configured `remote-root` (for example `/home/felipe/roam`). The local Linux keepalive unit
+is `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/devbox-mutagen-daemon.service`;
+macOS uses `~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist`. To inspect
+only Devbox's Mutagen sessions:
 
 ```sh
 "$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen" sync list
@@ -488,7 +558,8 @@ SHA-256-verified official download. The downloaded executable is cached permanen
 
 ## Uninstall and complete cleanup
 
-There is no `devbox uninstall` subcommand in v0.2.7. For a disposable profile, first
+There is no top-level `devbox uninstall` subcommand in v0.3.0; `db mutagen uninstall`
+only removes the local daemon service. For a disposable profile, first
 stop it and prove that the private Mutagen selector is empty. Only then remove the exact
 profile roots and profile state; inspect every path before running the destructive lines:
 
@@ -499,7 +570,7 @@ REMOTE_ROOT=/home/felipe/roam
 
 # Stop and verify ownership-scoped cleanup.
 devbox disable --profile "$PROFILE" --json
-MUTAGEN_DATA_DIRECTORY="$HOME/.local/state/devbox/mutagen" \
+MUTAGEN_DATA_DIRECTORY="${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen" \
   "$HOME/.local/state/devbox/tools/mutagen-0.18.1/mutagen" sync list
 
 # Only if these exact roots are disposable and the list above has no Devbox sessions.

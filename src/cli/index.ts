@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
-import { DevboxProfileStore } from '../core/devbox-profile-store'
+import { resolve } from 'node:path'
 import { findCommandSpec, parseArgs, resolveHelpPath, validateCommandAndFlags, type CommandSpec } from './args'
 import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
 import { devboxExitCode, printDevboxError } from './format'
-import { DevboxService, resolveDevboxStateRoot } from './operations'
-import { resolveDevboxProfile } from './profile-resolution'
+import { DevboxService } from './operations'
+import { resolveCommandProfile } from './profile-scope'
 import { COMMAND_SPECS } from './specs'
 import { createPresentation, truncateText, visibleWidth, wrapText, type Presentation, type PresentationOptions } from './presentation'
 import { DEVBOX_VERSION } from './version'
@@ -65,18 +63,7 @@ export async function main(
     if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
     const service = makeService()
     try {
-      const selection = profileScopedCommand(parsed.commandPath)
-        ? resolveDevboxProfile(parsed.flags, {
-            profiles: new DevboxProfileStore({
-              rootDir: join(resolveDevboxStateRoot(process.env), 'profiles'),
-              env: process.env
-            }).listProfiles(),
-            env: process.env,
-            configuredDefault: new DevboxProfileConfigStore(
-              join(resolveDevboxStateRoot(process.env), 'config.json')
-            ).getDefaultProfile()
-          })
-        : undefined
+      const selection = resolveCommandProfile(parsed.commandPath, parsed.flags, process.env)
       if (selection) {
         parsed.flags.set('profile', selection.profileId)
       }
@@ -127,6 +114,8 @@ function waitForTerminationSignal(): Promise<void> {
 
 const EVERYDAY_COMMANDS = [
   'devbox status',
+  'devbox init --host <h> --user <u> --local-root <abs> --yes',
+  'devbox mutagen status',
   'devbox pair',
   "devbox run -- /bin/sh -c 'echo hello'",
   'devbox shell',
@@ -144,7 +133,14 @@ function printHelp(
 ): void {
   const presentation = createPresentation(options)
   const spec = findCommandSpec(COMMAND_SPECS, path)
-  write(spec ? renderCommandHelp(spec, presentation) : renderGenericHelp(presentation))
+  const group = path.length > 0
+    ? COMMAND_SPECS.filter((candidate) => candidate.path.length > path.length && candidate.path.slice(0, path.length).every((part, index) => part === path[index]))
+    : []
+  write(spec
+    ? renderCommandHelp(spec, presentation)
+    : group.length > 0
+      ? renderGroupHelp(path, group, presentation)
+      : renderGenericHelp(presentation))
 }
 
 function renderGenericHelp(presentation: Presentation): string {
@@ -157,7 +153,7 @@ function renderGenericHelp(presentation: Presentation): string {
     ...EVERYDAY_COMMANDS.map((command) => fitHelpLine(`  ${presentation.style(command, 'accent')}`, presentation.width)),
     '',
     fitHelpLine(presentation.section('Commands'), presentation.width),
-    renderCommandListing(presentation),
+    renderCommandListing(COMMAND_SPECS, presentation),
     '',
     fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width)
   ]
@@ -182,9 +178,28 @@ function renderCommandHelp(spec: CommandSpec, presentation: Presentation): strin
   return lines.join('\n')
 }
 
-function renderCommandListing(presentation: Presentation): string {
+function renderGroupHelp(
+  path: readonly string[],
+  specs: readonly CommandSpec[],
+  presentation: Presentation
+): string {
+  const name = path.join(' ')
+  const lines = [
+    fitHelpLine(presentation.title(`Devbox ${name}`), presentation.width),
+    '',
+    fitHelpLine(labelledHelpLine('Usage', `devbox ${name} <command> [flags]`, presentation), presentation.width),
+    '',
+    fitHelpLine(presentation.section('Commands'), presentation.width),
+    renderCommandListing(specs, presentation),
+    '',
+    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width)
+  ]
+  return lines.join('\n')
+}
+
+function renderCommandListing(specs: readonly CommandSpec[], presentation: Presentation): string {
   if (presentation.width < STACKED_COMMANDS_WIDTH) {
-    return COMMAND_SPECS.map((spec) => {
+    return specs.map((spec) => {
       const command = wrapStyledHelpLines(
         `  devbox ${spec.path.join(' ')}`,
         presentation,
@@ -195,7 +210,7 @@ function renderCommandListing(presentation: Presentation): string {
     }).join('\n')
   }
   return presentation.table({
-    rows: COMMAND_SPECS,
+    rows: specs,
     columns: [
       {
         header: 'COMMAND',
@@ -263,10 +278,6 @@ function wrapPlainLine(line: string, width: number): string[] {
 
 function fitHelpLine(line: string, width: number): string {
   return truncateText(line, width, '...')
-}
-
-function profileScopedCommand(path: readonly string[]): boolean {
-  return path.length > 0 && !(path[0] === 'profile' && ['create', 'list', 'use'].includes(path[1] ?? ''))
 }
 
 if (isMainModule()) {void main()}

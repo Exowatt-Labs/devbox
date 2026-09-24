@@ -35,6 +35,21 @@ describe('Devbox CLI format', () => {
     expect(json).not.toContain('TOKEN=hidden')
   })
 
+  it('does not redact public hub and spoke identity fields', () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    printDevboxResult('mutagen status', 'mutagen.status', {
+      hub: {
+        record: { createdBy: { spokeId: 'spoke-1', hostname: 'laptop' } },
+        spokes: [{ spokeId: 'spoke-1', hostname: 'laptop', profileId: 'work' }]
+      },
+      binary: { dataDirectory: '/tmp/state/mutagen', path: '/opt/mutagen', version: '0.18.1' }
+    }, 'key', true, () => 'human')
+    const json = String(output.mock.calls[0]?.[0])
+    expect(json).toContain('"hostname": "laptop"')
+    expect(json).toContain('"createdBy"')
+    expect(json).not.toContain('[REDACTED]')
+  })
+
   it('keeps the lifecycle hierarchy truthful for degraded status', () => {
     const output = formatDevboxStage({
       profileId: 'p1',

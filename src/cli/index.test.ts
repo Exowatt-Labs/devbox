@@ -108,6 +108,20 @@ describe('standalone CLI entry', () => {
     expect(text.split('\n').every((line) => visibleWidth(line) <= 60)).toBe(true)
   })
 
+  it('renders a focused subcommand listing for bare mutagen help', async () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await main(['help', 'mutagen'], '/tmp', () => undefined as never, {
+      presentation: { width: 80, env: { TERM: 'dumb' }, isTTY: false }
+    })
+    const text = output.mock.calls.flat().map(String).join('\n')
+    expect(text).toContain('Devbox mutagen')
+    expect(text).toContain('Usage: devbox mutagen <command> [flags]')
+    expect(text).toContain('devbox mutagen status')
+    expect(text).toContain('devbox mutagen spokes')
+    expect(text).not.toContain('devbox profile create')
+    expect(text.split('\n').every((line) => visibleWidth(line) <= 80)).toBe(true)
+  })
+
   it('uses semantic colour only for an explicitly TTY presentation', async () => {
     const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     await main(['help', 'shell'], '/tmp', () => undefined as never, {

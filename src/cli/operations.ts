@@ -1,10 +1,11 @@
-import { homedir } from 'node:os'
+import { homedir, hostname, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import type { DevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxManagedBridgeSession } from '../shared/devbox-bridge-capabilities'
 import type { DevboxPreflightResult } from '../core/devbox-preflight'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
+import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { MutagenCli } from '../sync/mutagen-cli'
 import { createProfile, type ProfileCreateInput, type ProfileCreateResult } from './profile-create'
 import { addProfileIgnores, listProfileIgnores, removeProfileIgnores, type DevboxProfileIgnoreResult } from './profile-ignore'
@@ -15,43 +16,19 @@ export { operationKey } from './operation-key'
 import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunInventory, type DevboxProfileRuntime } from './service-runtime'
 import { normalizeLaunchResult } from './path-command'
 import { resolveMutagenBinary } from '../sync/mutagen-resolver'
-import {
-  listDevboxProfiles,
-  setDevboxProfileEnvFile,
-  showDevboxProfileEnvFile,
-  setDevboxProfileShellDir,
-  showDevboxProfileShellDir,
-  setDevboxProfileMaxEntryCount,
-  showDevboxProfileMaxEntryCount,
-  setDevboxProfileWatchPollingInterval, showDevboxProfileWatchPollingInterval,
-  useDevboxProfile,
-  type DevboxProfileEnvFileResult,
-  type DevboxProfileListResult,
-  type DevboxProfileShellDirResult,
-  type DevboxProfileMaxEntryCountResult, type DevboxProfileWatchPollingIntervalResult,
-  type DevboxProfileUseResult
-} from './profile-preferences'
+import { listDevboxProfiles, setDevboxProfileEnvFile, showDevboxProfileEnvFile, setDevboxProfileShellDir, showDevboxProfileShellDir, setDevboxProfileMaxEntryCount, showDevboxProfileMaxEntryCount, setDevboxProfileWatchPollingInterval, showDevboxProfileWatchPollingInterval, useDevboxProfile, type DevboxProfileEnvFileResult, type DevboxProfileListResult, type DevboxProfileShellDirResult, type DevboxProfileMaxEntryCountResult, type DevboxProfileWatchPollingIntervalResult, type DevboxProfileUseResult } from './profile-preferences'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import type { DevboxAuthorityOwner } from '../shared/devbox-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
-import {
-  attachDevboxShell,
-  killAllDevboxShells,
-  killCurrentDevboxShell,
-  killDevboxShell,
-  killUnattachedDevboxShells,
-  listDevboxShellSessions,
-  newDevboxShell,
-  resumeDevboxShell,
-  type DevboxShellAttachResult,
-  type DevboxShellKillAllResult,
-  type DevboxShellKillResult,
-  type DevboxShellKillUnattachedResult,
-  type DevboxShellListResult
-} from './shell'
+import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, listDevboxShellSessions, newDevboxShell, resumeDevboxShell, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
 import type { DevboxShellAttachHistory } from './shell-attach-history'
 import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } from './shell-service-operations'
 import type { DevboxShellReconnectAllResult } from './shell-reconnect-all'
+import type { BootstrapProgress, ConnectWorkspaceInput, DevboxHubServiceLike, InitWorkspaceInput, MutagenServiceAction, MutagenSessionAction } from './hub-types'
+import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
+import { DEVBOX_VERSION } from './version'
+export { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations-blocked'
+export type { DevboxBlockedOperation } from './operations-blocked'
 
 export const DEVBOX_RETRY_LIMIT = 2
 export type { ProfileCreateInput, ProfileCreateResult } from './profile-create'
@@ -61,33 +38,7 @@ export function resolveDevboxStateRoot(env: NodeJS.ProcessEnv = process.env, con
   return resolve(configuredRoot || env[DEVBOX_STATE_ROOT]?.trim() || join(homedir(), '.local/state/devbox'))
 }
 
-export type DevboxBlockedOperation = {
-  command: 'doctor' | 'repair' | 'conflicts' | 'support'
-  channel: string
-  args: Record<string, string | boolean>
-  response: string
-}
-
-export const DEVBOX_BLOCKED_OPERATIONS: readonly DevboxBlockedOperation[] = [
-  { command: 'doctor', channel: 'devbox:doctor', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ checks: readonly { name: string; state: string; detail?: string }[]; repairable: boolean }>' },
-  { command: 'repair', channel: 'devbox:repair', args: { profileId: 'string', force: 'boolean', confirmation: 'string' }, response: 'DevboxIpcResult<DevboxIpcStatus>' },
-  { command: 'conflicts', channel: 'devbox:listConflicts', args: { profileId: 'string' }, response: 'DevboxIpcResult<{ conflicts: readonly { path: string; side: "local" | "remote"; status: string }[] }>' },
-  { command: 'support', channel: 'devbox:supportBundle', args: { profileId: 'string', includeLogs: 'boolean' }, response: 'DevboxIpcResult<{ bundleId: string; files: readonly string[] }>' }
-]
-
-export class DevboxBlockedError extends Error {
-  readonly code = 'devbox_operation_blocked' as const
-  readonly retryable = false
-  readonly blockedOperation: DevboxBlockedOperation
-
-  constructor(operation: DevboxBlockedOperation) {
-    super(`The '${operation.command}' command is BLOCKED: T-006 does not expose ${operation.channel}.`)
-    this.name = 'DevboxBlockedError'
-    this.blockedOperation = operation
-  }
-}
-
-export type DevboxServiceLike = {
+export type DevboxServiceLike = DevboxHubServiceLike & {
   start(profileId: string): Promise<unknown>
   status(profileId: string): unknown
   disable(profileId: string): Promise<unknown>
@@ -144,23 +95,44 @@ export type DevboxServiceLike = {
 }
 
 
+export type DevboxHubServiceAdapter = Required<DevboxHubServiceLike>
+
+export type DevboxServiceOptions = {
+  env?: NodeJS.ProcessEnv
+  stateRoot?: string
+  /** Test seam; production uses the real hub operation graph below. */
+  hubFactory?: (deps: DevboxHubOperationsDeps) => DevboxHubServiceAdapter
+}
+
 export class DevboxService implements DevboxServiceLike {
   private readonly stateRoot: string
   private readonly profileRoot: string
   private readonly env: NodeJS.ProcessEnv
+  private readonly hubFactory: DevboxServiceOptions['hubFactory']
   private readonly profiles = new Map<string, DevboxProfileRuntime>()
   private shellAttachHistoryInstance: DevboxShellAttachHistory | undefined
+  private hubOperations: DevboxHubServiceAdapter | undefined
 
-  constructor(options: { env?: NodeJS.ProcessEnv; stateRoot?: string } = {}) {
+  constructor(options: DevboxServiceOptions = {}) {
     this.env = options.env ?? process.env
     const configuredRoot = options.stateRoot ?? this.env[DEVBOX_STATE_ROOT]?.trim()
     this.stateRoot = resolveDevboxStateRoot(this.env, configuredRoot)
     this.profileRoot = join(this.stateRoot, 'profiles')
+    this.hubFactory = options.hubFactory
   }
 
   async start(profileId: string): Promise<unknown> {
     return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.start())
   }
+
+  mutagenStatus(profileId: string | undefined, options: { remote: boolean }) { return this.hub.mutagenStatus(profileId, options) }
+  mutagenSetup(profileId: string | undefined, options: { remote: boolean; service: boolean }) { return this.hub.mutagenSetup(profileId, options) }
+  mutagenServiceAction(action: MutagenServiceAction) { return this.hub.mutagenServiceAction(action) }
+  mutagenLogs(lines: number) { return this.hub.mutagenLogs(lines) }
+  mutagenSessionAction(profileId: string, action: MutagenSessionAction) { return this.hub.mutagenSessionAction(profileId, action) }
+  mutagenSpokes(profileId: string) { return this.hub.mutagenSpokes(profileId) }
+  initWorkspace(input: InitWorkspaceInput, progress?: BootstrapProgress) { return this.hub.initWorkspace(input, progress) }
+  connectWorkspace(input: ConnectWorkspaceInput, progress?: BootstrapProgress) { return this.hub.connectWorkspace(input, progress) }
 
   status(profileId: string): Promise<unknown> {
     return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.statusLive())
@@ -299,6 +271,37 @@ export class DevboxService implements DevboxServiceLike {
     const runtimes = [...this.profiles.values()]
     this.profiles.clear()
     await Promise.allSettled(runtimes.map((runtime) => runtime.dispose()))
+  }
+
+  private get hub(): DevboxHubServiceAdapter {
+    return this.hubOperations ??= this.hubFactory?.(this.hubDeps()) ?? new DevboxHubOperations(this.hubDeps())
+  }
+
+  private hubDeps(): DevboxHubOperationsDeps {
+    return {
+      stateRoot: this.stateRoot,
+      profileRoot: this.profileRoot,
+      env: this.env,
+      home: this.env.HOME ?? homedir(),
+      platform: process.platform,
+      devboxVersion: DEVBOX_VERSION,
+      hostname: hostname(),
+      username: userInfo().username,
+      loadProfile: (profileId) => {
+        const loaded = this.store().loadProfile(profileId)
+        if (loaded.status !== 'loaded') { throw 'error' in loaded ? loaded.error : createDevboxError('profile_not_found', { context: { profileId } }) }
+        return loaded.profile
+      },
+      sshTarget: (profileId) => this.sshTarget(profileId),
+      createMutagen: (profileId) => this.createMutagen(profileId),
+      pair: (profileId) => this.start(profileId),
+      preflight: (profileId) => this.preflight(profileId),
+      createProfile: (input, options) => createProfile(input, { profileRoot: this.profileRoot, env: this.env, ...(options?.keyscan ? { keyscan: options.keyscan } : {}) }),
+      useProfile: (id) => this.useProfile(id),
+      configuredDefaultProfile: () => new DevboxProfileConfigStore(join(this.stateRoot, 'config.json')).getDefaultProfile(),
+      setProfileEnvFile: (id, path) => this.setProfileEnvFile(id, path),
+      setProfileShellDir: (id, path) => this.setProfileShellDir(id, path)
+    }
   }
 
   private shellAttachHistory(): DevboxShellAttachHistory { return this.shellAttachHistoryInstance ??= createDevboxServiceShellHistory(this.stateRoot, this.env) }

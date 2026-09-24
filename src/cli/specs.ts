@@ -1,4 +1,5 @@
 import type { CommandSpec } from './args'
+import { HUB_COMMAND_SPECS } from './specs-hub'
 
 const COMMON = ['profile', 'operation-key']
 const JSON = ['profile', 'operation-key']
@@ -29,6 +30,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     usage: 'devbox sync [--profile <id>] [--json]',
     allowedFlags: JSON
   },
+  ...HUB_COMMAND_SPECS,
   {
     path: ['shell'],
     summary: 'Manage persistent tmux shells on the Devbox host',

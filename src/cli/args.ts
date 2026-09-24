@@ -31,7 +31,12 @@ export const BOOLEAN_FLAGS = new Set([
   'all',
   'git-roaming',
   'dry-run',
-  'skip-remote-prepare'
+  'skip-remote-prepare',
+  'no-service',
+  'no-pair',
+  'no-remote',
+  'adopt-remote',
+  'allow-non-empty-local'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
@@ -132,6 +137,9 @@ export function validateCommandAndFlags(
       throw new CliArgumentError(
         `Unknown flag --${name} for command: ${spec.path.join(' ')}`
       )
+    }
+    if (typeof value === 'boolean' && !BOOLEAN_FLAGS.has(name)) {
+      throw new CliArgumentError(`Flag --${name} requires a value.`)
     }
     if (GLOBAL_VALUE_FLAGS.has(name) && (typeof value !== 'string' || value.length === 0)) {
       throw new CliArgumentError(`Flag --${name} requires a value.`)

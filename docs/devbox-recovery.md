@@ -4,16 +4,27 @@ This is the operator runbook for the checked-in Devbox runtime. It favors preser
 both sides over making an apparently healthy state by choosing a winner. Do not delete,
 reset, or copy over a workspace to make a status line green.
 
-The v0.2.4 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
-and Phase 1 whole-profile Git handoff operations. Doctor, repair, conflict, auth, and
-support remain blocked contracts. A blocked command is not a recovery procedure.
+The v0.3.0 CLI exposes profile creation, preflight, lifecycle, execution, job, port,
+Phase 1 whole-profile Git handoff, and hub-and-spoke Mutagen service operations. Doctor,
+repair, conflict, auth, and support remain blocked contracts. A blocked command is not a
+recovery procedure.
 
 Devbox local recovery state is under `${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}`
 with `profiles/`, `generations/`, and `mutagen/` subdirectories. The remote state root
 is `$HOME/.local/state/devbox/<profile>`. Mutagen v0.18.1 is an external,
 managed binary and is not bundled. Devbox resolves it automatically, or accepts the
 optional `DEVBOX_MUTAGEN_BINARY` absolute-path override, and uses the app-private
-`MUTAGEN_DATA_DIRECTORY=$HOME/.local/state/devbox/mutagen` namespace. Install the
+`MUTAGEN_DATA_DIRECTORY=${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen`
+namespace. For `db init`, the default profile ID is the basename of `--local-root`; for
+`db connect`, it is the basename of `--remote-root`. Both are sanitized to
+`[A-Za-z0-9._-]` (other characters become `-`), capped at 64 characters, must start
+alphanumeric, and fall back to `devbox` otherwise. A local hub (`hub-is-local`) is
+refused before any bootstrap step with an error envelope code `operation_conflict` and
+exit `6`; a spoke root (`hub-root-is-a-spoke`) is refused in the `remote` step for both
+`init` and `connect`, producing `result.status: "failed"` and exit `1`. `db mutagen
+setup` registers the spoke only when a profile is selected and `--no-remote` is not
+passed. `db mutagen logs --lines <n>` requires a positive integer (default `80`, minimum
+`1`; `0` is rejected with usage exit `2`). Install the
 standalone executable after authenticating GitHub CLI:
 
 ```bash
@@ -37,7 +48,7 @@ Verify the release checksum before using a manually downloaded binary.
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
 If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
-is no `devbox open` command in v0.2.4. Identify the profile ID from local Devbox state.
+is no `devbox open` command in 0.3.0. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
 
@@ -54,7 +65,7 @@ When the Devbox status is not enough, read the app-private Mutagen state directl
 read-only and must use Devbox's private data directory, never the global Mutagen namespace:
 
 ```bash
-MUTAGEN_DATA_DIRECTORY="$HOME/.local/state/devbox/mutagen" \
+MUTAGEN_DATA_DIRECTORY="${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen" \
   "$HOME/.local/opt/mutagen-0.18.1/extracted/mutagen" \
   sync list --label-selector devbox-profile=<profile-id> --template '{{json .}}'
 ```
@@ -157,77 +168,62 @@ behavior.
 
 ### 1. Mutagen daemon or sync daemon is dead
 
-**Why it happens:** Devbox starts its app-private Mutagen daemon on demand, from a
-sync-touching command (`status`, `sync`, `pair`). Nothing keeps it alive. A reboot or
-logout of the machine that runs the daemon kills it, and `devbox shell`, `run`, `jobs`,
-and `ports` never restart it, so a profile can be silently unsynchronized for weeks while
-shells keep working. Running `devbox status` restarts the daemon as a side effect, so the
-status you read *after* running it does not prove the daemon was alive *before*.
+**Why it happens:** Without a keepalive service, `sync` and `pair` can start Devbox's
+app-private daemon on demand, but reboot or logout kills it. Status probes deliberately
+do not start it (`MUTAGEN_DISABLE_AUTOSTART=1` is used while listing sessions).
+`shell`, `run`, `jobs`, and `ports` do not start it. An `on-demand` origin is therefore
+not reboot-safe. The hub never runs a daemon; only each local spoke does.
 
-**Diagnose:**
-
-```bash
-devbox status --profile <profile-id> --json
-```
-
-Look for a sync session with `phase: "halted"` or `capability: "unavailable"`, a
-`degradation` of `mutagen-error` or `mutagen-unavailable`, or a lifecycle state that is
-not `ready`. To establish whether the daemon was actually running and when the last
-cycle completed, check before running any Devbox command:
+**Primary fix (0.3.0):** let Devbox install and own the service. It is idempotent and
+hands over from an on-demand daemon without killing a running sync. With a selected
+profile and without `--no-remote`, setup registers/touches the spoke and hub records;
+otherwise remote registry work is skipped:
 
 ```bash
-pgrep -fl 'mutagen daemon run' || echo 'daemon is not running'
-ls -la ~/.local/state/devbox/mutagen/archives/   # per-session mtime = last successful cycle
+db mutagen setup --profile <profile-id> --json
+db mutagen status --profile <profile-id> --json
+db mutagen start --json
+db mutagen logs --lines 80 --json
 ```
 
-**Keep it alive (macOS operator workaround):** until Devbox owns the daemon lifecycle,
-run the daemon under a user LaunchAgent. The wrapper picks the newest Devbox-managed
-binary, waits behind a daemon that a Devbox command started on demand (it never
-interrupts a running sync), and takes over when that daemon exits. Validated 2026-09-23:
-`daemon stop` → replacement daemon under launchd within ~35 s, all sessions resumed.
+Use `status` first to inspect `service.running`, `daemon.running`, daemon `origin`,
+`lastCycleAt`, session problems/conflicts, topology, and hub registration. With a
+selected profile, status attempts to update the remote spoke `lastSeenAt` when that
+spoke is registered and the hub is reachable; add `--no-remote` to skip that registry
+touch. An installed service with no running daemon, or any topology violation, exits `1`. `start` uses the service manager when installed and otherwise
+starts the private daemon directly. Do not use a global `mutagen daemon` namespace.
 
-`~/.local/bin/devbox-mutagen-daemon` (mode `0755`):
+**Legacy manual recipe (pre-0.3.0):** `db mutagen setup` replaces this hand-rolled
+LaunchAgent and flags its old `~/.local/bin/devbox-mutagen-daemon` wrapper as unused.
+Keep this only to recover a machine that cannot yet run Devbox 0.3.0. The wrapper must use `MUTAGEN_DATA_DIRECTORY=${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen`, never
+kill a running sync, retry a child that exits within 5 seconds every 60 seconds (lock
+handover), and restart a longer-lived child after 15 seconds. The current generated
+wrapper (installed by `db mutagen setup`) additionally waits 300 seconds when no managed
+binary is available; the legacy snippet below does not:
 
 ```sh
 #!/bin/sh
 set -u
-export MUTAGEN_DATA_DIRECTORY="${MUTAGEN_DATA_DIRECTORY:-$HOME/.local/state/devbox/mutagen}"
-LOCK="$MUTAGEN_DATA_DIRECTORY/daemon/daemon.lock"
-log() { printf '%s devbox-mutagen-daemon: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
-waiting=0
+export MUTAGEN_DATA_DIRECTORY="${MUTAGEN_DATA_DIRECTORY:-${DEVBOX_STATE_ROOT:-$HOME/.local/state/devbox}/mutagen}"
+bin=$(ls -d "$HOME"/.local/opt/mutagen-*/extracted/mutagen 2>/dev/null | sort -V | tail -n 1)
 while :; do
-  bin=$(ls -d "$HOME"/.local/opt/mutagen-*/extracted/mutagen 2>/dev/null | sort -V | tail -n 1)
-  if [ -z "${bin:-}" ] || [ ! -x "$bin" ]; then
-    log "no devbox-managed mutagen under ~/.local/opt (run 'devbox status' once); retrying in 300s"
-    sleep 300; continue
-  fi
-  if [ -e "$LOCK" ] && holder=$(lsof -t "$LOCK" 2>/dev/null) && [ -n "$holder" ]; then
-    [ "$waiting" -eq 0 ] && log "daemon lock held by pid $holder; waiting to take over"
-    waiting=1; sleep 60; continue
-  fi
-  waiting=0
-  log "starting: $bin daemon run"
-  "$bin" daemon run
-  log "daemon exited rc=$?; restarting in 15s"
-  sleep 15
+  started=$(date +%s); "$bin" daemon run; rc=$?
+  elapsed=$(( $(date +%s) - started ))
+  [ "$elapsed" -lt 5 ] && sleep 60 || sleep 15
 done
 ```
 
-`~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist`:
+Save it mode `0755` as `~/.local/bin/devbox-mutagen-daemon`. Install
+`~/Library/LaunchAgents/com.exowatt.devbox.mutagen-daemon.plist` with the service
+label, the wrapper as `ProgramArguments`, `MUTAGEN_DATA_DIRECTORY` and a system PATH,
+`RunAtLoad=true`, `KeepAlive=true`, and one log path for stdout/stderr:
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.exowatt.devbox.mutagen-daemon</string>
   <key>ProgramArguments</key><array><string>/Users/USER/.local/bin/devbox-mutagen-daemon</string></array>
-  <key>EnvironmentVariables</key><dict>
-    <key>MUTAGEN_DATA_DIRECTORY</key><string>/Users/USER/.local/state/devbox/mutagen</string>
-    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>30</integer>
+  <key>EnvironmentVariables</key><dict><key>MUTAGEN_DATA_DIRECTORY</key><string>/Users/USER/.local/state/devbox/mutagen</string><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/Users/USER/Library/Logs/devbox-mutagen-daemon.log</string>
   <key>StandardErrorPath</key><string>/Users/USER/Library/Logs/devbox-mutagen-daemon.log</string>
 </dict></plist>
@@ -238,30 +234,10 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.exowatt.devbox.mutag
 launchctl print gui/$(id -u)/com.exowatt.devbox.mutagen-daemon | grep -E 'state|pid'
 ```
 
-The agent starts the same app-private daemon that Devbox starts on demand, with the same
-data directory; it is not the global daemon that the rules below forbid. `devbox disable`
-still stops the daemon as documented; the agent restarts it within a minute with the
-remaining sessions, which is harmless because `disable` has already terminated the
-profile's own sessions.
-
-**Recover:** after the approved dependency and SSH identity are available, ask the
-runtime to recreate or resume the app-owned supervisor:
-
-```bash
-devbox sync --profile <profile-id> --json
-devbox status --profile <profile-id> --json
-```
-
-The command uses Devbox's runtime path; it does not open a second CLI-to-host SSH
-connection. A successful status must identify the expected profile and must not claim
-`two-way-safe` if the capability is `degraded-directional`.
-
-If the result still reports `mutagen-unavailable`, `mutagen-unapproved`, or
-`mutagen-error`, do not substitute a manually started global daemon. The current CLI
-has no dependency-approval or binary-install command. The remaining supported action
-is to keep the profile disabled or use an operator-approved configured fallback, with
-its directional limitation recorded. Do not claim hot two-way sync until Mutagen is
-approved and supplied.
+This legacy path is macOS-only and is not the global daemon. Delete the wrapper and
+plist after `db mutagen setup` succeeds. If the service still fails after setup, keep
+the profile disabled, preserve JSON status/logs, and do not substitute a manually
+started global daemon.
 
 ### 2. Devbox was killed during a generation or consistent run
 
@@ -573,10 +549,11 @@ artifacts out of a sync root with ignore patterns; do not reintroduce a size cap
 | Incident                    | Safe current action                                             | Current result                                                                      |
 | --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Mutagen/daemon interruption | `sync`, then `status`                                           | Reconnect/recreate only when the approved backend is configured; no install command |
-| Daemon dead after reboot    | `status` restarts it; keep it alive with the LaunchAgent in §1  | No daemon-persistence or health surface in the CLI; `shell`/`run` never restart it   |
+| Daemon dead after reboot    | `db mutagen setup`, then `db mutagen status`               | Service owns the daemon; use `start`/`logs` for diagnosis                                  |
 | Staging cap loop (<= 0.2.16) | Upgrade to `>= 0.2.17`, `disable`, then `pair`                 | Sessions are recreated without a cap; no in-place session reconfiguration           |
 | App kill during generation  | `sync`, then the same consistent run/job ID                     | Generation recovery is triggered by the next run; no standalone verify command      |
 | Network partition           | Wait for reachability, `sync`, then `status`                    | Authority is preserved; mirror freshness must be rescanned                          |
+| Spoke ↔ spoke / chained sync attempted | Refused by `db init`/`db connect` (`hub-is-local` before any step; `hub-root-is-a-spoke` in `remote`); use the hub | Spokes sync only local root → the remote hub; no local ↔ local path is valid |
 | Working-file conflict       | `status`, then `disable`                                        | New writes stop; no CLI conflict backup/list/resolve                                |
 | Declarative or host drift   | `status`, then `disable` if needed                              | No CLI doctor/repair surface                                                        |
 | Stale authority epoch       | `status`, `disable`; preserve checkpoints                       | No CLI handoff or witness recovery surface                                          |

@@ -1,7 +1,6 @@
 import {
   asRecord,
   commandTitle,
-  formatShellTimestamp,
   keyValue,
   resultStatus,
   roamingSection,
@@ -12,6 +11,9 @@ import {
   table
 } from './format-sections'
 import { renderDevboxShellReconnectAll } from './format-shell'
+import { renderShellSessionsStage } from './format-shell-sessions'
+import { renderMutagenStage } from './format-mutagen'
+import { renderWorkspaceStage } from './format-workspace'
 import { renderPasteStage } from './format-paste'
 import { renderProfileCreateStage } from './format-profile-create'
 import { createPresentation, type PresentationOptions } from './presentation'
@@ -207,79 +209,29 @@ export function formatDevboxStage(
       remotePort: stringValue(record.remotePort),
       address: stringValue(record.address, 'localhost')
     }))
-  } else if (command === 'shell ls') {
-    const sessions = Array.isArray(record.sessions) ? record.sessions.map(asRecord) : []
-    title = 'Devbox shell sessions'
-    body.push(keyValue(presentation, 'Profile', { profile: stringValue(record.profileId) }))
-    status = sessions.length > 0
-      ? { kind: 'success', message: `${sessions.length} shell session${sessions.length === 1 ? '' : 's'} · most recent #${stringValue(record.mostRecentId, 'none')}` }
-      : { kind: 'muted', message: 'No shell sessions' }
-    if (sessions.length === 0) {
-      body.push(presentation.emptyState('No shell sessions.'))
-    } else {
-      body.push(section(
-        presentation,
-        'Sessions',
-        table(presentation, {
-          rows: sessions,
-          columns: [
-            {
-              header: 'ID',
-              get: (session) => `${session.mostRecent === true ? '* ' : '  '}${stringValue(session.id)}`,
-              priority: 10
-            },
-            { key: 'name', header: 'NAME', optional: true, priority: 7 },
-            { key: 'created', header: 'CREATED (UTC)', format: (value) => formatShellTimestamp(value), priority: 9 },
-            {
-              header: 'STATUS',
-              get: (session) => session.attached === true
-                ? presentation.style('LIVE', 'success')
-                : presentation.style('idle', 'muted'),
-              optional: true,
-              priority: 8
-            },
-            { key: 'lastUsed', header: 'LAST USED (UTC)', format: (value) => formatShellTimestamp(value), optional: true, priority: 4 },
-            {
-              header: 'COMMAND/TITLE',
-              get: (session) => [
-                stringValue(session.currentCommand, 'unknown'),
-                stringValue(session.currentTitle, '')
-              ].filter((part) => part.length > 0).join(' / '),
-              optional: true,
-              priority: 1
-            }
-          ],
-          gap: 2,
-          headerStyle: 'section'
-        })
-      ))
-    }
+  } else if (command === 'init' || command === 'connect') {
+    const rendered = renderWorkspaceStage(presentation, command, record)
+    title = rendered.title
+    status = rendered.status
+    body.push(...rendered.body)
+    trailing = rendered.trailing
+  } else if (command.startsWith('mutagen ')) {
+    const rendered = renderMutagenStage(presentation, command, record)
+    title = rendered.title
+    status = rendered.status
+    body.push(...rendered.body)
+    trailing = rendered.trailing
+  } else if (command === 'shell ls' || command === 'shell rm' || command === 'shell rm --all' || command === 'shell rm --unattached') {
+    const rendered = renderShellSessionsStage(presentation, command, record)
+    if (rendered.title) {title = rendered.title}
+    status = rendered.status
+    body.push(...rendered.body)
   } else if (command === 'shell reconnect --all') {
     const rendered = renderDevboxShellReconnectAll(presentation, record)
     title = rendered.title
     status = rendered.status
     body.push(...rendered.body)
     trailing = rendered.trailing
-  } else if (command === 'shell rm' || command === 'shell rm --all' || command === 'shell rm --unattached') {
-    const bulk = command !== 'shell rm'
-    body.push(keyValue(
-      presentation,
-      bulk ? 'Shell sessions' : 'Shell session',
-      bulk
-        ? {
-          profile: stringValue(record.profileId),
-          sessions: stringValue(record.count, '0'),
-          killed: record.killed === true ? 'yes' : 'no'
-        }
-        : {
-          profile: stringValue(record.profileId),
-          session: stringValue(record.sessionName),
-          killed: record.killed === true ? 'yes' : 'no'
-        }
-    ))
-    status = record.killed === true
-      ? { kind: 'success', message: bulk ? 'Shell sessions closed' : 'Shell session closed' }
-      : { kind: 'warning', message: bulk ? 'Shell sessions were not closed' : 'Shell session was not closed' }
   } else if (Object.keys(record).length === 0) {
     body.push(presentation.emptyState('Operation completed without additional details.'))
     status = { kind: 'success', message: 'Operation completed' }

@@ -45,6 +45,20 @@ export function getOptionalNonNegativeIntegerFlag(
   return value
 }
 
+export function getOptionalPositiveIntegerFlag(
+  flags: Map<string, FlagValue>,
+  name: string
+): number | undefined {
+  const value = getOptionalNumberFlag(flags, name)
+  if (value === undefined) {
+    return undefined
+  }
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new CliArgumentError(`--${name} must be a positive integer.`)
+  }
+  return value
+}
+
 export function getRequiredPortFlag(flags: Map<string, FlagValue>, name: string): number {
   const value = getOptionalNumberFlag(flags, name)
   if (value === undefined || !Number.isSafeInteger(value) || value < 1 || value > 65535) {

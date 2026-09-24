@@ -42,8 +42,8 @@ untouched.
 ## Upgrade
 
 To upgrade an existing installation, authenticate the private GitHub release request
-and run the latest-release installer. This is intentionally one command and always
-follows the latest published tag (v0.2.6 at the time of the v0.2.7 cut):
+and run the latest-release installer. This is intentionally one command and follows the
+latest published tag (`v0.2.17` at the time of the upcoming `v0.3.0` cut):
 
 ```sh
 gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --output - | sh
@@ -58,10 +58,11 @@ devbox --version
 db --version
 ```
 
-Both commands must report the same version. If GitHub CLI is not available, use an
-authenticated GitHub browser/API client to download the private `devbox-install.sh`
-release asset and save it as `./devbox-install.sh`. A bare private-release URL,
-including one sent with a token header, returns 404:
+Both commands must report the same version. For the first local/remote setup after
+installation, follow the literal [agent setup runbook](AGENT-SETUP.md). If GitHub CLI is
+not available, use an authenticated GitHub browser/API client to download the private
+`devbox-install.sh` release asset and save it as `./devbox-install.sh`. A bare
+private-release URL, including one sent with a token header, returns 404:
 
 ```sh
 export GH_TOKEN='<release-read-token>'
@@ -86,7 +87,7 @@ then verify before extraction:
 
 ```sh
 TARGET=darwin-arm64 # darwin-arm64, darwin-x64, or linux-x64
-TAG=v0.2.6 # latest published tag at the time of the v0.2.7 cut
+TAG=v0.2.17 # latest published tag; the next cut is v0.3.0
 mkdir -p /tmp/devbox-install
 cd /tmp/devbox-install
 gh release download "$TAG" --repo Exowatt-Labs/devbox \
