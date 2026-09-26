@@ -1,1 +1,1 @@
-export const DEVBOX_VERSION = '0.3.1' as const
+export const DEVBOX_VERSION = '0.4.0' as const

@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.3.1`. The latest published release and tag are `v0.3.0`.
+The next release is Devbox `0.4.0`. The latest published release and tag are `v0.3.1`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,28 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.3.0`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.3.1`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.3.1`; the package value alone is not enough because the binary's `--version` output
+`0.4.0`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.4.0 release notes
+
+Devbox 0.4.0 adds macOS (darwin) remote hubs: `db init`/`db connect` accept a darwin
+arm64/x86_64 hub alongside Ubuntu 22.04/24.04 amd64, preflight and bootstrap treat
+`systemd-user-manager`/`user-linger`/`sudo` as not-applicable/optional on darwin (never
+blocking), remote probes are portable (BSD `df`/`python3 shutil.disk_usage`, `shasum -a
+256` fallback, POSIX `ls -A`/loop instead of GNU `find -printf`), missing `tmux` installs
+via `brew install tmux` instead of `apt-get`, and `db run` fails fast with a clear error
+on a darwin hub (`use db shell instead`) because detached jobs need `systemd-run`. A
+single local root can now be a spoke of two different hubs at once (for example, one
+Ubuntu hub and one macOS hub sharing `~/exowatt`) without tripping the topology guard;
+local↔local and spoke-chained hubs are still rejected. The release also adds a global
+`--device <name>` flag as an alias for `--profile` (both may be passed only if they
+agree), resolved by profile ID first and then by the new optional per-profile `device`
+alias field (`devbox profile device set|show|--clear`, mirroring `profile shell-dir`);
+credential env staging moved from `/dev/shm` (Linux-only tmpfs) to `/tmp` on every hub
+platform, still written with mode 600 through an atomic rename.
 
 ### Devbox 0.3.1 release notes
 

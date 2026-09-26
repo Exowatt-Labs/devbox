@@ -108,6 +108,33 @@ Expected output is `OS=ubuntu` with `VERSION_ID=22.04` or `24.04`, `ARCH=x86_64`
 (or `amd64`), a path for every listed tool, `SUDO=yes`, `SYSTEMD_USER=running`,
 `LINGER=yes`, and a nonzero `FREE_BYTES` value. Preflight additionally checks free
 inodes, workload capacity, and the actual workspace path after it exists.
+### 3c. macOS hub (darwin arm64/x86_64)
+
+A remote hub can also be a Mac (Apple Silicon or Intel) instead of Ubuntu. macOS has no
+`/etc/os-release`, so preflight detects the platform with `uname -s`/`uname -m` instead
+and accepts `Darwin` + `arm64`/`x86_64`. macOS also has no `systemd --user` and no
+user-linger concept, so `systemd-user-manager` and `user-linger` report
+`not-applicable: darwin` and never block; `sudo` is optional on a darwin hub (Devbox
+needs no privileged step there). Install the same limited package set with Homebrew
+instead of `apt`:
+
+```sh
+brew install rsync tmux
+```
+
+Homebrew's `rsync` is 3.x with zstd support, satisfying the same `remote-rsync` check as
+Ubuntu. `db init`/`db connect` install missing `tmux` with `brew install tmux` instead of
+`sudo apt-get`, and never attempt `loginctl enable-linger` or `systemctl --user` on a
+darwin hub. One real limitation: **`db run` (detached systemd-unit jobs) is not
+supported on a macOS hub** — it needs `systemd-run`, which macOS does not have. Detached
+jobs fail fast with `detached jobs require a systemd hub; <profile> is a macOS hub — use
+db shell instead`; use `db shell` for anything that needs to run on a darwin hub.
+
+A single local root can be a spoke of **two different hubs at once** — for example, one
+Ubuntu hub and one Mac mini hub both syncing the same `~/exowatt`. Give the second hub
+its own profile (`--profile`/`--device`) pointing at the same `--local-root`; Devbox
+tracks each hub relationship independently and only refuses local↔local and
+spoke-chained topologies, never "this root already has a hub."
 
 ## 4. Path A — `db init` (seed a new hub)
 
@@ -250,7 +277,15 @@ db mutagen status                         # daemon/service/topology/hub health
 db mutagen logs                           # keepalive log tail
 db mutagen restart                        # graceful daemon stop, then service restart (about 45s)
 db profile env-file set ~/.pi/agent/phi.env  # opt-in local credential passthrough
+db profile device set <alias> --profile <id>  # give a profile a human-facing alias
+db shell new foobar --device <alias>       # --device is a global alias for --profile
 ```
+
+`--device <name>` works everywhere `--profile <id>` does (they must agree if both are
+passed) and resolves by profile ID first, then by the profile's `device` alias — handy
+when one local root is a spoke of two hubs, for example `db shell new foobar --device
+exodell` and `db shell new foobar --device macmini` from the same machine and the same
+local root, each attaching to its own hub.
 
 The env-file path is local-authoritative and its values are never printed or synced.
 Never sync `.git`, `.env`/`.env.*`, `node_modules`, caches, sessions, credentials, or
