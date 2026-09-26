@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { validateDevboxRunArgs } from '../shared/devbox-ipc'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
+import type { DevboxProfileSelection } from './profile-resolution'
 import { CliArgumentError } from './args'
 import { getOptionalNonNegativeIntegerFlag, getOptionalStringFlag, getRepeatedStringFlag, getRequiredPortFlag, getRequiredStringFlag } from './flags'
 import type { DevboxServiceLike } from './operations'
@@ -23,6 +24,7 @@ export type HandlerContext = {
   cwd: string
   json: boolean
   profile?: DevboxProfileV1
+  profileSelection?: DevboxProfileSelection
   positionalArgs?: string[]
   rawArgs?: string[]
   holdForeground?: () => Promise<void>

@@ -20,6 +20,7 @@ export type CurrentDevboxShellTarget = {
 }
 
 type ShellOutput = (line: string) => void
+type DevboxExecFileSync = (file: string, args: string[], options: { env: NodeJS.ProcessEnv; encoding: 'utf8'; stdio: ['ignore', 'ignore', 'pipe'] }) => unknown
 
 type UnattachedShellOperations = {
   ensureTmux: (runner: DevboxSshRunner, output?: ShellOutput) => Promise<void>
@@ -87,17 +88,45 @@ export function buildDevboxShellKillIfUnattachedCommand(
   return `${tmux} if-shell -F -t ${target} ${shellEscape('#{==:#{session_attached},0}')} ${shellEscape(successBranch)} 2>/dev/null || true`
 }
 
+export function killCurrentDevboxShellLocally(
+  env: NodeJS.ProcessEnv = process.env,
+  exec: DevboxExecFileSync = runTmuxKill,
+  selectedProfileId?: string,
+  displayMessage?: TmuxDisplayMessage
+): DevboxShellKillResult {
+  const current = resolveCurrentDevboxShellTarget(env, displayMessage)
+  if (!current.sessionName.startsWith('devbox-')) {
+    throw new Error(`Refusing tmux session outside the Devbox prefix: ${current.sessionName}`)
+  }
+  const selectedParsed = parseCurrentSessionIdentity(current.sessionName, selectedProfileId)
+  const privateSocket = current.socketSelection.socketName?.startsWith('devbox-') === true
+  const parsed = selectedParsed ?? (privateSocket ? parseCurrentSessionIdentity(current.sessionName) : undefined)
+  if (!privateSocket && selectedParsed === undefined) {
+    throw new Error(`Current tmux session '${current.sessionName}' is not owned by Devbox.`)
+  }
+  exec('tmux', ['kill-session', '-t', current.sessionName], {
+    env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe']
+  })
+  const identity = parsed?.identity
+  return {
+    profileId: parsed?.profileId ?? selectedProfileId ?? 'unknown',
+    ...(identity?.id === undefined ? {} : { id: identity.id }),
+    ...(identity?.name === undefined ? {} : { name: identity.name }),
+    sessionName: current.sessionName,
+    killed: true
+  }
+}
+
+/** Compatibility wrapper retained for callers compiled against the old remote-kill signature. */
 export async function killCurrentDevboxShell(
   profileId: string,
-  env: NodeJS.ProcessEnv,
-  kill: (sessionName: string, socketSelection: DevboxShellSocketSelection) => Promise<DevboxShellKillResult>,
+  _env: NodeJS.ProcessEnv,
+  _kill: (sessionName: string, socketSelection: DevboxShellSocketSelection) => Promise<DevboxShellKillResult>,
   displayMessage?: TmuxDisplayMessage
 ): Promise<DevboxShellKillResult> {
-  const current = resolveCurrentDevboxShellTarget(env, displayMessage)
-  if (!parseDevboxShellSessionName(profileId, current.sessionName) && !parseDevboxLegacyShellSessionName(profileId, current.sessionName)) {
-    throw new Error(`Current tmux session '${current.sessionName}' is not owned by selected Devbox profile '${profileId}'.`)
-  }
-  return kill(current.sessionName, current.socketSelection)
+  return killCurrentDevboxShellLocally(_env, runTmuxKill, profileId, displayMessage)
 }
 
 export async function killUnattachedDevboxShells(
@@ -136,6 +165,39 @@ function inferTmuxSocketName(tmux: string): DevboxShellSocket {
   return socket.startsWith('devbox-') && socket.length > 'devbox-'.length
     ? socket
     : undefined
+}
+
+type CurrentSessionIdentity = {
+  profileId: string
+  identity: { id?: number; name?: string }
+}
+
+function parseCurrentSessionIdentity(sessionName: string, selectedProfileId?: string): CurrentSessionIdentity | undefined {
+  if (selectedProfileId !== undefined) {
+    const canonical = parseDevboxShellSessionName(selectedProfileId, sessionName)
+    const legacy = parseDevboxLegacyShellSessionName(selectedProfileId, sessionName)
+    if (canonical !== undefined) {return { profileId: selectedProfileId, identity: canonical }}
+    if (legacy !== undefined) {return { profileId: selectedProfileId, identity: { name: legacy.name } }}
+    return undefined
+  }
+  const body = sessionName.slice('devbox-'.length)
+  const parts = body.split('-')
+  for (let count = parts.length - 1; count >= 1; count -= 1) {
+    const profileId = parts.slice(0, count).join('-')
+    const remainder = parts.slice(count).join('-')
+    const match = /^([1-9][0-9]*)(?:-([A-Za-z0-9._-]+))?$/u.exec(remainder)
+    if (match !== null) {
+      const id = Number(match[1])
+      if (Number.isSafeInteger(id)) {
+        return { profileId, identity: { id, ...(match[2] === undefined ? {} : { name: match[2] }) } }
+      }
+    }
+  }
+  return undefined
+}
+
+function runTmuxKill(file: string, args: string[], options: { env: NodeJS.ProcessEnv; encoding: 'utf8'; stdio: ['ignore', 'ignore', 'pipe'] }): unknown {
+  return execFileSync(file, args, options)
 }
 
 function runTmuxDisplayMessage(args: readonly string[], env: NodeJS.ProcessEnv): string {

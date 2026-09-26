@@ -29,11 +29,11 @@ import {
   resolveDevboxShellAttachSocket,
   resolveDevboxShellCwd,
   killAllDevboxShells,
-  killCurrentDevboxShell,
   killDevboxShell,
   killUnattachedDevboxShells,
   resumeDevboxShell
 } from './shell'
+import { killCurrentDevboxShellLocally } from './shell-current'
 
 function runnerFor(
   implementation: (command: string) => Promise<string>
@@ -404,37 +404,21 @@ describe('devbox shell tmux prerequisite and listing', () => {
     expect(calls.every((command) => !command.startsWith('tmux kill-session'))).toBe(true)
   })
 
-  it('resolves rm this locally before any remote command and kills the exact owned session', async () => {
-    const { runner, calls } = runnerFor(async (command) => {
-      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
-      return 'devbox-roam-4\t1710000000\t1\t1710000001\tbash\tcurrent\n'
-    })
+  it('resolves rm this locally before any remote command and kills the exact owned session', () => {
+    const env = { TMUX: 'socket,1,0', TMUX_PANE: '%7' }
     const displayMessage = vi.fn((_args: readonly string[], _env: NodeJS.ProcessEnv) => 'devbox-roam-4\n')
-    await expect(killCurrentDevboxShell('roam', runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, displayMessage)).resolves.toMatchObject({
-      profileId: 'roam',
-      sessionName: 'devbox-roam-4',
-      killed: true
+    const exec = vi.fn()
+    expect(killCurrentDevboxShellLocally(env, exec, 'roam', displayMessage)).toMatchObject({
+      profileId: 'roam', sessionName: 'devbox-roam-4', killed: true
     })
-    expect(displayMessage).toHaveBeenCalledWith(
-      ['display-message', '-p', '-t', '%7', '#{session_name}'],
-      { TMUX: 'socket,1,0', TMUX_PANE: '%7' }
-    )
-    expect(calls.some((call) => call.startsWith("tmux kill-session -t 'devbox-roam-4'"))).toBe(true)
+    expect(exec).toHaveBeenCalledWith('tmux', ['kill-session', '-t', 'devbox-roam-4'], expect.objectContaining({ env }))
   })
 
-  it('rejects rm this outside tmux, on lookup failure, or for a foreign profile before SSH', async () => {
-    const outside = runnerFor(async () => { throw new Error('remote must not run') })
-    await expect(killCurrentDevboxShell('roam', outside.runner, {})).rejects.toThrow('TMUX and TMUX_PANE')
-    expect(outside.calls).toEqual([])
-
-    const failedLookup = runnerFor(async () => { throw new Error('remote must not run') })
+  it('rejects rm this outside tmux, on lookup failure, or for a foreign profile before SSH', () => {
+    expect(() => killCurrentDevboxShellLocally({})).toThrow('TMUX and TMUX_PANE')
     const lookup = vi.fn(() => { throw new Error('tmux unavailable') })
-    await expect(killCurrentDevboxShell('roam', failedLookup.runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, lookup)).rejects.toThrow('could not resolve')
-    expect(failedLookup.calls).toEqual([])
-
-    const foreign = runnerFor(async () => { throw new Error('remote must not run') })
-    await expect(killCurrentDevboxShell('roam', foreign.runner, { TMUX: 'socket,1,0', TMUX_PANE: '%7' }, undefined, () => 'devbox-other-1\n')).rejects.toThrow('not owned by selected')
-    expect(foreign.calls).toEqual([])
+    expect(() => killCurrentDevboxShellLocally({ TMUX: 'socket,1,0', TMUX_PANE: '%7' }, vi.fn(), 'roam', lookup)).toThrow('could not resolve')
+    expect(() => killCurrentDevboxShellLocally({ TMUX: 'socket,1,0', TMUX_PANE: '%7' }, vi.fn(), 'roam', () => 'devbox-other-1\n')).toThrow('not owned by Devbox')
   })
 })
 

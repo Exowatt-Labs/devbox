@@ -18,10 +18,23 @@ export function profileScopedCommand(path: readonly string[]): boolean {
 export function resolveCommandProfile(
   path: readonly string[],
   flags: ReadonlyMap<string, FlagValue>,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  positionalArgs: readonly string[] = []
 ): DevboxProfileSelection | undefined {
   const scoped = profileScopedCommand(path)
-  const optional = path[0] === 'mutagen' && ['status', 'setup'].includes(path[1] ?? '')
+  const shellVerb = positionalArgs[0]
+  const shellTarget = positionalArgs[1]
+  const shellTargetLookup = path[0] === 'shell' && (
+    (shellVerb === 'rm' && shellTarget !== undefined && shellTarget !== 'this') ||
+    (shellVerb !== undefined && !['ls', 'new', 'resume', 'reconnect', 'rm'].includes(shellVerb))
+  )
+  const shellProfileOptional = path[0] === 'shell' && (
+    (shellVerb === 'rm' && shellTarget === 'this') ||
+    (shellVerb === 'ls' || flags.get('list') === true) ||
+    (shellVerb === 'rm' && flags.get('all-devices') === true) ||
+    shellTargetLookup
+  )
+  const optional = (path[0] === 'mutagen' && ['status', 'setup'].includes(path[1] ?? '')) || shellProfileOptional
   if (!scoped && !optional) {
     return undefined
   }
@@ -39,7 +52,7 @@ export function resolveCommandProfile(
 
   // Status/setup are useful before any profile exists. Preserve that escape hatch
   // without swallowing a bad DEVBOX_PROFILE or configured default.
-  if (optional && !hasSelection && profiles.length !== 1) {
+  if (optional && !hasSelection) {
     return undefined
   }
   return resolveDevboxProfile(flags, {

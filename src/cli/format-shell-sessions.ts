@@ -25,22 +25,26 @@ export function renderShellSessionsStage(
     return renderList(presentation, record)
   }
   const bulk = command !== 'shell rm'
+  const body = [keyValue(
+    presentation,
+    bulk ? 'Shell sessions' : 'Shell session',
+    bulk
+      ? {
+        profile: stringValue(record.profileId),
+        sessions: stringValue(record.count, '0'),
+        killed: record.killed === true ? 'yes' : 'no'
+      }
+      : {
+        profile: stringValue(record.profileId),
+        session: stringValue(record.sessionName),
+        killed: record.killed === true ? 'yes' : 'no'
+      }
+  )]
+  if (typeof record.detachedHint === 'string') {
+    body.push(presentation.style(record.detachedHint, 'muted'))
+  }
   return {
-    body: [keyValue(
-      presentation,
-      bulk ? 'Shell sessions' : 'Shell session',
-      bulk
-        ? {
-          profile: stringValue(record.profileId),
-          sessions: stringValue(record.count, '0'),
-          killed: record.killed === true ? 'yes' : 'no'
-        }
-        : {
-          profile: stringValue(record.profileId),
-          session: stringValue(record.sessionName),
-          killed: record.killed === true ? 'yes' : 'no'
-        }
-    )],
+    body,
     status: record.killed === true
       ? { kind: 'success', message: bulk ? 'Shell sessions closed' : 'Shell session closed' }
       : { kind: 'warning', message: bulk ? 'Shell sessions were not closed' : 'Shell session was not closed' }

@@ -99,6 +99,15 @@ and the process exit code: `0` is successful/ready, `1` is blocked/failed or an
 unhealthy Mutagen status, `2` is usage (`invalid_argument`), and a propagated
 `operation_conflict` exits `6`.
 
+## Shell sessions across multiple devices
+
+With multiple profiles configured, `db shell ls` without `--profile` or `--device`
+queries every configured SSH device and groups its sessions. A target name is searched
+across devices; a unique match is selected automatically (use `--device` for an
+ambiguous target). Use `db shell rm --unattached --all-devices` to clean detached
+sessions everywhere. Inside a Devbox shell, `db shell rm this` kills the current local
+tmux session directly, so it works even when the hub has no self-SSH profile.
+
 ## Turnkey setup: `db init` / `db connect`
 
 For a new workspace, the machine that already has the files seeds an Ubuntu hub:

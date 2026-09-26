@@ -7,7 +7,7 @@ import {
 import { buildDevboxShellCredentialPrepareScript } from './shell-scripts'
 import { ensureDevboxShellDirectory, resolveDevboxShellCwd } from './shell-paths'
 import {
-  killCurrentDevboxShell as killCurrentDevboxShellWithResolution,
+  killCurrentDevboxShellLocally,
   killUnattachedDevboxShells as killUnattachedDevboxShellsWithOperations
 } from './shell-current'
 
@@ -206,10 +206,13 @@ export async function resumeDevboxShell(
 export async function listDevboxShellSessions(
   profileId: string,
   runner: DevboxSshRunner,
-  output?: ShellOutput
+  output?: ShellOutput | number,
+  timeoutMs?: number
 ): Promise<DevboxShellListResult> {
-  await ensureDevboxTmux(runner, output)
-  const sessions = await listOwnedDevboxShellSessions(profileId, runner)
+  const progress = typeof output === 'function' ? output : undefined
+  const timeout = typeof output === 'number' ? output : timeoutMs
+  await ensureDevboxTmux(runner, progress)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner, timeout)
   const canonical = canonicalSessions(sessions)
   const mostRecent = selectMostRecentCanonicalSession(sessions)?.session
   const marked = canonical.map((session) => ({
@@ -220,18 +223,13 @@ export async function listDevboxShellSessions(
 }
 
 export function killCurrentDevboxShell(
-  profileId: string,
-  runner: DevboxSshRunner,
+  profileId: string | undefined,
+  _runner?: DevboxSshRunner,
   env: NodeJS.ProcessEnv = process.env,
-  output?: ShellOutput,
+  _output?: ShellOutput,
   displayMessage?: TmuxDisplayMessage
 ): Promise<DevboxShellKillResult> {
-  return killCurrentDevboxShellWithResolution(
-    profileId,
-    env,
-    (sessionName, socketSelection) => killDevboxShell(profileId, sessionName, runner, output, socketSelection),
-    displayMessage
-  )
+  return Promise.resolve(killCurrentDevboxShellLocally(env, undefined, profileId, displayMessage))
 }
 
 export async function killDevboxShell(
