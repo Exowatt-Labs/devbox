@@ -11,6 +11,8 @@ import {
   sanitizeDevboxShellComponent
 } from './shell'
 
+const CREDENTIAL_SOURCE = `'devbox_env_path='\\''/dev/shm/devbox-roam.env'\\''; if [ "$(uname -s)" = Darwin ]; then devbox_env_path="$(getconf DARWIN_USER_TEMP_DIR)devbox-roam.env"; fi; set -a; . "$devbox_env_path" 2>/dev/null; set +a; exec $SHELL'`
+
 describe('docs/INTEROP.md contract', () => {
   it('keeps the documented session-name scheme and sanitization rules', () => {
     expect(devboxShellSessionPrefix(' profile / one ')).toBe('devbox-profile-one-')
@@ -74,7 +76,7 @@ describe('docs/INTEROP.md contract', () => {
     ]))
     expect(options.some((line) => line.includes('set-option -g history-limit 100000'))).toBe(true)
     expect(lines[newSessionIndex]).toBe(
-      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+      `  tmux -f /dev/null -L "$socket" new-session -d -s "$session" -c "$cwd" ${CREDENTIAL_SOURCE}`
     )
     expect(attach).not.toContain('extended-keys-format')
     expect(attach).toContain("bind-key -T copy-mode WheelUpPane select-pane -t = '\\;'")
@@ -85,7 +87,7 @@ describe('docs/INTEROP.md contract', () => {
 
     const credentialAttach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
     expect(credentialAttach.split('\n')[newSessionIndex]).toBe(
-      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+      `  tmux -f /dev/null -L "$socket" new-session -d -s "$session" -c "$cwd" ${CREDENTIAL_SOURCE}`
     )
   })
 })

@@ -59,9 +59,9 @@ describe('DevboxJobTransport', () => {
       '/root/jobs',
       { id: spec.id, specHash, unitName, cgroupPath: `/sys/fs/cgroup/system.slice/${unitName}`, status: 'registered' },
       spec,
-      '/tmp/devbox-profile-1.env'
+      '/dev/shm/devbox-profile-1.env'
     )
-    expect(script).toContain('--setenv=\'SAFE=value\' --property=EnvironmentFile=\'/tmp/devbox-profile-1.env\'')
+    expect(script).toContain('--setenv=\'SAFE=value\' --property=EnvironmentFile=\'/dev/shm/devbox-profile-1.env\'')
     expect(script).not.toContain('synthetic-credential-value')
   })
 
