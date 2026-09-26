@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.4.0`. The latest published release and tag are `v0.3.1`.
+The next release is Devbox `0.4.1`. The latest published release and tag are `v0.4.0`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,18 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.3.1`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.4.0`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
 `0.4.0`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.4.1 release notes
+
+Devbox 0.4.1 fixes two preflight blockers seen on the first real macOS hub: the
+`ulimit` check now reads the hard file-descriptor limit and, on darwin only, accepts the
+platform's default 256 soft limit when the hard limit meets the budget (Linux hubs are
+unchanged); and the local path inventory buffer grew from 128 MiB to 1.5 GiB so a large
+multi-repo local root no longer fails with `path-inventory-failed`.
 
 ### Devbox 0.4.0 release notes
 

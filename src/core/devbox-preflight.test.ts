@@ -60,6 +60,7 @@ type FakeOptions = {
   local?: readonly DevboxInventoryEntry[]
   remote?: readonly DevboxInventoryEntry[]
   excludes?: readonly string[]
+  limits?: string
 }
 function fakeExecs(options: FakeOptions = {}): {
   remote: DevboxExec
@@ -95,7 +96,7 @@ function fakeExecs(options: FakeOptions = {}): {
       return result('GNU bash')
     }
     if (command === 'bash') {
-      return result('unlimited\n4096\n')
+      return result(options.limits ?? 'unlimited\n4096\nunlimited\n')
     }
     if (command === 'python3' && args[0] === '--version') {
       return result('Python 3.12')
@@ -202,6 +203,21 @@ describe('DevboxPreflight', () => {
     expect(assessment.checks.find(({ id }) => id === 'systemd-user-manager')).toMatchObject({ status: 'pass', details: { detail: 'not-applicable: darwin' } })
     expect(assessment.checks.find(({ id }) => id === 'user-linger')).toMatchObject({ status: 'pass', details: { detail: 'not-applicable: darwin' } })
     expect(assessment.preview.privilegedCommands).toEqual([{ command: 'brew', args: ['install', 'rsync'], reason: 'only if reviewed capability repair is approved' }])
+  })
+
+  it('accepts the macOS default 256 soft fd limit when the hard limit can be raised', async () => {
+    const { result: assessment } = await run({ platform: 'Darwin', limits: '4000\n256\nunlimited\n' })
+    expect(assessment.status).toBe('ready')
+    expect(assessment.checks.find(({ id }) => id === 'ulimit')).toMatchObject({
+      status: 'pass',
+      details: { nproc: '4000', fileDescriptors: '256', hardFileDescriptors: 'unlimited' }
+    })
+  })
+
+  it('still blocks a Linux hub whose soft fd limit is below budget', async () => {
+    const { result: assessment } = await run({ limits: '4000\n256\nunlimited\n' })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.checks.find(({ id }) => id === 'ulimit')).toMatchObject({ status: 'fail' })
   })
 
   it('stops on an unsupported OS with an exact reason', async () => {

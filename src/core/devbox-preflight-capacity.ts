@@ -124,19 +124,24 @@ export async function runCapacityChecks(
     )
   )
 
+  // Soft nproc, soft nofile, hard nofile. macOS login/ssh sessions default to a
+  // 256 soft file-descriptor limit with an unlimited hard limit; processes (and
+  // the tmux server Devbox starts) may raise the soft limit up to the hard one,
+  // so the hard limit is the real capacity on darwin.
   const limits = await exec('remote', {
     command: 'bash',
-    args: ['-c', 'printf "%s\\n%s\\n" "$(ulimit -u)" "$(ulimit -n)"']
+    args: ['-c', 'printf "%s\\n%s\\n%s\\n" "$(ulimit -u)" "$(ulimit -n)" "$(ulimit -Hn 2>/dev/null || echo unknown)"']
   })
   const values = limits?.stdout.trim().split(/\s+/) ?? []
   const parseLimit = (value: string | undefined, minimum: number) =>
     value === 'unlimited' ||
     (value !== undefined && /^\d+$/.test(value) && Number(value) >= minimum)
+  const fileDescriptorsOk = parseLimit(values[1], 1024) || (darwin && parseLimit(values[2], 1024))
   const limitsOk =
     limits?.exitCode === 0 &&
     values.length >= 2 &&
     parseLimit(values[0], 256) &&
-    parseLimit(values[1], 1024)
+    fileDescriptorsOk
 
   checks.push(
     makeCheck(
@@ -144,7 +149,9 @@ export async function runCapacityChecks(
       limitsOk ? 'pass' : limits ? 'fail' : 'unknown',
       'Raise the remote nproc and file-descriptor limits to the reviewed workload budget.',
       true,
-      values.length >= 2 ? { nproc: values[0]!, fileDescriptors: values[1]! } : undefined,
+      values.length >= 2
+        ? { nproc: values[0]!, fileDescriptors: values[1]!, ...(values[2] ? { hardFileDescriptors: values[2] } : {}) }
+        : undefined,
       limitsOk ? undefined : errorFor('ulimit')
     )
   )

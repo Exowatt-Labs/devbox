@@ -90,7 +90,10 @@ export async function localExec(request: DevboxExecRequest): Promise<DevboxExecR
   try {
     const result = await commandExecFileAsync(request.command, request.args, {
       signal: request.signal,
-      maxBuffer: 128 * 1024 * 1024
+      // Why: the path inventory prints one JSON line per non-excluded entry of
+      // the local root; a multi-repo superrepo overflowed 128 MiB and reported
+      // 'path-inventory-failed'. 1.5 GiB stays under Node's string ceiling.
+      maxBuffer: 1536 * 1024 * 1024
     })
     return { exitCode: 0, stdout: result.stdout, stderr: result.stderr }
   } catch (error) {
