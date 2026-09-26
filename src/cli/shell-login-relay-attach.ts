@@ -42,13 +42,16 @@ export type DevboxShellRelayAttachInput = {
   reconnect: boolean
   loginRelay?: DevboxShellLoginRelayFactory
   deviceLabel?: string
+  /** Hub-local profiles attach with a local shell instead of ssh; the relay is pointless there. */
+  local?: boolean
+  interactive?: (remoteCommand: string, options?: { remoteForwards?: readonly string[] }) => Promise<number>
 }
 
 export async function runDevboxShellWithLoginRelay(
   input: DevboxShellRelayAttachInput
 ): Promise<DevboxShellReconnectOutcome> {
   let session: DevboxShellLoginRelaySession | undefined
-  if (input.loginRelay !== undefined) {
+  if (input.loginRelay !== undefined && input.local !== true) {
     try {
       session = await input.loginRelay({ runner: input.runner, deviceLabel: input.deviceLabel ?? input.endpoint.host })
     } catch {
@@ -72,9 +75,11 @@ export async function runDevboxShellWithLoginRelay(
           input.socketName,
           relay
         )
+        const interactive = input.interactive
         const options = {
           terminalMarkers: input.terminalMarkers,
-          ...(prepared === undefined ? {} : { remoteForwards: prepared.remoteForwards })
+          ...(prepared === undefined ? {} : { remoteForwards: prepared.remoteForwards }),
+          ...(interactive === undefined ? {} : { run: (_endpoint: SshEndpoint, remoteCommand: string, runOptions?: { remoteForwards?: readonly string[] }) => interactive(remoteCommand, runOptions) })
         }
         return runDevboxShellInteractive(input.endpoint, command, input.markerInput, options)
       },

@@ -52,7 +52,7 @@ export function resolveCommandProfile(
 
   // Status/setup are useful before any profile exists. Preserve that escape hatch
   // without swallowing a bad DEVBOX_PROFILE or configured default.
-  if (optional && !hasSelection) {
+  if (optional && !hasSelection && profiles.length !== 1) {
     return undefined
   }
   return resolveDevboxProfile(flags, {

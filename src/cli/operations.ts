@@ -21,11 +21,11 @@ import { setDevboxProfileDevice, showDevboxProfileDevice, type DevboxProfileDevi
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import type { DevboxAuthorityOwner } from '../shared/devbox-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
-import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, listDevboxShellSessions, newDevboxShell, resumeDevboxShell, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
+import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, listDevboxShellSessions, newDevboxShell, resumeDevboxShell, type DevboxShellAttachOptions, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
 import { createDevboxShellDevicesGroups, killUnattachedShellSessionsEverywhere, listShellSessionsEverywhere, type DevboxShellKillDevicesResult } from './shell-devices-service'; import { locateDevboxShellTarget, type DevboxShellLocation } from './shell-locate'; import type { DevboxShellDevicesListResult } from './shell-devices'
 import type { DevboxShellAttachHistory } from './shell-attach-history'
 import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } from './shell-service-operations'
-import { createDevboxShellLoginRelayFactory, type DevboxShellLoginRelayFactory } from './shell-login-relay-attach'
+import { createDevboxShellLoginRelayFactory } from './shell-login-relay-attach'
 import type { DevboxShellReconnectAllResult } from './shell-reconnect-all'
 import type { BootstrapProgress, ConnectWorkspaceInput, DevboxHubServiceLike, InitWorkspaceInput, MutagenServiceAction, MutagenSessionAction } from './hub-types'
 import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
@@ -158,11 +158,11 @@ export class DevboxService implements DevboxServiceLike {
 
   async launchTerminal(profileId: string, localPath: string, kind: 'terminal' | 'agent', command?: readonly string[]): Promise<unknown> { await this.start(profileId); const value = await this.withRetry(async () => (await this.runtime(profileId)).orchestrator.launchTerminal(localPath, kind, command)); return normalizeLaunchResult(value) }
 
-  shellAttach(profileId: string, targetName?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target.profile.device ?? target.endpoint.host)) }
+  shellAttach(profileId: string, targetName?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 
-  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target.profile.device ?? target.endpoint.host)) }
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 
-  shellResume(profileId: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return resumeDevboxShell(profileId, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, this.shellAttachHistory(), undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target.profile.device ?? target.endpoint.host)) }
+  shellResume(profileId: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return resumeDevboxShell(profileId, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, this.shellAttachHistory(), undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 
   shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult> { const target = this.sshTarget(profileId); return runDevboxServiceShellReconnectAll({ profileId, runner: target.ssh, history: this.shellAttachHistory(), ...input, env: this.env }) }
 
@@ -306,7 +306,7 @@ export class DevboxService implements DevboxServiceLike {
 
   private shellAttachHistory(): DevboxShellAttachHistory { return this.shellAttachHistoryInstance ??= createDevboxServiceShellHistory(this.stateRoot, this.env) }
 
-  private shellAttachOptions(reconnect: boolean, loginRelay: boolean, deviceLabel: string): { reconnect: boolean; history: DevboxShellAttachHistory; loginRelay: DevboxShellLoginRelayFactory; deviceLabel: string } { return { reconnect, history: this.shellAttachHistory(), loginRelay: createDevboxShellLoginRelayFactory({ env: this.env, stateRoot: this.stateRoot, disabled: !loginRelay }), deviceLabel } }
+  private shellAttachOptions(reconnect: boolean, loginRelay: boolean, target: DevboxProfileSshTarget): DevboxShellAttachOptions { return { reconnect, history: this.shellAttachHistory(), loginRelay: createDevboxShellLoginRelayFactory({ env: this.env, stateRoot: this.stateRoot, disabled: !loginRelay }), deviceLabel: target.profile.device ?? target.endpoint.host, local: target.local, interactive: target.interactive } }
 
   private async runtime(profileId: string): Promise<DevboxProfileRuntime> {
     const existing = this.profiles.get(profileId)

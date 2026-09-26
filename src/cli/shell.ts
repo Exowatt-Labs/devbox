@@ -75,6 +75,8 @@ export type DevboxShellAttachOptions = {
   history?: DevboxShellAttachHistory
   loginRelay?: DevboxShellLoginRelayFactory
   deviceLabel?: string
+  local?: boolean
+  interactive?: (remoteCommand: string, options?: { remoteForwards?: readonly string[] }) => Promise<number>
 }
 
 export function resolveDevboxShellAttachSocket(
@@ -123,7 +125,7 @@ export async function attachDevboxShell(
     )
   }
   const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, existing?.session.currentCommand === 'phi', existing === undefined ? remoteCwd : undefined)
-  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel })
+  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel, local: options.local, interactive: options.interactive })
   return {
     ...identity,
     profileId,
@@ -164,7 +166,7 @@ export async function newDevboxShell(
     )
   }
   const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd)
-  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel })
+  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel, local: options.local, interactive: options.interactive })
   return {
     ...identity,
     profileId,
@@ -206,13 +208,11 @@ export async function resumeDevboxShell(
 export async function listDevboxShellSessions(
   profileId: string,
   runner: DevboxSshRunner,
-  output?: ShellOutput | number,
+  output?: ShellOutput,
   timeoutMs?: number
 ): Promise<DevboxShellListResult> {
-  const progress = typeof output === 'function' ? output : undefined
-  const timeout = typeof output === 'number' ? output : timeoutMs
-  await ensureDevboxTmux(runner, progress)
-  const sessions = await listOwnedDevboxShellSessions(profileId, runner, timeout)
+  await ensureDevboxTmux(runner, output, timeoutMs)
+  const sessions = await listOwnedDevboxShellSessions(profileId, runner, timeoutMs)
   const canonical = canonicalSessions(sessions)
   const mostRecent = selectMostRecentCanonicalSession(sessions)?.session
   const marked = canonical.map((session) => ({

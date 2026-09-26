@@ -44,14 +44,14 @@ export async function startDevboxLoginRelay(options: DevboxLoginRelayOptions): P
   let controlServer: Server | undefined
 
   const boundPorts = (): number[] => [...callbacks.keys()].sort((a, b) => a - b)
-  const releasePort = async (port: number): Promise<void> => {
+  const releasePort = async (port: number, force = false): Promise<void> => {
     const entry = callbacks.get(port)
     if (!entry) {
       return
     }
     callbacks.delete(port)
     clearTimeout(entry.timer)
-    await closeServer(entry.server)
+    await closeServer(entry.server, force)
   }
   const bindPort = async (port: number): Promise<void> => {
     if (stopped || callbacks.has(port)) {
@@ -137,8 +137,8 @@ export async function startDevboxLoginRelay(options: DevboxLoginRelayOptions): P
       return
     }
     stopped = true
-    await Promise.all([...callbacks.keys()].map((port) => releasePort(port)))
-    await closeServer(controlServer)
+    await Promise.all([...callbacks.keys()].map((port) => releasePort(port, true)))
+    await closeServer(controlServer, true)
   }
   return {
     controlPort,
@@ -226,12 +226,20 @@ function addressPort(server: Server): number {
   return address.port
 }
 
-function closeServer(server: Server | undefined): Promise<void> {
+function closeServer(server: Server | undefined, force = false): Promise<void> {
   if (!server || !server.listening) {
     return Promise.resolve()
   }
   return new Promise((resolve) => {
     server.close(() => resolve())
+    // Browsers keep the callback connection alive; never let that delay a port
+    // release or the shell exit. A forced close (relay teardown) also drops
+    // requests still in flight; a release keeps them until they are answered.
+    if (force) {
+      server.closeAllConnections()
+    } else {
+      server.closeIdleConnections()
+    }
   })
 }
 

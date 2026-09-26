@@ -7,7 +7,7 @@ import type {
 } from './shell-sessions'
 import { parseDevboxLegacyShellSessionName, parseDevboxShellSessionName } from './shell-sessions'
 import type { OwnedShell, DevboxShellSocketSelection } from './shell-lifecycle'
-import { buildDevboxTmuxInvocation, type DevboxShellSocket } from './shell-tmux'
+import { buildDevboxTmuxInvocation, devboxShellSocketName, type DevboxShellSocket } from './shell-tmux'
 
 export type TmuxDisplayMessage = (
   args: readonly string[],
@@ -100,7 +100,7 @@ export function killCurrentDevboxShellLocally(
   }
   const selectedParsed = parseCurrentSessionIdentity(current.sessionName, selectedProfileId)
   const privateSocket = current.socketSelection.socketName?.startsWith('devbox-') === true
-  const parsed = selectedParsed ?? (privateSocket ? parseCurrentSessionIdentity(current.sessionName) : undefined)
+  const parsed = selectedParsed ?? (privateSocket ? parseCurrentSessionIdentity(current.sessionName, undefined, current.socketSelection.socketName) : undefined)
   if (!privateSocket && selectedParsed === undefined) {
     throw new Error(`Current tmux session '${current.sessionName}' is not owned by Devbox.`)
   }
@@ -172,7 +172,11 @@ type CurrentSessionIdentity = {
   identity: { id?: number; name?: string }
 }
 
-function parseCurrentSessionIdentity(sessionName: string, selectedProfileId?: string): CurrentSessionIdentity | undefined {
+function parseCurrentSessionIdentity(
+  sessionName: string,
+  selectedProfileId?: string,
+  socketName?: DevboxShellSocket
+): CurrentSessionIdentity | undefined {
   if (selectedProfileId !== undefined) {
     const canonical = parseDevboxShellSessionName(selectedProfileId, sessionName)
     const legacy = parseDevboxLegacyShellSessionName(selectedProfileId, sessionName)
@@ -180,20 +184,20 @@ function parseCurrentSessionIdentity(sessionName: string, selectedProfileId?: st
     if (legacy !== undefined) {return { profileId: selectedProfileId, identity: { name: legacy.name } }}
     return undefined
   }
-  const body = sessionName.slice('devbox-'.length)
-  const parts = body.split('-')
-  for (let count = parts.length - 1; count >= 1; count -= 1) {
+  // Profile ids may themselves contain '-', so every split of the name is a
+  // candidate. The private socket name is sha256(profileId)-derived and picks
+  // the exact owner; without a socket match the shortest profile prefix wins.
+  const parts = sessionName.slice('devbox-'.length).split('-')
+  let fallback: CurrentSessionIdentity | undefined
+  for (let count = 1; count < parts.length; count += 1) {
     const profileId = parts.slice(0, count).join('-')
-    const remainder = parts.slice(count).join('-')
-    const match = /^([1-9][0-9]*)(?:-([A-Za-z0-9._-]+))?$/u.exec(remainder)
-    if (match !== null) {
-      const id = Number(match[1])
-      if (Number.isSafeInteger(id)) {
-        return { profileId, identity: { id, ...(match[2] === undefined ? {} : { name: match[2] }) } }
-      }
-    }
+    const match = /^([1-9][0-9]*)(?:-([A-Za-z0-9._-]+))?$/u.exec(parts.slice(count).join('-'))
+    if (match === null || !Number.isSafeInteger(Number(match[1]))) {continue}
+    const candidate = { profileId, identity: { id: Number(match[1]), ...(match[2] === undefined ? {} : { name: match[2] }) } }
+    if (socketName !== undefined && devboxShellSocketName(profileId) === socketName) {return candidate}
+    fallback ??= candidate
   }
-  return undefined
+  return fallback
 }
 
 function runTmuxKill(file: string, args: string[], options: { env: NodeJS.ProcessEnv; encoding: 'utf8'; stdio: ['ignore', 'ignore', 'pipe'] }): unknown {

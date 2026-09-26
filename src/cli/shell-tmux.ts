@@ -10,15 +10,18 @@ export type TmuxOutput = (line: string) => void
 
 export async function ensureDevboxTmux(
   runner: DevboxSshRunner,
-  output: TmuxOutput = (line) => console.error(line)
+  output: TmuxOutput = (line) => console.error(line),
+  timeoutMs?: number
 ): Promise<void> {
   try {
-    if ((await runner.command('command -v tmux')).trim().length > 0) {
+    if ((await runner.command('command -v tmux', timeoutMs)).trim().length > 0) {
       return
     }
-  } catch {
+  } catch (error) {
     // A missing command exits non-zero. Probe passwordless sudo before deciding
-    // whether the operator has a non-interactive installation path.
+    // whether the operator has a non-interactive installation path. A transport
+    // failure (ssh exit 255 or a timeout) is not a missing tmux: report it as is.
+    if (isTransportFailure(error)) {throw error}
   }
 
   let installCommand = DEVBOX_SHELL_INSTALL_COMMAND
@@ -56,6 +59,12 @@ export async function ensureDevboxTmux(
 }
 
 export type DevboxShellSocket = string | undefined
+
+function isTransportFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {return false}
+  const { exitCode, timedOut } = error as { exitCode?: unknown; timedOut?: unknown }
+  return exitCode === 255 || timedOut === true
+}
 
 const DEVBOX_TMUX_STATUS_LEFT =
   '#[fg=#67e8f9,bold] DEVBOX #[fg=#94a3b8]#{host_short} #[fg=#475569]·#[fg=#e2e8f0] #S'

@@ -36,8 +36,8 @@ function renderList(presentation: Presentation, record: FormatRecord): ShellDevi
     : 'no sessions'
   body.push(presentation.wrap('Attach: db shell <id-or-name> [--device <name>] · cleanup: db shell rm --unattached [--device <name>|--all-devices]').map((line) => presentation.style(line, 'muted')).join('\n'))
   const summary = count > 0
-    ? `✓ ${count} shell session${count === 1 ? '' : 's'} on ${devices.length} devices · ${recent}`
-    : `✓ 0 shell sessions on ${devices.length} devices · no sessions`
+    ? `${count} shell session${count === 1 ? '' : 's'} on ${devices.length} device${devices.length === 1 ? '' : 's'} · ${recent}`
+    : `No shell sessions on ${devices.length} device${devices.length === 1 ? '' : 's'}`
   return {
     title: `Devbox shell sessions · ${devices.length} devices`,
     body,
@@ -124,7 +124,7 @@ function renderCleanup(presentation: Presentation, record: FormatRecord): ShellD
     return lines.join('\n')
   })
   const count = typeof record.count === 'number' ? record.count : 0
-  const summary = `✓ ${count} detached shell session${count === 1 ? '' : 's'} closed on ${devices.length} devices`
+  const summary = `${count} detached shell session${count === 1 ? '' : 's'} closed on ${devices.length} device${devices.length === 1 ? '' : 's'}`
   return {
     title: 'Devbox shell rm --unattached --all-devices',
     body,
