@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.4.1`. The latest published release and tag are `v0.4.0`.
+The next release is Devbox `0.5.0`. The latest published release and tag are `v0.4.1`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,43 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.4.0`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.4.1`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.4.0`; the package value alone is not enough because the binary's `--version` output
+`0.5.0`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.5.0 release notes
+
+Devbox 0.5.0 makes `db shell` multi-device and fixes OAuth logins from a devbox shell.
+
+- `db shell rm --unattached` works again: `--unattached` was parsed as a boolean flag but never
+  registered as one, so the top-level validator rejected it with "requires a value".
+- **Login relay.** While a `db shell` attach is open, OAuth logins started on the hub (phi
+  `/login anthropic` on 53692, OpenAI Codex on 1455, radius on 1456) complete from the local
+  browser: a per-attach `-R` unix-socket control channel lets a remote watcher report when the hub
+  starts listening on one of those ports; only then does the local `db shell` process bind
+  `127.0.0.1:<port>` and relay the browser's callback to the hub over the profile's SSH runner,
+  releasing the port when the login finishes. Local phi logins are unaffected when no remote login
+  is in progress. Opt out with `--no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0`; ports via
+  `DEVBOX_LOGIN_RELAY_PORTS`. Relays are recorded (path only, never the code) in
+  `~/.local/state/devbox/logs/login-relay.log`.
+- **Device-aware `db shell ls`.** Without `--profile`/`--device`, `db shell ls` lists every
+  configured device (profiles sharing one SSH endpoint are grouped under that device's alias) with
+  one table per device, the overall most-recent session marked, unreachable profiles reported
+  inline, and a JSON `scope: "all-devices"` shape. Explicit `--profile <id>`/`--device <name>` keeps
+  the single-profile output and JSON shape that Forca consumes.
+- **Cross-device targets.** `db shell <name>` and `db shell rm <name>` look the target up across
+  devices when the selection is implicit; a unique match on another device is used with a stderr
+  note, an ambiguous one lists the `--device` choices.
+- `db shell rm --unattached --all-devices` closes detached sessions on every device; the
+  single-device form now hints when other devices still have detached sessions.
+- `db shell rm this` is local: it kills the current tmux session through the inherited `TMUX`
+  socket and needs neither a profile nor SSH, so it works on any hub (including the Mac mini, which
+  cannot SSH to itself).
+- **Hub-local execution.** A profile whose SSH endpoint is this machine (matching username plus a
+  local interface address, `localhost`, or the hostname) runs its shell commands and interactive
+  attaches locally instead of through SSH-to-self; `DEVBOX_FORCE_REMOTE=1` restores SSH. Copying a
+  spoke's profile JSON onto the hub is enough for `db shell ls`/`rm` and Forca's session discovery.
 
 ### Devbox 0.4.1 release notes
 
