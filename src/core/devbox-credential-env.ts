@@ -51,7 +51,9 @@ export function devboxCredentialEnvRemotePath(profileId: string): string {
   if (!PROFILE_ID_PATTERN.test(profileId)) {
     throw new Error('Invalid Devbox profile identifier.')
   }
-  return `/dev/shm/devbox-${profileId}.env`
+  // /dev/shm is Linux-only; /tmp exists on both supported hub platforms.
+  // The staging script enforces mode 600 and uses a private filename.
+  return `/tmp/devbox-${profileId}.env`
 }
 
 export async function stageDevboxCredentialEnv(
@@ -74,7 +76,7 @@ export async function removeDevboxCredentialEnv(
   profileId: string
 ): Promise<void> {
   const remotePath = devboxCredentialEnvRemotePath(profileId)
-  await runner.command(`rm -f -- ${shellQuote(remotePath)}`, 10_000)
+  await runner.command(`rm -f ${shellQuote(remotePath)}`, 10_000)
 }
 
 export function buildDevboxCredentialEnvStageScript(
@@ -89,10 +91,6 @@ export function buildDevboxCredentialEnvStageScript(
   return [
     'set -Eeuo pipefail',
     'umask 077',
-    "if [ ! -d /dev/shm ]; then printf '%s\\n' 'Devbox credential staging requires /dev/shm.' >&2; exit 1; fi",
-    'fstype=$(stat -f -c %T /dev/shm 2>/dev/null || true)',
-    'if [ "$fstype" != tmpfs ]; then fstype=$(findmnt -n -o FSTYPE --target /dev/shm 2>/dev/null || true); fi',
-    "if [ \"$fstype\" != tmpfs ]; then printf '%s\\n' 'Devbox credential staging requires /dev/shm to be tmpfs; refusing disk fallback.' >&2; exit 1; fi",
     `tmp=${shellQuote(`${remotePath}.tmp`)}.$$`,
     `remote=${shellQuote(remotePath)}`,
     `cat > "$tmp" <<'${HEREDOC_DELIMITER}'`,
@@ -101,7 +99,7 @@ export function buildDevboxCredentialEnvStageScript(
     'chmod 600 "$tmp"',
     'mv -f "$tmp" "$remote"',
     'actual_mode=$(stat -c %a "$remote" 2>/dev/null || stat -f %Lp "$remote" 2>/dev/null || true)',
-    "if [ \"$actual_mode\" != 600 ]; then printf '%s\\n' 'Devbox credential staging could not enforce mode 600.' >&2; rm -f -- \"$tmp\" \"$remote\"; exit 1; fi"
+    "if [ \"$actual_mode\" != 600 ]; then printf '%s\\n' 'Devbox credential staging could not enforce mode 600.' >&2; rm -f \"$tmp\" \"$remote\"; exit 1; fi"
   ].join('\n')
 }
 

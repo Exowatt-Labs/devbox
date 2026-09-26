@@ -4,6 +4,7 @@ import { shellEscape } from '../ssh/shell-escape'
 
 export const DEVBOX_SHELL_INSTALL_COMMAND =
   'sudo -n apt-get install -y --no-install-recommends tmux'
+export const DEVBOX_DARWIN_SHELL_INSTALL_COMMAND = 'brew install tmux'
 
 export type TmuxOutput = (line: string) => void
 
@@ -20,20 +21,26 @@ export async function ensureDevboxTmux(
     // whether the operator has a non-interactive installation path.
   }
 
+  let installCommand = DEVBOX_SHELL_INSTALL_COMMAND
   try {
-    await runner.command('sudo -n true')
+    const platform = await runner.command('uname -s')
+    if (platform.trim() === 'Darwin') {
+      installCommand = DEVBOX_DARWIN_SHELL_INSTALL_COMMAND
+    } else {
+      await runner.command('sudo -n true')
+    }
   } catch {
     throw new Error(
-      `tmux is not installed and passwordless sudo is unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
+      `tmux is not installed and passwordless sudo is unavailable. Install it with: ${installCommand}`
     )
   }
 
-  output(`tmux not found; installing with: ${DEVBOX_SHELL_INSTALL_COMMAND}`)
+  output(`tmux not found; installing with: ${installCommand}`)
   try {
-    await runner.command(DEVBOX_SHELL_INSTALL_COMMAND)
+    await runner.command(installCommand)
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : ''
-    throw new Error(`tmux installation failed${detail}`)
+    throw new Error(`tmux installation failed${detail}; install with: ${installCommand}`)
   }
 
   try {
@@ -44,7 +51,7 @@ export async function ensureDevboxTmux(
     // Fall through to the same actionable remediation.
   }
   throw new Error(
-    `tmux installation completed but tmux is still unavailable. Install it with: ${DEVBOX_SHELL_INSTALL_COMMAND}`
+    `tmux installation completed but tmux is still unavailable. Install it with: ${installCommand}`
   )
 }
 

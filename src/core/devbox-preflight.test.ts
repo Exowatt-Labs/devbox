@@ -51,6 +51,7 @@ const remoteEntries = [{ path: '/home/felipe/exowatt/readme.md', kind: 'file' as
 
 type FakeOptions = {
   os?: string
+  platform?: 'Linux' | 'Darwin'
   sudo?: number
   rsyncVersion?: string
   identity?: typeof identity
@@ -76,7 +77,10 @@ function fakeExecs(options: FakeOptions = {}): {
       return result(options.os ?? 'ID=ubuntu\nVERSION_ID="22.04"\n')
     }
     if (command === 'uname') {
-      return result('x86_64')
+      return result(args.includes('-s') ? (options.platform ?? 'Linux') : 'x86_64')
+    }
+    if (command === 'sw_vers') {
+      return result('27.0')
     }
     if (command === 'sudo') {
       return result('', options.sudo ?? 0)
@@ -95,6 +99,9 @@ function fakeExecs(options: FakeOptions = {}): {
     }
     if (command === 'python3' && args[0] === '--version') {
       return result('Python 3.12')
+    }
+    if (command === 'python3' && args[0] === '-c' && options.platform === 'Darwin') {
+      return result('90000000000\n1000000\n')
     }
     if (command === 'python3') {
       return { ...result(''), entries: options.remote ?? remoteEntries }
@@ -186,6 +193,15 @@ describe('DevboxPreflight', () => {
     expect(assessment.preview.writes.map(({ path }) => path)).toContain(
       '/home/felipe/.local/state/devbox/main'
     )
+  })
+
+  it('accepts a macOS arm64 hub without systemd or GNU df', async () => {
+    const { result: assessment } = await run({ platform: 'Darwin' })
+    expect(assessment.status).toBe('ready')
+    expect(assessment.checks.find(({ id }) => id === 'os-distro-arch')).toMatchObject({ status: 'pass', details: { distro: 'darwin', release: '27.0', arch: 'x86_64' } })
+    expect(assessment.checks.find(({ id }) => id === 'systemd-user-manager')).toMatchObject({ status: 'pass', details: { detail: 'not-applicable: darwin' } })
+    expect(assessment.checks.find(({ id }) => id === 'user-linger')).toMatchObject({ status: 'pass', details: { detail: 'not-applicable: darwin' } })
+    expect(assessment.preview.privilegedCommands).toEqual([{ command: 'brew', args: ['install', 'rsync'], reason: 'only if reviewed capability repair is approved' }])
   })
 
   it('stops on an unsupported OS with an exact reason', async () => {

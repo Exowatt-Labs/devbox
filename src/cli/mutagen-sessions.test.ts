@@ -85,6 +85,28 @@ describe('mutagen session discovery', () => {
     expect(observed?.env).toMatchObject({ HOME: '/tmp/home', TMPDIR: '/tmp/tmp', PATH: '/usr/bin', MUTAGEN_DATA_DIRECTORY: '/tmp/state/mutagen', MUTAGEN_DISABLE_AUTOSTART: '1' })
   })
 
+  it('accepts the same local root as a spoke of two different hubs (multi-hub)', () => {
+    const exowattHub = { host: '100.115.247.85', user: 'felipe', remoteRoot: '/home/felipe/exowatt', localRoot: '/Users/felipe/exowatt' }
+    const macminiHub = { host: '100.112.175.26', user: 'felipearce', remoteRoot: '/Users/felipearce/exowatt', localRoot: '/Users/felipe/exowatt' }
+    const sharedAlpha = { ...endpoint, path: '/Users/felipe/exowatt' }
+
+    const exowattSessions = parseMutagenSessionViews(
+      JSON.stringify([session('exowatt-session', { labels: { 'devbox-backend': 'mutagen', 'devbox-profile': 'exowatt' }, alpha: sharedAlpha, beta: { ...ssh, host: exowattHub.host, user: exowattHub.user, path: exowattHub.remoteRoot } })]),
+      { profileId: 'exowatt', hub: exowattHub }
+    )
+    const macminiSessions = parseMutagenSessionViews(
+      JSON.stringify([session('macmini-session', { labels: { 'devbox-backend': 'mutagen', 'devbox-profile': 'macmini' }, alpha: sharedAlpha, beta: { ...ssh, host: macminiHub.host, user: macminiHub.user, path: macminiHub.remoteRoot } })]),
+      { profileId: 'macmini', hub: macminiHub }
+    )
+
+    // Same local root, two distinct hubs: each profile-scoped session is independently
+    // spoke-to-hub. Devbox never conflates the two hubs into one topology violation.
+    expect(exowattSessions).toHaveLength(1)
+    expect(macminiSessions).toHaveLength(1)
+    expect(exowattSessions[0]).toMatchObject({ topology: 'spoke-to-hub' })
+    expect(macminiSessions[0]).toMatchObject({ topology: 'spoke-to-hub' })
+  })
+
   it('omits the selector without a profile and reports non-zero exits as unavailable', async () => {
     let args: readonly string[] = []
     const exec: ServiceExec = async (_command, receivedArgs) => {

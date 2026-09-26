@@ -208,7 +208,7 @@ describe('DevboxProvisioner', () => {
         command === 'bash' && stdin && Buffer.from(stdin).toString().includes('MANIFEST.sha256')
     )
     expect(generation?.args).toContain('-s')
-    expect(Buffer.from(generation?.stdin ?? []).toString()).toContain('mv -Tf')
+    expect(Buffer.from(generation?.stdin ?? []).toString()).toContain('mv -f')
     expect(f.state.verifiedGenerations).toContain('old-generation')
     expect((await f.provisioner.restoreBackup(result.backupPath)).status).toBe('restored')
   })

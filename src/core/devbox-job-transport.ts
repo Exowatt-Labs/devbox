@@ -35,6 +35,7 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
   private readonly envFilePathForRun?: () => string | undefined
   private readonly logOffsets = new Map<string, number>()
   private readonly specs = new Map<string, DevboxJobSpec>()
+  private systemdHubCheck: Promise<void> | undefined
 
   constructor(options: JobTransportOptions) {
     if (!ID_PATTERN.test(options.profileId)) {
@@ -56,13 +57,16 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
   }
 
   async find(id: string): Promise<DevboxRemoteJob | null> {
+    await this.ensureSystemdHub()
     this.assertId(id)
     const output = await this.runner.command(findScript(this.root, id), 10_000)
     const line = output.trim().split('\n').at(-1) ?? ''
     return line ? parseRecord(line) : null
   }
 
+
   async createIfAbsent(request: DevboxRemoteJobCreateRequest) {
+    await this.ensureSystemdHub()
     this.assertId(request.id)
     this.assertSpec(request.spec)
     if (request.specHash.length !== 64 || !/^[a-f0-9]+$/.test(request.specHash)) {
@@ -99,10 +103,9 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
   }
 
   async start(job: DevboxRemoteJob): Promise<DevboxRemoteJob> {
+    await this.ensureSystemdHub()
     const spec = this.specs.get(job.id)
-    if (!spec) {
-      throw this.conflict('job-spec-unavailable')
-    }
+    if (!spec) { throw this.conflict('job-spec-unavailable') }
     this.assertSpec(spec)
     await this.stageCredentialEnv()
     const envFilePath = this.currentEnvFilePath()
@@ -114,8 +117,13 @@ export class DevboxJobTransport implements DevboxJobTransportContract {
     return parseRecord(line.replace(/^started\t/, ''))
   }
 
-  async cancel(job: DevboxRemoteJob): Promise<void> {
-    await this.runner.command(cancelScript(this.root, job), 15_000)
+  async cancel(job: DevboxRemoteJob): Promise<void> { await this.ensureSystemdHub(); await this.runner.command(cancelScript(this.root, job), 15_000) }
+
+  private ensureSystemdHub(): Promise<void> {
+    this.systemdHubCheck ??= this.runner.command('uname -s', 10_000).then((platform) => {
+      if (platform.trim() === 'Darwin') { throw new Error(`detached jobs require a systemd hub; ${this.profileId} is a macOS hub — use db shell instead`) }
+    })
+    return this.systemdHubCheck
   }
 
   async wait(job: DevboxRemoteJob): Promise<DevboxRemoteJob> {

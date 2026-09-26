@@ -99,6 +99,18 @@ function initInput(root: string, overrides: Partial<InitWorkspaceInput> = {}): I
 }
 
 describe('runWorkspaceBootstrap', () => {
+  it('keeps macOS remote bootstrap on launchd and reports linger as n/a', async () => {
+    const { deps, root, sshCalls } = await makeDeps({
+      noPair: true,
+      remoteOutput: 'OS=Darwin\nTMUX=yes\nLINGER=n/a\nSUDO=no\nUSERMGR=launchd\n',
+      commandOutput: (command) => command.includes('command -v tmux') ? '/opt/homebrew/bin/tmux' : command === 'uname -s' ? 'Darwin\n' : ''
+    })
+    const result = await runWorkspaceBootstrap(deps, 'init', initInput(root, { pair: false }))
+    expect(result.steps.find(({ id }) => id === 'remote')?.detail).toContain('linger n/a')
+    expect(result.steps.find(({ id }) => id === 'remote')?.detail).toContain('launchd')
+    expect(sshCalls.some((call) => call.includes('loginctl') || call.includes('systemctl'))).toBe(false)
+  })
+
   it('runs all eleven steps in order, reports each progress event once, and becomes ready', async () => {
     const { deps, root } = await makeDeps({ defaultProfile: 'workspace' })
     const progress: string[] = []

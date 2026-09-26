@@ -88,7 +88,7 @@ export function finishPreflight(
     operation,
     checks,
     stages,
-    preview: buildPreview(profile, deps, id),
+    preview: buildPreview(profile, deps, id, checks),
     blockers,
     ...(blockedReason ? { blockedReason } : {}),
     ...(capacity ? { capacity } : {}),
@@ -100,8 +100,10 @@ export function finishPreflight(
 function buildPreview(
   profile: DevboxProfileV1,
   deps: DevboxPreflightDependencies,
-  operationId: string
+  operationId: string,
+  checks: readonly DevboxPreflightCheck[]
 ): DevboxPreflightPreview {
+  const darwin = checks.find((check) => check.id === 'os-distro-arch')?.details?.distro === 'darwin'
   const home = `/home/${profile.sshTarget.identity.username}`
   const state = `${home}/.local/state/devbox/${profile.id}`
   const lock = deps.toolchainLock
@@ -152,23 +154,13 @@ function buildPreview(
         side: 'remote'
       }
     ],
-    privilegedCommands: [
-      {
-        command: 'sudo',
-        args: ['-n', '-v'],
-        reason: 'one bounded authorization check for provisioning'
-      },
-      {
-        command: 'loginctl',
-        args: ['enable-linger', profile.sshTarget.identity.username],
-        reason: 'durable user jobs when linger is required'
-      },
-      {
-        command: 'sudo',
-        args: ['apt-get', 'install', '--no-install-recommends', 'rsync', 'zstd'],
-        reason: 'only if reviewed capability repair is approved'
-      }
-    ],
+    privilegedCommands: darwin
+      ? [{ command: 'brew', args: ['install', 'rsync'], reason: 'only if reviewed capability repair is approved' }]
+      : [
+          { command: 'sudo', args: ['-n', '-v'], reason: 'one bounded authorization check for provisioning' },
+          { command: 'loginctl', args: ['enable-linger', profile.sshTarget.identity.username], reason: 'durable user jobs when linger is required' },
+          { command: 'sudo', args: ['apt-get', 'install', '--no-install-recommends', 'rsync', 'zstd'], reason: 'only if reviewed capability repair is approved' }
+        ],
     downloads
   }
 }

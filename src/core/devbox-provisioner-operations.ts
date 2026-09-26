@@ -31,6 +31,12 @@ export async function authorizeProvision(
   state: DevboxProvisionState,
   options: DevboxProvisionRunOptions
 ): Promise<number> {
+  const platform = await callProvisioner(context, { command: 'uname', args: ['-s'] }, options.signal)
+  // macOS hubs have launchd and passwordless sudo is not required for Devbox's
+  // user-owned state. Detached jobs are rejected before reaching provisioning.
+  if (platform.exitCode === 0 && platform.stdout.trim() === 'Darwin') {
+    return 0
+  }
   if (!state.sudoAuthorized) {
     const checked = await callProvisioner(
       context,

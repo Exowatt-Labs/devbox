@@ -53,20 +53,20 @@ function remoteFiles(ssh: DevboxSshRunner): DevboxGitRoamingFileSystem {
   return {
     async exists(path) { return (await command(`test -e ${quote(path)}`)) !== undefined },
     async isDirectory(path) { return (await command(`test -d ${quote(path)}`)) !== undefined },
-    async readFile(path) { return command(`cat -- ${quote(path)}`) },
+    async readFile(path) { return command(`cat ${quote(path)}`) },
     async list(path) {
-      const output = await command(`find ${quote(path)} -mindepth 1 -maxdepth 1 -printf '%y\\t%f\\n'`)
+      const output = await command(`for child in ${quote(path)}/* ${quote(path)}/.[!.]* ${quote(path)}/..?*; do [ -e "$child" ] || [ -L "$child" ] || continue; if [ -d "$child" ]; then kind=d; else kind=f; fi; printf '%s\\t%s\\n' "$kind" "$(basename "$child")"; done`)
       return (output ?? '').split('\n').flatMap((line) => {
         const [kind, name] = line.split('\t')
         return name ? [{ name, directory: kind === 'd' }] : []
       })
     },
     async rename(from, to) {
-      await ssh.command(`mv -- ${quote(from)} ${quote(to)}`, 30_000)
+      await ssh.command(`mv ${quote(from)} ${quote(to)}`, 30_000)
     },
     async writeFile(path, value) {
       const encoded = Buffer.from(value, 'utf8').toString('base64')
-      await ssh.command(`mkdir -p ${quote(dirname(path))} && printf %s ${quote(encoded)} | base64 -d > ${quote(path)} && chmod 600 ${quote(path)}`, 30_000)
+      await ssh.command(`mkdir -p ${quote(dirname(path))} && printf %s ${quote(encoded)} | if [ "$(uname -s)" = Darwin ]; then base64 -D; else base64 -d; fi > ${quote(path)} && chmod 600 ${quote(path)}`, 30_000)
     },
     async syncDirectory() { /* remote rename is durable enough for the SSH adapter */ }
   }

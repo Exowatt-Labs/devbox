@@ -26,7 +26,8 @@ function fixture() {
   let createCalls = 0
   let findCalls = 0
   const runner: DevboxSshRunner = {
-    command: vi.fn(async () => {
+    command: vi.fn(async (command) => {
+      if (command === 'uname -s') {return 'Linux\n'}
       findCalls += 1
       return findCalls === 1 ? '' : `${record}\n`
     }),
@@ -43,6 +44,13 @@ function fixture() {
 }
 
 describe('DevboxJobTransport', () => {
+  it('fails detached jobs fast on a macOS hub', async () => {
+    const runner: DevboxSshRunner = { command: vi.fn(async () => 'Darwin\n'), script: vi.fn(async () => '') }
+    const transport = new DevboxJobTransport({ runner, profileId: 'macmini' })
+    await expect(transport.find('job-1')).rejects.toThrow('detached jobs require a systemd hub; macmini is a macOS hub — use db shell instead')
+    expect(runner.script).not.toHaveBeenCalled()
+  })
+
   it('adds the credential EnvironmentFile after filtered job environment options', () => {
     const spec = { id: 'job-1', command: ['bash', '-lc', 'echo ok'], cwd: '/remote', detached: true as const, environment: { SAFE: 'value' } }
     const specHash = hashDevboxJobSpec(spec)
@@ -51,9 +59,9 @@ describe('DevboxJobTransport', () => {
       '/root/jobs',
       { id: spec.id, specHash, unitName, cgroupPath: `/sys/fs/cgroup/system.slice/${unitName}`, status: 'registered' },
       spec,
-      '/dev/shm/devbox-profile-1.env'
+      '/tmp/devbox-profile-1.env'
     )
-    expect(script).toContain('--setenv=\'SAFE=value\' --property=EnvironmentFile=\'/dev/shm/devbox-profile-1.env\'')
+    expect(script).toContain('--setenv=\'SAFE=value\' --property=EnvironmentFile=\'/tmp/devbox-profile-1.env\'')
     expect(script).not.toContain('synthetic-credential-value')
   })
 
@@ -76,7 +84,7 @@ describe('DevboxJobTransport', () => {
     expect(second.attached).toBe(true)
     expect(first.job.status).toBe('running')
     expect(f.getCreateCalls()).toBe(1)
-    expect(f.runner.command).toHaveBeenCalledTimes(3)
+    expect(f.runner.command).toHaveBeenCalledTimes(4)
     expect(f.runner.script).toHaveBeenCalledOnce()
   })
 })

@@ -17,6 +17,7 @@ import {
   buildDevboxShellListCommand,
   buildDevboxShellSessionName,
   DEVBOX_SHELL_INSTALL_COMMAND,
+  DEVBOX_DARWIN_SHELL_INSTALL_COMMAND,
   ensureDevboxTmux,
   ensureDevboxShellDirectory,
   listDevboxShellSessions,
@@ -91,7 +92,7 @@ describe('devbox shell session names and remote argv', () => {
     expect(attachDefaults).toBeLessThan(attachTarget)
     expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
     const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket)
-    expect(credentialCommand).toContain("set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
+    expect(credentialCommand).toContain("set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL")
     expect(credentialCommand).not.toContain('synthetic-credential-value')
     const prepare = buildDevboxShellCredentialPrepareScript('roam', sessionName, '/home/felipe/roam', socket)
     expect(prepare).toContain('set-environment -t')
@@ -187,6 +188,21 @@ describe('devbox shell session names and remote argv', () => {
 })
 
 describe('devbox shell tmux prerequisite and listing', () => {
+  it('installs missing tmux through Homebrew on Darwin without sudo', async () => {
+    const calls: string[] = []
+    const runner: DevboxSshRunner = {
+      command: vi.fn(async (command) => {
+        calls.push(command)
+        if (command === 'command -v tmux') {return calls.length === 1 ? '' : '/opt/homebrew/bin/tmux'}
+        if (command === 'uname -s') {return 'Darwin\n'}
+        return ''
+      }),
+      script: vi.fn(async () => '')
+    }
+    await ensureDevboxTmux(runner)
+    expect(calls).toEqual(['command -v tmux', 'uname -s', DEVBOX_DARWIN_SHELL_INSTALL_COMMAND, 'command -v tmux'])
+  })
+
   it('installs tmux through non-interactive sudo when it is missing', async () => {
     let checked = false
     const output: string[] = []
@@ -201,7 +217,7 @@ describe('devbox shell tmux prerequisite and listing', () => {
       return ''
     })
     await ensureDevboxTmux(runner, (line) => output.push(line))
-    expect(calls).toEqual(['command -v tmux', 'sudo -n true', DEVBOX_SHELL_INSTALL_COMMAND, 'command -v tmux'])
+    expect(calls).toEqual(['command -v tmux', 'uname -s', 'sudo -n true', DEVBOX_SHELL_INSTALL_COMMAND, 'command -v tmux'])
     expect(output[0]).toContain(DEVBOX_SHELL_INSTALL_COMMAND)
   })
 

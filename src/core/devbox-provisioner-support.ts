@@ -56,8 +56,12 @@ shift
 mkdir -p "$backup"
 for path in "$@"; do
   if [ -e "$path" ] || [ -L "$path" ]; then
-    name=$(printf '%s' "$path" | sha256sum | cut -d' ' -f1)
-    cp -a -- "$path" "$backup/$name"
+    if command -v sha256sum >/dev/null 2>&1; then
+      name=$(printf '%s' "$path" | sha256sum | cut -d' ' -f1)
+    else
+      name=$(printf '%s' "$path" | shasum -a 256 | cut -d' ' -f1)
+    fi
+    cp -a "$path" "$backup/$name"
     printf '%s\\t%s\\n' "$name" "$path" >> "$backup/manifest"
   fi
 done
@@ -71,15 +75,16 @@ mkdir -p "$root/$manifest"
 printf '%s\\n' "$manifest" > "$root/$manifest/MANIFEST.sha256"
 tmp="$current.tmp.$manifest"
 ln -sfn "$root/$manifest" "$tmp"
-mv -Tf "$tmp" "$current"
+rm -f "$current"
+mv -f "$tmp" "$current"
 `
 
 export const restoreScript = `set -Eeuo pipefail
 backup=$1
 while IFS=$(printf '\\t') read -r name path; do
   if [ -e "$backup/$name" ]; then
-    rm -rf -- "$path"
-    cp -a -- "$backup/$name" "$path"
+    rm -rf "$path"
+    cp -a "$backup/$name" "$path"
   fi
 done < "$backup/manifest"
 `

@@ -22,19 +22,27 @@ export async function runCapacityChecks(
   exec: DevboxPreflightExec,
   checks: DevboxPreflightCheck[]
 ): Promise<DevboxMeasuredCapacity | undefined> {
-  // GNU coreutils df rejects -P/-i combined with --output ("mutually
-  // exclusive"), and the inode field is named `iavail`, not `ifree`
-  // (verified against coreutils 9.4 on Ubuntu 24.04).
-  const bytes = await exec('remote', {
-    command: 'df',
-    args: ['-B1', '--output=avail', profile.roots.remoteRoot]
-  })
-  const inodes = await exec('remote', {
-    command: 'df',
-    args: ['--output=iavail', profile.roots.remoteRoot]
-  })
-  const freeBytes = bytes?.exitCode === 0 ? parseNumber(bytes.stdout) : undefined
-  const freeInodes = inodes?.exitCode === 0 ? parseNumber(inodes.stdout) : undefined
+  // BSD df has no GNU --output/-B1 flags. Probe the kernel once, then use
+  // Python's portable disk/statvfs APIs on macOS while retaining the strict
+  // GNU probes for Ubuntu (where their output is deliberately audited).
+  const platform = await exec('remote', { command: 'uname', args: ['-s'] })
+  const darwin = platform?.stdout.trim() === 'Darwin'
+  let freeBytes: number | undefined
+  let freeInodes: number | undefined
+  if (darwin) {
+    const portable = await exec('remote', {
+      command: 'python3',
+      args: ['-c', 'import os,shutil,sys; p=sys.argv[1]; print(shutil.disk_usage(p).free); print(os.statvfs(p).f_favail)', profile.roots.remoteRoot]
+    })
+    const values = portable?.exitCode === 0 ? portable.stdout.trim().split(/\s+/u).map(Number) : []
+    freeBytes = Number.isFinite(values[0]) ? values[0] : undefined
+    freeInodes = Number.isFinite(values[1]) ? values[1] : undefined
+  } else {
+    const bytes = await exec('remote', { command: 'df', args: ['-B1', '--output=avail', profile.roots.remoteRoot] })
+    const inodes = await exec('remote', { command: 'df', args: ['--output=iavail', profile.roots.remoteRoot] })
+    freeBytes = bytes?.exitCode === 0 ? parseNumber(bytes.stdout) : undefined
+    freeInodes = inodes?.exitCode === 0 ? parseNumber(inodes.stdout) : undefined
+  }
   const estimate =
     options.capacity ??
     (deps.capacityEstimator ? await deps.capacityEstimator().catch(() => undefined) : undefined)

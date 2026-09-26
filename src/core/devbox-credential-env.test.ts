@@ -40,8 +40,9 @@ describe('credential env-file parser and staging', () => {
   it('builds a stdin-only stage script with tmpfs, umask, chmod, and atomic replacement checks', () => {
     const script = buildDevboxCredentialEnvStageScript('roam', { TOKEN })
     expect(script).toContain('umask 077')
-    expect(script).toContain('stat -f -c %T /dev/shm')
-    expect(script).toContain('findmnt -n -o FSTYPE --target /dev/shm')
+    expect(script).toContain("remote='/tmp/devbox-roam.env'")
+    expect(script).toContain('stat -c %a')
+    expect(script).toContain('stat -f %Lp')
     expect(script).toContain('chmod 600 "$tmp"')
     expect(script).toContain('mv -f "$tmp" "$remote"')
     expect(script).toContain(`TOKEN='${TOKEN}'`)
@@ -74,7 +75,7 @@ describe('credential env-file parser and staging', () => {
     // Why: `tmux -C` with no attach target mints a session per invocation, which
     // leaked one orphan per env var on every attach. Never reintroduce it here.
     expect(refresh).not.toContain('tmux -C')
-    expect(source).toBe('set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL')
+    expect(source).toBe('set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL')
   })
 
   it('refreshes the environment without creating any tmux session', () => {
@@ -107,7 +108,7 @@ describe('credential env-file parser and staging', () => {
         ["PLAIN='value'", "SPACED='two words'", "QUOTED='with'\\''quote'", "EMPTY=''", ''].join('\n')
       )
       const refresh = buildDevboxShellEnvironmentRefreshScript('roam', session, socket)
-        .replace('/dev/shm/devbox-roam.env', envPath)
+        .replace('/tmp/devbox-roam.env', envPath)
       execFileSync('bash', ['-c', refresh], { stdio: 'ignore' })
 
       // The leak regression: a refresh must not add sessions.

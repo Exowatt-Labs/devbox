@@ -64,6 +64,7 @@ export type {
 export {
   buildDevboxShellKillCommand,
   buildDevboxShellListCommand,
+  DEVBOX_DARWIN_SHELL_INSTALL_COMMAND,
   DEVBOX_SHELL_INSTALL_COMMAND,
   devboxShellSocketName,
   ensureDevboxTmux

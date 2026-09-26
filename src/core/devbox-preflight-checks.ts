@@ -148,29 +148,29 @@ export async function runPlatformChecks(
   exec: DevboxPreflightExec,
   checks: DevboxPreflightCheck[]
 ): Promise<void> {
-  const os = await exec('remote', {
-    command: 'cat',
-    args: ['/etc/os-release']
-  })
-  const arch = await exec('remote', {
-    command: 'uname',
-    args: ['-m']
-  })
-  const distro = os?.stdout.match(/^ID="?([^"\n]+)"?/m)?.[1]
-  const release = os?.stdout.match(/^VERSION_ID="?([^"\n]+)"?/m)?.[1]
+  const kernel = await exec('remote', { command: 'uname', args: ['-s'] })
+  const arch = await exec('remote', { command: 'uname', args: ['-m'] })
+  const kernelName = kernel?.stdout.trim()
+  const os = kernelName === 'Darwin'
+    ? undefined
+    : await exec('remote', { command: 'cat', args: ['/etc/os-release'] })
+  const darwinRelease = kernelName === 'Darwin'
+    ? await exec('remote', { command: 'sw_vers', args: ['-productVersion'] })
+    : undefined
+  const distro = kernelName === 'Darwin' ? 'darwin' : os?.stdout.match(/^ID="?([^"\n]+)"?/m)?.[1]
+  const release = kernelName === 'Darwin'
+    ? darwinRelease?.stdout.trim()
+    : os?.stdout.match(/^VERSION_ID="?([^"\n]+)"?/m)?.[1]
   const machine = arch?.stdout.trim()
   const supported =
-    os?.exitCode === 0 &&
-    arch?.exitCode === 0 &&
-    distro === 'ubuntu' &&
-    ['22.04', '24.04'].includes(release ?? '') &&
-    ['amd64', 'x86_64'].includes(machine ?? '')
+    (kernelName === 'Darwin' && arch?.exitCode === 0 && ['arm64', 'x86_64'].includes(machine ?? '')) ||
+    (kernelName !== 'Darwin' && os?.exitCode === 0 && arch?.exitCode === 0 && distro === 'ubuntu' && ['22.04', '24.04'].includes(release ?? '') && ['amd64', 'x86_64'].includes(machine ?? ''))
 
   checks.push(
     makeCheck(
       'os-distro-arch',
       supported ? 'pass' : os && arch ? 'fail' : 'unknown',
-      'Use Ubuntu 22.04 or 24.04 on amd64; no mutation is allowed on another platform.',
+      'Use Ubuntu 22.04 or 24.04 on amd64, or macOS arm64/x86_64 (Darwin); no mutation is allowed on another platform.',
       true,
       {
         ...(distro ? { distro } : {}),
@@ -182,7 +182,7 @@ export async function runPlatformChecks(
   )
 
   if (!supported) {
-    throw new Error(os && arch ? 'unsupported-os' : 'preflight-unknown')
+    throw new Error(kernel && arch ? 'unsupported-os' : 'preflight-unknown')
   }
 }
 
@@ -192,108 +192,42 @@ export async function runPrerequisiteChecks(
   checks: DevboxPreflightCheck[]
 ): Promise<void> {
   const username = profile.sshTarget.identity.username
+  const platform = await exec('remote', { command: 'uname', args: ['-s'] })
+  const darwin = platform?.stdout.trim() === 'Darwin'
   // Probe with a harmless real command: `sudo -n -v` validates cached
   // credentials and can demand a password even on hosts where
-  // `NOPASSWD: ALL` makes every actual non-interactive sudo succeed
-  // (observed on Ubuntu 24.04 with both an ALL and a NOPASSWD:ALL entry).
-  const sudo = await exec('remote', {
-    command: 'sudo',
-    args: ['-n', 'true']
-  })
-  const systemd = await exec('remote', {
-    command: 'systemctl',
-    args: ['--user', 'is-system-running']
-  })
-  const linger = await exec('remote', {
-    command: 'loginctl',
-    args: ['show-user', username, '--property=Linger', '--value']
-  })
-
+  // `NOPASSWD: ALL` makes every actual non-interactive sudo succeed.
+  const sudo = await exec('remote', { command: 'sudo', args: ['-n', 'true'] })
   checks.push(
     makeCheck(
       'sudo',
-      sudo?.exitCode === 0 ? 'pass' : sudo ? 'fail' : 'unknown',
-      'Grant reviewed non-interactive sudo or use an approved privileged enrollment path; ' +
-        'preflight never prompts.',
-      true,
-      undefined,
-      sudo?.exitCode === 0 ? undefined : errorFor('sudo')
-    )
-  )
-  checks.push(
-    makeCheck(
-      'systemd-user-manager',
-      systemd?.exitCode === 0 && systemd.stdout.trim() === 'running'
-        ? 'pass'
-        : systemd
-          ? 'fail'
-          : 'unknown',
-      'Start a healthy systemd user manager before provisioning durable jobs.',
-      true,
-      undefined,
-      systemd?.exitCode === 0 ? undefined : errorFor('systemd-user-manager')
+      sudo?.exitCode === 0 ? 'pass' : darwin && sudo ? 'warn' : sudo ? 'fail' : 'unknown',
+      darwin ? 'Passwordless sudo is optional on macOS hubs; no sudo-based repair is required.' :
+        'Grant reviewed non-interactive sudo or use an approved privileged enrollment path; preflight never prompts.',
+      !darwin,
+      darwin ? { detail: 'optional: darwin' } : undefined,
+      sudo?.exitCode === 0 || darwin ? undefined : errorFor('sudo')
     )
   )
 
-  const lingerOk = linger?.exitCode === 0 && /^(yes|true)$/i.test(linger.stdout.trim())
-  checks.push(
-    makeCheck(
-      'user-linger',
-      lingerOk ? 'pass' : linger ? 'fail' : 'unknown',
-      'Review and enable user linger for durable jobs; the enable command is previewed but ' +
-        'never run by preflight.',
-      true,
-      { enableLingerRequired: !lingerOk },
-      lingerOk ? undefined : errorFor('user-linger')
-    )
-  )
-
-  for (const command of ['bash', 'python3', 'df']) {
-    const result = await exec('remote', {
-      command,
-      args: ['--version']
-    })
-    checks.push(
-      makeCheck(
-        `remote-${command}`,
-        result?.exitCode === 0 ? 'pass' : result ? 'fail' : 'unknown',
-        `Install a usable remote ${command} before provisioning.`,
-        true,
-        undefined,
-        result?.exitCode === 0 ? undefined : errorFor(`remote-${command}`)
-      )
-    )
+  if (darwin) {
+    checks.push(makeCheck('systemd-user-manager', 'pass', '', false, { detail: 'not-applicable: darwin' }))
+    checks.push(makeCheck('user-linger', 'pass', '', false, { detail: 'not-applicable: darwin' }))
+  } else {
+    const systemd = await exec('remote', { command: 'systemctl', args: ['--user', 'is-system-running'] })
+    const linger = await exec('remote', { command: 'loginctl', args: ['show-user', username, '--property=Linger', '--value'] })
+    checks.push(makeCheck('systemd-user-manager', systemd?.exitCode === 0 && systemd.stdout.trim() === 'running' ? 'pass' : systemd ? 'fail' : 'unknown', 'Start a healthy systemd user manager before provisioning durable jobs.', true, undefined, systemd?.exitCode === 0 ? undefined : errorFor('systemd-user-manager')))
+    const lingerOk = linger?.exitCode === 0 && /^(yes|true)$/i.test(linger.stdout.trim())
+    checks.push(makeCheck('user-linger', lingerOk ? 'pass' : linger ? 'fail' : 'unknown', 'Review and enable user linger for durable jobs; the enable command is previewed but never run by preflight.', true, { enableLingerRequired: !lingerOk }, lingerOk ? undefined : errorFor('user-linger')))
   }
 
-  const version = await exec('remote', {
-    command: 'rsync',
-    args: ['--version']
-  })
-  const probe = await exec('remote', {
-    command: 'rsync',
-    args: [
-      '--dry-run',
-      ...DEVBOX_REQUIRED_RSYNC_OPTIONS,
-      '/dev/null',
-      '/tmp/devbox-preflight'
-    ]
-  })
-  const rsyncOk =
-    version?.exitCode === 0 &&
-    // Ubuntu prints "rsync  version 3.2.7" (two spaces); accept any spacing.
-    /rsync\s+version\s+3\./i.test(version.stdout) &&
-    /zstd/i.test(version.stdout) &&
-    probe?.exitCode === 0
+  for (const command of ['bash', 'python3', 'df']) {
+    const result = await exec('remote', { command, args: command === 'df' && darwin ? ['-k', '/'] : ['--version'] })
+    checks.push(makeCheck(`remote-${command}`, result?.exitCode === 0 ? 'pass' : result ? 'fail' : 'unknown', `Install a usable remote ${command} before provisioning.`, true, undefined, result?.exitCode === 0 ? undefined : errorFor(`remote-${command}`)))
+  }
 
-  checks.push(
-    makeCheck(
-      'remote-rsync',
-      rsyncOk ? 'pass' : version && probe ? 'fail' : 'unknown',
-      'Install or upgrade remote rsync with every required option, including ' +
-        '--compress-choice=zstd, then rerun preflight.',
-      true,
-      { requiredOptions: DEVBOX_REQUIRED_RSYNC_OPTIONS },
-      rsyncOk ? undefined : errorFor('remote-rsync')
-    )
-  )
+  const version = await exec('remote', { command: 'rsync', args: ['--version'] })
+  const probe = await exec('remote', { command: 'rsync', args: ['--dry-run', ...DEVBOX_REQUIRED_RSYNC_OPTIONS, '/dev/null', '/tmp/devbox-preflight'] })
+  const rsyncOk = version?.exitCode === 0 && /rsync\s+version\s+3\./i.test(version.stdout) && /zstd/i.test(version.stdout) && probe?.exitCode === 0
+  checks.push(makeCheck('remote-rsync', rsyncOk ? 'pass' : version && probe ? 'fail' : 'unknown', darwin ? 'Install Homebrew rsync 3.x with zstd support (`brew install rsync`), then rerun preflight.' : 'Install or upgrade remote rsync with every required option, including --compress-choice=zstd, then rerun preflight.', true, { requiredOptions: DEVBOX_REQUIRED_RSYNC_OPTIONS }, rsyncOk ? undefined : errorFor('remote-rsync')))
 }

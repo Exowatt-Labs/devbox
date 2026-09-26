@@ -48,16 +48,16 @@ export function buildHubReadScript(input: HubReadInput): string {
     `printf '%s\\n' ${rootMarker}`,
     'if [ ! -e "$root" ]; then printf \'%s\\n\' missing',
     'elif [ ! -d "$root" ]; then printf \'%s\\n\' exists-notdir',
-    'elif find "$root" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then printf \'%s\\n\' exists-nonempty',
+    'elif [ -n "$(ls -A "$root" 2>/dev/null | sed -n \'1p\')" ]; then printf \'%s\\n\' exists-nonempty',
     'else printf \'%s\\n\' exists-empty; fi',
     `printf '%s\\n' ${hubMarker}`,
     'if [ -f "$dir/hub.json" ]; then cat "$dir/hub.json"; printf \'%s\\n\' \'\'; fi',
     `printf '%s\\n' ${spokesMarker}`,
     'if [ -d "$dir/spokes" ]; then for f in "$dir"/spokes/*.json; do [ -f "$f" ] || continue; cat "$f"; printf \'%s\\n\' \'\'; done; fi',
     `printf '%s\\n' ${agentsMarker}`,
-    "ps -eo args= 2>/dev/null | grep -F 'mutagen-agent' | grep -F 'synchronizer' | grep -vF grep | wc -l | tr -d ' '",
+    "if [ \"$(uname -s)\" = Darwin ]; then ps -axo command= 2>/dev/null; else ps -eo args= 2>/dev/null; fi | grep -F 'mutagen-agent' | grep -F 'synchronizer' | grep -vF grep | wc -l | tr -d ' '", 
     `printf '%s\\n' ${spokeRootsMarker}`,
-    `if [ -f "$HOME"/${spokeRootsPath} ] && grep -F -- ${rootPattern} "$HOME"/${spokeRootsPath} >/dev/null 2>&1; then printf '%s\\n' yes; else printf '%s\\n' no; fi`,
+    `if [ -f "$HOME"/${spokeRootsPath} ] && grep -F ${rootPattern} "$HOME"/${spokeRootsPath} >/dev/null 2>&1; then printf '%s\\n' yes; else printf '%s\\n' no; fi`,
     `printf '%s\\n' ${endMarker}`
   ].join('\n')
 }

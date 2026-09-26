@@ -74,7 +74,7 @@ describe('docs/INTEROP.md contract', () => {
     ]))
     expect(options.some((line) => line.includes('set-option -g history-limit 100000'))).toBe(true)
     expect(lines[newSessionIndex]).toBe(
-      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
     )
     expect(attach).not.toContain('extended-keys-format')
     expect(attach).toContain("bind-key -T copy-mode WheelUpPane select-pane -t = '\\;'")
@@ -85,7 +85,7 @@ describe('docs/INTEROP.md contract', () => {
 
     const credentialAttach = buildDevboxShellAttachCommand(sessionName, '/remote/root', 'roam', socket)
     expect(credentialAttach.split('\n')[newSessionIndex]).toBe(
-      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /dev/shm/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
+      "  tmux -f /dev/null -L \"$socket\" new-session -d -s \"$session\" -c \"$cwd\" 'set -a; . /tmp/devbox-roam.env 2>/dev/null; set +a; exec $SHELL'"
     )
   })
 })

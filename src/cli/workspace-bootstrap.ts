@@ -193,23 +193,35 @@ function isHubView(value: unknown): value is { spokes: readonly unknown[] } { re
 async function remoteStep(ssh: DevboxSshRunner, mode: 'init' | 'connect', root: string, input: Input, profileId: string): Promise<{ status?: 'warning'; detail: string }> {
   const quotedRoot = shell(root)
   const adoptRemote = mode === 'init' && (input as InitWorkspaceInput).adoptRemote
+  // Probe the remote OS once, separately, so the mkdir/tmux/service script sent to a
+  // darwin hub never contains the loginctl/systemctl commands at all (a macOS hub has
+  // no systemd user manager or linger; those are Linux-only concepts).
+  const platformProbe = (await ssh.command('uname -s', 15_000).catch(() => '')).trim()
+  const darwinHub = platformProbe === 'Darwin'
+  const osLine = `printf 'OS=%s\\n' ${shell(platformProbe || 'unknown')}`
+  const serviceProbe = darwinHub
+    ? `printf 'LINGER=n/a\\n'
+printf 'SUDO=%s\\n' "$(sudo -n true >/dev/null 2>&1 && echo yes || echo no)"
+printf 'USERMGR=launchd\\n'`
+    : `printf 'LINGER=%s\\n' "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown)"
+printf 'SUDO=%s\\n' "$(sudo -n true >/dev/null 2>&1 && echo yes || echo no)"
+printf 'USERMGR=%s\\n' "$(systemctl --user is-system-running 2>/dev/null || echo unknown)"`
   const script = `set -eu
 profile_id=${shell(profileId)}
 state_root="$HOME/.local/state/devbox/$profile_id"
 ${mode === 'init'
     ? `if [ -f ${quotedRoot} ]; then echo REMOTE-FILE; exit 41; fi
-if [ -d ${quotedRoot} ] && [ "$(find ${quotedRoot} -mindepth 1 -maxdepth 1 -print -quit)" ] && [ "${adoptRemote ? 'yes' : 'no'}" != yes ]; then echo REMOTE-NONEMPTY; exit 42; fi
+if [ -d ${quotedRoot} ] && [ "$(ls -A ${quotedRoot} 2>/dev/null | sed -n '1p')" ] && [ "${adoptRemote ? 'yes' : 'no'}" != yes ]; then echo REMOTE-NONEMPTY; exit 42; fi
 mkdir -p ${quotedRoot} "$state_root"`
     : `if [ ! -d ${quotedRoot} ]; then echo HUB-MISSING; exit 43; fi
 mkdir -p "$state_root"`}
+${osLine}
 printf 'TMUX=%s\\n' "$(command -v tmux >/dev/null 2>&1 && echo yes || echo no)"
-printf 'LINGER=%s\\n' "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown)"
-printf 'SUDO=%s\\n' "$(sudo -n true >/dev/null 2>&1 && echo yes || echo no)"
-printf 'USERMGR=%s\\n' "$(systemctl --user is-system-running 2>/dev/null || echo unknown)"`
+${serviceProbe}`
   try {
     const output = await ssh.script(script, 120_000)
     if (output.includes('REMOTE-NONEMPTY') || output.includes('HUB-MISSING') || output.includes('REMOTE-FILE')) {throw new Error(output)}
-    const values = Object.fromEntries(output.split(/\r?\n/u).flatMap((line) => { const match = /^(TMUX|LINGER|SUDO|USERMGR)=(.*)$/u.exec(line); return match ? [[match[1]!, match[2]!]] : [] }))
+    const values = Object.fromEntries(output.split(/\r?\n/u).flatMap((line) => { const match = /^(OS|TMUX|LINGER|SUDO|USERMGR)=(.*)$/u.exec(line); return match ? [[match[1]!, match[2]!]] : [] }))
     let status: 'warning' | undefined
     const warnings: string[] = []
     let tmux = values.TMUX ?? 'unknown'
@@ -219,15 +231,16 @@ printf 'USERMGR=%s\\n' "$(systemctl --user is-system-running 2>/dev/null || echo
       catch (error) { tmux = 'warning'; status = 'warning'; warnings.push(`tmux: ${errorMessage(error)}`) }
     }
     let linger = values.LINGER ?? 'unknown'
+    const darwin = values.OS === 'Darwin'
     const lingerCommand = 'sudo -n loginctl enable-linger "$USER"'
-    if (linger !== 'yes') {
+    if (!darwin && linger !== 'yes') {
       if (values.SUDO === 'yes') {
         const timedCommand = (command: string): Promise<string> => ssh.command(command, 60_000)
         try { await timedCommand(lingerCommand); linger = 'enabled' }
         catch (error) { status = 'warning'; warnings.push(`linger: ${errorMessage(error)} · run: ${lingerCommand}`) }
       } else { status = 'warning'; warnings.push(`linger unavailable · run: ${lingerCommand}`) }
     }
-    return { ...(status ? { status } : {}), detail: [`root ${mode === 'init' ? 'created' : 'found'}`, `tmux ${tmux}`, `linger ${linger}`, values.USERMGR ?? 'systemd --user unknown', ...warnings].join(' · ') }
+    return { ...(status ? { status } : {}), detail: [`root ${mode === 'init' ? 'created' : 'found'}`, `tmux ${tmux}`, `linger ${linger}`, values.USERMGR ?? 'systemd --user unknown', ...(darwin ? ['macOS hub: detached jobs unsupported'] : []), ...warnings].join(' · ') }
   } catch (error) {
     const detail = errorMessage(error)
     if (detail.includes('REMOTE-NONEMPTY') || /remote root is not empty|remote root non-empty/i.test(detail)) {throw new Error(`remote root is not empty: ${root} on ${input.host} (use devbox connect to join it as a spoke, or --adopt-remote)`)}
