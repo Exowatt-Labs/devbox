@@ -39,7 +39,7 @@ function renderList(presentation: Presentation, record: FormatRecord): ShellDevi
     ? `${count} shell session${count === 1 ? '' : 's'} on ${devices.length} device${devices.length === 1 ? '' : 's'} · ${recent}`
     : `No shell sessions on ${devices.length} device${devices.length === 1 ? '' : 's'}`
   return {
-    title: `Devbox shell sessions · ${devices.length} devices`,
+    title: `Devbox shell sessions · ${devices.length} device${devices.length === 1 ? '' : 's'}`,
     body,
     status: { kind: count > 0 ? 'success' : 'muted', message: presentation.wrap(summary).join('\n') }
   }

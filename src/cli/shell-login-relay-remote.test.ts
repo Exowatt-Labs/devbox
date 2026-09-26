@@ -31,7 +31,8 @@ describe('login relay remote scripts', () => {
     expect(script).toContain('Authorization: Bearer $token')
     expect(script).toContain('\\"event\\":\\"listener\\"')
     expect(script).toContain('iterations" -lt 86400')
-    expect(script).toContain('trap \'exit 0\' HUP')
+    expect(script).toContain('trap \'rm -f "$sock"; exit 0\' HUP TERM INT')
+    expect(script).toContain('trap \'rm -f "$sock"\' EXIT')
     expect(() => execFileSync('bash', ['-n', '-c', script])).not.toThrow()
   })
 

@@ -52,7 +52,9 @@ export function buildDevboxLoginRelayWatcherScript(input: {
     `ports=${shellEscape(ports.join(' '))}`,
     ...declarations,
     'iterations=0',
-    'trap \'exit 0\' HUP',
+    // The forwarded socket dies with the ssh session; remove the stale file on every exit path.
+    'trap \'rm -f "$sock"; exit 0\' HUP TERM INT',
+    'trap \'rm -f "$sock"\' EXIT',
     'command -v curl >/dev/null 2>&1 || exit 0',
     'while [ "$iterations" -lt 86400 ]; do',
     '  curl -s -m 2 --unix-socket "$sock" http://devbox/ping >/dev/null 2>&1 || { rm -f "$sock"; exit 0; }',

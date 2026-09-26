@@ -29,6 +29,12 @@ export function createDevboxShellDevicesGroups(
   return groupDevboxProfilesByDevice(profiles, defaultProfileId)
 }
 
+/** Human label for the device that owns a profile: its group alias, else the profile id or host. */
+export function devboxDeviceLabelFor(profiles: readonly DevboxProfileV1[], profileId: string): string {
+  const group = groupDevboxProfilesByDevice(profiles).find((candidate) => candidate.profiles.some((profile) => profile.id === profileId))
+  return group?.device ?? profileId
+}
+
 export function listShellSessionsEverywhere(options: {
   profiles: readonly DevboxProfileV1[]
   defaultProfileId?: string

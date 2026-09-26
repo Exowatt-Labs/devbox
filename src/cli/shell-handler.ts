@@ -114,20 +114,16 @@ async function addDetachedHint(
 ): Promise<unknown> {
   try {
     const all = await service.shellListAll()
-    const selectedDevice = all.devices.find((device) => device.profiles.some((profile) => profile.profileId === selectedProfileId))?.device
-    const otherDevices = all.devices.filter((device) => device.device !== selectedDevice)
-    const parts = otherDevices.flatMap((device) => device.profiles
-      .filter((profile) => profile.reachable)
-      .map((profile) => {
-        const detached = profile.sessions.filter((session) => !session.attached).length
-        return detached > 0 ? `${device.device}/${profile.profileId}: ${detached} detached` : undefined
-      })
-      .filter((part): part is string => part !== undefined))
-    if (parts.length === 0) {return value}
-    const device = otherDevices.find((candidate) => candidate.profiles.some((profile) => profile.sessions.some((session) => !session.attached)))?.device
-    const command = device === undefined
+    const pending = all.devices.flatMap((device) => device.profiles
+      .filter((profile) => profile.reachable && profile.profileId !== selectedProfileId)
+      .map((profile) => ({ device: device.device, profile, detached: profile.sessions.filter((session) => !session.attached).length }))
+      .filter((entry) => entry.detached > 0))
+    if (pending.length === 0) {return value}
+    const parts = pending.map((entry) => `${entry.device}/${entry.profile.profileId}: ${entry.detached} detached`)
+    const only = pending.length === 1 ? pending[0]! : undefined
+    const command = only === undefined
       ? 'db shell rm --unattached --all-devices'
-      : `db shell rm --unattached --device ${device}`
+      : `db shell rm --unattached ${only.profile.device === undefined ? `--profile ${only.profile.profileId}` : `--device ${only.profile.device}`}`
     return { ...(value as Record<string, unknown>), detachedHint: `${parts.join(' · ')} · ${command}` }
   } catch {
     return value

@@ -52,6 +52,7 @@ export async function startDevboxLoginRelay(options: DevboxLoginRelayOptions): P
     callbacks.delete(port)
     clearTimeout(entry.timer)
     await closeServer(entry.server, force)
+    note(`port=${port} released`)
   }
   const bindPort = async (port: number): Promise<void> => {
     if (stopped || callbacks.has(port)) {
@@ -78,8 +79,10 @@ export async function startDevboxLoginRelay(options: DevboxLoginRelayOptions): P
     })
     const entry = await listenServer(server, host, port, options.bindTimeoutMs ?? DEFAULT_BIND_TIMEOUT_MS)
     if (!entry) {
+      note(`port=${port} bind=skipped (local port busy)`)
       return
     }
+    note(`port=${port} bind=ok`)
     const timer = setTimeout(() => { void releasePort(port) }, CALLBACK_SAFETY_MS)
     timer.unref()
     callbacks.set(port, { server, timer })
@@ -88,7 +91,15 @@ export async function startDevboxLoginRelay(options: DevboxLoginRelayOptions): P
     if (!allowed.has(event.port) || typeof event.up !== 'boolean') {
       throw new Error('Invalid login relay event')
     }
+    note(`event port=${event.port} up=${event.up}`)
     await (event.up ? bindPort(event.port) : releasePort(event.port))
+  }
+  const note = (detail: string): void => {
+    try {
+      options.log?.(`${new Date().toISOString()} device=${options.deviceLabel} ${detail}`)
+    } catch {
+      // Relay logging is best effort.
+    }
   }
   const controlHandler = (request: IncomingMessage, response: ServerResponse): void => {
     const url = request.url ?? ''
