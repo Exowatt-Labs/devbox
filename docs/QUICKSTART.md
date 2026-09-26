@@ -461,6 +461,13 @@ with `--no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0`. If the relay is unavail
 copy the final `http://localhost:...` redirect URL and paste it into the phi prompt
 (the manual fallback shown by `/login`); login state and credentials remain on the hub.
 
+Flow in practice: run `/login anthropic` in phi inside the devbox shell, open the URL it prints
+in your local browser (cmd-click or copy), approve, and the browser's redirect to
+`http://localhost:53692/callback` lands on the hub's phi through the attached shell. The
+port list is overridable with `DEVBOX_LOGIN_RELAY_PORTS=53692,1455`; each relayed callback
+(device, port, path — never the code) is appended to `~/.local/state/devbox/logs/login-relay.log`.
+Forca-launched tabs are not `db shell` attaches and have no relay: use the manual paste there.
+
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
 unavailable, it prints the exact command to run and never prompts. New private Devbox
