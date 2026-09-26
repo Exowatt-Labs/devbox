@@ -91,6 +91,9 @@ describe('devbox shell session names and remote argv', () => {
     expect(attachBootstrap).toBeLessThan(attachDefaults)
     expect(attachDefaults).toBeLessThan(attachTarget)
     expect(() => execFileSync('bash', ['-n', '-c', attach])).not.toThrow()
+    const relayAttach = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket, { watcherScript: 'echo watcher' })
+    expect(relayAttach.indexOf('echo watcher')).toBeLessThan(relayAttach.indexOf('exec tmux'))
+    expect(() => execFileSync('bash', ['-n', '-c', relayAttach])).not.toThrow()
     const credentialCommand = buildDevboxShellAttachCommand(sessionName, '/home/felipe/roam', 'roam', socket)
     expect(credentialCommand).toContain(`devbox_env_path='\\''/dev/shm/devbox-roam.env'\\''`)
     expect(credentialCommand).toContain("getconf DARWIN_USER_TEMP_DIR")
@@ -519,6 +522,20 @@ describe('terminal host integration marker shell lifecycle', () => {
     const run = vi.fn(async () => { throw new Error('spawn failed') })
     await expect(runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, { stream, env: {}, run })).rejects.toThrow('spawn failed')
     expect(writes[1]).toContain('"event":"detach"')
+  })
+
+  it('passes remote forwards through the interactive SSH seam', async () => {
+    const run = vi.fn(async (_endpoint: SshEndpoint, _command: string, options?: { remoteForwards?: readonly string[] }) => {
+      expect(options?.remoteForwards).toEqual(['/tmp/relay.sock:127.0.0.1:4000'])
+      return 0
+    })
+    await runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, {
+      stream: { isTTY: false, write: vi.fn(() => true) },
+      terminalMarkers: false,
+      remoteForwards: ['/tmp/relay.sock:127.0.0.1:4000'],
+      run
+    })
+    expect(run).toHaveBeenCalledOnce()
   })
 
   it('suppresses both frames when the caller is rendering JSON', async () => {

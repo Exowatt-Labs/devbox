@@ -34,7 +34,7 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     return
   }
   if (command.verb === 'resume') {
-    const value = await service.shellResume(profileId, !json, !command.noReconnect)
+    const value = await service.shellResume(profileId, !json, !command.noReconnect, !command.noLoginRelay)
     process.exitCode = value.exitCode
     return
   }
@@ -56,8 +56,8 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     return
   }
   const value = command.verb === 'new'
-    ? await service.shellNew(profileId, command.name, command.cwd, !json, !command.noReconnect)
-    : await service.shellAttach(profileId, command.target, !json, !command.noReconnect)
+    ? await service.shellNew(profileId, command.name, command.cwd, !json, !command.noReconnect, !command.noLoginRelay)
+    : await service.shellAttach(profileId, command.target, !json, !command.noReconnect, !command.noLoginRelay)
   process.exitCode = value.exitCode
 }
 

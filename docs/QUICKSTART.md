@@ -438,6 +438,16 @@ foreign names. `--profile <id>` applies to every verb. The old `--list`, `--kill
 <id-or-name>`, and `--name <name>` forms remain accepted as hidden aliases.
 `devbox shell ls --json` is also available for automation.
 
+### Logging in to phi/Claude from a devbox shell
+
+While an interactive shell is attached, Devbox watches the hub's OAuth callback ports
+`53692` (Anthropic), `1455` (Codex), and `1456` (radius). When a listener appears, a
+short-lived local callback is forwarded over the SSH session; it is removed as soon as
+the login completes. No callback listener is kept after the shell exits. Disable this
+with `--no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0`. If the relay is unavailable,
+copy the final `http://localhost:...` redirect URL and paste it into the phi prompt
+(the manual fallback shown by `/login`); login state and credentials remain on the hub.
+
 The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox uses only
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
 unavailable, it prints the exact command to run and never prompts. New private Devbox

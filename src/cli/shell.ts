@@ -1,15 +1,10 @@
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
-import { buildShellAttachMarkerInput, runDevboxShellInteractive } from './shell-terminal-attach'
-import {
-  formatDevboxShellReconnectLabel,
-  isDevboxShellReconnectEnabled,
-  runDevboxShellWithReconnect
-} from './shell-reconnect'
+import { buildShellAttachMarkerInput } from './shell-terminal-attach'
 import {
   resolveDevboxResumeTarget,
   type DevboxShellAttachHistory
 } from './shell-attach-history'
-import { buildDevboxShellAttachCommand, buildDevboxShellCredentialPrepareScript } from './shell-scripts'
+import { buildDevboxShellCredentialPrepareScript } from './shell-scripts'
 import { ensureDevboxShellDirectory, resolveDevboxShellCwd } from './shell-paths'
 import {
   killCurrentDevboxShell as killCurrentDevboxShellWithResolution,
@@ -20,8 +15,10 @@ export {
   buildDevboxShellAttachCommand,
   buildDevboxShellCredentialPrepareScript
 } from './shell-scripts'
+export type { DevboxShellLoginRelayFactory, DevboxShellLoginRelaySession } from './shell-login-relay-attach'
 import type { TmuxDisplayMessage } from './shell-current'
 import { stageDevboxCredentialEnv } from '../core/devbox-credential-env'
+import { runDevboxShellWithLoginRelay, type DevboxShellLoginRelayFactory } from './shell-login-relay-attach'
 
 import { assertDevboxOwnedShellSessionName } from './shell-sessions'
 import {
@@ -76,6 +73,8 @@ export type ShellOutput = (line: string) => void
 export type DevboxShellAttachOptions = {
   reconnect?: boolean
   history?: DevboxShellAttachHistory
+  loginRelay?: DevboxShellLoginRelayFactory
+  deviceLabel?: string
 }
 
 export function resolveDevboxShellAttachSocket(
@@ -124,16 +123,7 @@ export async function attachDevboxShell(
     )
   }
   const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, existing?.session.currentCommand === 'phi', existing === undefined ? remoteCwd : undefined)
-  const outcome = await runDevboxShellWithReconnect({
-    attempt: () => runDevboxShellInteractive(
-      endpoint,
-      buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
-      markerInput,
-      { terminalMarkers }
-    ),
-    label: formatDevboxShellReconnectLabel({ id: identity.id, name: identity.name, username: endpoint.username, host: endpoint.host }),
-    enabled: options.reconnect !== false && terminalMarkers !== false && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
-  })
+  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel })
   return {
     ...identity,
     profileId,
@@ -174,16 +164,7 @@ export async function newDevboxShell(
     )
   }
   const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd)
-  const outcome = await runDevboxShellWithReconnect({
-    attempt: () => runDevboxShellInteractive(
-      endpoint,
-      buildDevboxShellAttachCommand(identity.sessionName, remoteCwd, profileId, socketName),
-      markerInput,
-      { terminalMarkers }
-    ),
-    label: formatDevboxShellReconnectLabel({ id: identity.id, name: identity.name, username: endpoint.username, host: endpoint.host }),
-    enabled: options.reconnect !== false && terminalMarkers !== false && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
-  })
+  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel })
   return {
     ...identity,
     profileId,

@@ -60,7 +60,21 @@ describe('buildSystemSshArgv', () => {
     expect(args.at(-1)).toContain('tmux new-session')
   })
 
-  it('rejects NUL bytes before spawn can interpret them', () => {
+  it('adds remote forwards without clearing command-line forwarding', () => {
+    const args = buildSystemSshArgv(endpoint, 'exec tmux attach', undefined, {
+      pty: true,
+      remoteForwards: ['/tmp/devbox.sock:127.0.0.1:53692']
+    })
+    expect(args).toContain('ExitOnForwardFailure=no')
+    expect(args).not.toContain('ClearAllForwardings=yes')
+    expect(args).toContain('-R')
+    expect(args).toContain('/tmp/devbox.sock:127.0.0.1:53692')
+  })
+
+  it('rejects whitespace and NUL bytes in remote forwards', () => {
+    expect(() => buildSystemSshArgv(endpoint, 'exec tmux attach', undefined, {
+      remoteForwards: ['remote path:127.0.0.1:1']
+    })).toThrow('must not contain whitespace')
     expect(() => buildSystemSshArgv(endpoint, 'printf \0')).toThrow('must not contain NUL')
   })
 })

@@ -328,6 +328,16 @@ The env-file path is local-authoritative and its values are never printed or syn
 Never sync `.git`, `.env`/`.env.*`, `node_modules`, caches, sessions, credentials, or
 runtime state; see [docs/QUICKSTART.md](docs/QUICKSTART.md) for the complete exclusion
 and conflict policy. Spokes always sync only with the one hub.
+
+### Logging in to phi/Claude from a devbox shell
+
+An attached shell relays the hub's OAuth callback listeners (`53692` for Anthropic,
+`1455` for Codex, and `1456` for radius) to localhost only while a login is active.
+Use `db shell --no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0` to opt out. If a hub
+listener refuses the callback, paste the full redirect URL shown by the browser into
+the phi prompt; this manual fallback is always safe and keeps OAuth credentials on the
+hub.
+
 ## 8. Troubleshooting, teardown, and automation
 
 | Symptom | Command/action | Meaning |

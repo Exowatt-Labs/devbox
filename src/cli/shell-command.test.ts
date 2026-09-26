@@ -15,7 +15,8 @@ describe('devbox shell verb parser', () => {
       ['shell', 'rm', '--all'],
       ['shell', 'ls', '--json'],
       ['shell', 'reconnect', '--all', '--dry-run'],
-      ['shell', 'resume', '--no-reconnect']
+      ['shell', 'resume', '--no-reconnect'],
+      ['shell', '--no-login-relay']
     ]) {
       const parsed = parseArgs(argv)
       expect(() => validateCommandAndFlags(COMMAND_SPECS, parsed), argv.join(' ')).not.toThrow()
@@ -24,12 +25,12 @@ describe('devbox shell verb parser', () => {
   })
 
   it('parses bare attach, new, id/name attach, ls, rm, and rm --all', () => {
-    expect(command(['shell'])).toEqual({ verb: 'attach', noReconnect: false })
-    expect(command(['shell', 'new'])).toEqual({ verb: 'new', noReconnect: false })
-    expect(command(['shell', 'new', 'agents'])).toEqual({ verb: 'new', name: 'agents', noReconnect: false })
-    expect(command(['shell', 'new', 'agents', '--cwd', '/home/felipe'])).toEqual({ verb: 'new', name: 'agents', cwd: '/home/felipe', noReconnect: false })
-    expect(command(['shell', '12'])).toEqual({ verb: 'attach', target: '12', noReconnect: false })
-    expect(command(['shell', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false })
+    expect(command(['shell'])).toEqual({ verb: 'attach', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'new'])).toEqual({ verb: 'new', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'new', 'agents'])).toEqual({ verb: 'new', name: 'agents', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'new', 'agents', '--cwd', '/home/felipe'])).toEqual({ verb: 'new', name: 'agents', cwd: '/home/felipe', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', '12'])).toEqual({ verb: 'attach', target: '12', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false, noLoginRelay: false })
     expect(command(['shell', 'ls'])).toEqual({ verb: 'list' })
     expect(command(['shell', 'rm', '12'])).toEqual({ verb: 'remove', target: '12', all: false })
     expect(command(['shell', 'rm', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false })
@@ -38,20 +39,21 @@ describe('devbox shell verb parser', () => {
   })
 
   it('keeps the v0.1.5 flag forms as hidden aliases', () => {
-    expect(command(['shell', '--name', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false })
+    expect(command(['shell', '--name', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false, noLoginRelay: false })
     expect(command(['shell', '--list'])).toEqual({ verb: 'list' })
     expect(command(['shell', '--kill', '12'])).toEqual({ verb: 'remove', target: '12', all: false })
     expect(command(['shell', '--kill', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false })
   })
 
   it('parses reconnect, resume, and reconnect flags', () => {
-    expect(command(['shell', 'resume'])).toEqual({ verb: 'resume', noReconnect: false })
-    expect(command(['shell', 'resume', '--no-reconnect'])).toEqual({ verb: 'resume', noReconnect: true })
-    expect(command(['shell', 'reconnect'])).toEqual({ verb: 'resume', noReconnect: false })
-    expect(command(['shell', 'reconnect', '--no-reconnect'])).toEqual({ verb: 'resume', noReconnect: true })
+    expect(command(['shell', 'resume'])).toEqual({ verb: 'resume', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'resume', '--no-reconnect'])).toEqual({ verb: 'resume', noReconnect: true, noLoginRelay: false })
+    expect(command(['shell', 'reconnect'])).toEqual({ verb: 'resume', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'reconnect', '--no-reconnect'])).toEqual({ verb: 'resume', noReconnect: true, noLoginRelay: false })
+    expect(command(['shell', 'reconnect', '--no-login-relay'])).toEqual({ verb: 'resume', noReconnect: false, noLoginRelay: true })
     expect(command(['shell', 'reconnect', '--all'])).toEqual({ verb: 'reconnect-all', dryRun: false })
     expect(command(['shell', 'reconnect', '--all', '--dry-run', '--worktree', 'path:/repo'])).toEqual({ verb: 'reconnect-all', dryRun: true, worktree: 'path:/repo' })
-    expect(command(['shell', '--no-reconnect'])).toEqual({ verb: 'attach', noReconnect: true })
+    expect(command(['shell', '--no-reconnect'])).toEqual({ verb: 'attach', noReconnect: true, noLoginRelay: false })
   })
 
   it('rejects ambiguous or incomplete verbs', () => {
