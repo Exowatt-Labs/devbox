@@ -11,6 +11,7 @@ import {
 export type DevboxProfileSummary = {
   id: string
   displayName: string
+  device?: string
   host: string
   port: number
   username: string
@@ -56,6 +57,7 @@ export function listDevboxProfiles(
   const profiles = new DevboxProfileStore({ rootDir: profileRoot, env }).listProfiles().map((profile) => ({
     id: profile.id,
     displayName: profile.displayName,
+    ...(profile.device ? { device: profile.device } : {}),
     host: profile.sshTarget.identity.host,
     port: profile.sshTarget.identity.port,
     username: profile.sshTarget.identity.username,

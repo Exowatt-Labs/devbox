@@ -33,6 +33,8 @@ function fixture() {
     showProfileEnvFile: vi.fn((profileId) => ({ profileId, envFile: null })),
     setProfileShellDir: vi.fn(async (profileId, shellDir) => ({ profileId, shellDir: shellDir ?? null })),
     showProfileShellDir: vi.fn((profileId) => ({ profileId, shellDir: null })),
+    setProfileDevice: vi.fn((profileId, device) => ({ profileId, device: device ?? null })),
+    showProfileDevice: vi.fn((profileId) => ({ profileId, device: null })),
     setProfileMaxEntryCount: vi.fn(async (profileId, maxEntryCount) => ({ profileId, maxEntryCount: maxEntryCount ?? 2_000_000 })),
     showProfileMaxEntryCount: vi.fn((profileId) => ({ profileId, maxEntryCount: 2_000_000 })),
     setProfileWatchPollingInterval: vi.fn(async (profileId, watchPollingIntervalSeconds) => ({ profileId, watchPollingIntervalSeconds: watchPollingIntervalSeconds ?? null, effectiveWatchPollingIntervalSeconds: watchPollingIntervalSeconds ?? 10 })),

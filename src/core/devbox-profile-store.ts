@@ -186,6 +186,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
   const valid =
     safeId(input.id) &&
     text(input.displayName) &&
+    (input.device === undefined || safeId(input.device)) &&
     (input.envFile === undefined || absolutePath(input.envFile)) &&
     (input.shellDir === undefined || absolutePath(input.shellDir)) && (input.credentialSync === undefined || validateDevboxCredentialSyncConfig(input.credentialSync)) && (input.pasteSync === undefined || validateDevboxPasteSyncConfig(input.pasteSync)) &&
     object(ssh) &&
@@ -234,6 +235,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
       gitRoaming: profile.schemaVersion === 1 ? defaultDevboxGitRoamingConfig() : { ...profile.gitRoaming!, ignorePatterns: profile.gitRoaming!.ignorePatterns ?? [] },
       id: profile.id.trim(),
       displayName: profile.displayName.trim(),
+      ...(profile.device === undefined ? {} : { device: profile.device.trim() }),
       ...(profile.envFile === undefined ? {} : { envFile: profile.envFile.trim() }),
       ...(profile.shellDir === undefined ? {} : { shellDir: profile.shellDir.trim() }),
       ...(profile.credentialSync === undefined ? {} : { credentialSync: normalizeDevboxCredentialSyncConfig(profile.credentialSync) }), ...(profile.pasteSync === undefined ? {} : { pasteSync: normalizeDevboxPasteSyncConfig(profile.pasteSync) }), pathMap: [...profile.pathMap].sort((a, b) => a.id.localeCompare(b.id)),

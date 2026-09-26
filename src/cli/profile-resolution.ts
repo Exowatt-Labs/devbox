@@ -13,6 +13,18 @@ export type DevboxProfileResolutionOptions = {
   configuredDefault?: string
 }
 
+/** Canonicalize the --device spelling before command handlers consume --profile. */
+export function normalizeProfileSelectionFlags(flags: Map<string, FlagValue>): void {
+  const profile = stringFlag(flags.get('profile'))
+  const device = stringFlag(flags.get('device'))
+  if (profile !== undefined && device !== undefined && profile !== device) {
+    throw new CliArgumentError(`--profile and --device differ (${profile} vs ${device}); pass only one selection.`)
+  }
+  if (profile === undefined && device !== undefined) {
+    flags.set('profile', device)
+  }
+}
+
 /**
  * Resolve the profile once for every profile-scoped CLI command.
  *
@@ -26,11 +38,16 @@ export function resolveDevboxProfile(
 ): DevboxProfileSelection {
   const profiles = [...options.profiles].toSorted((left, right) => left.id.localeCompare(right.id))
   const byId = new Map(profiles.map((profile) => [profile.id, profile]))
-  const explicit = stringFlag(flags.get('profile'))
+  const explicitProfile = stringFlag(flags.get('profile'))
+  const explicitDevice = stringFlag(flags.get('device'))
+  if (explicitProfile !== undefined && explicitDevice !== undefined && explicitProfile !== explicitDevice) {
+    throw new CliArgumentError(`--profile and --device differ (${explicitProfile} vs ${explicitDevice}); pass only one selection.`)
+  }
+  const explicit = explicitProfile ?? explicitDevice
   const environment = stringFlag((options.env ?? process.env).DEVBOX_PROFILE)
   const configured = stringFlag(options.configuredDefault)
   const candidates: readonly [string, string | undefined, DevboxProfileSelection['source']][] = [
-    ['--profile', explicit, 'explicit'],
+    ['--profile/--device', explicit, 'explicit'],
     ['DEVBOX_PROFILE', environment, 'environment'],
     ['configured default', configured, 'configured']
   ]
@@ -39,9 +56,9 @@ export function resolveDevboxProfile(
     if (id === undefined) {
       continue
     }
-    const profile = byId.get(id)
+    const profile = byId.get(id) ?? profiles.find((candidate) => candidate.device === id)
     if (profile) {
-      return { profileId: id, profile, source }
+      return { profileId: profile.id, profile, source }
     }
     throw new CliArgumentError(profileResolutionError(id, label, profiles))
   }
@@ -63,7 +80,8 @@ function profileResolutionError(
   profiles: readonly DevboxProfileV1[]
 ): string {
   const ids = profiles.map((profile) => profile.id).join(', ')
-  const available = ids.length > 0 ? ` Available profiles: ${ids}.` : ' No profiles are configured.'
+  const aliases = profiles.filter((profile) => profile.device).map((profile) => `${profile.device}→${profile.id}`).join(', ')
+  const available = ids.length > 0 ? ` Available profiles: ${ids}.${aliases ? ` Devices: ${aliases}.` : ''}` : ' No profiles are configured.'
   if (requested !== undefined) {
     return `Devbox profile "${requested}" from ${source} was not found.${available} Set DEVBOX_PROFILE=<id> or run devbox profile use <id>.`
   }

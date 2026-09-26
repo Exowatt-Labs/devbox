@@ -8,7 +8,7 @@ export type DevboxShellCommand =
   | { verb: 'list' }
   | { verb: 'remove'; target?: string; all: boolean; unattached?: boolean }
 
-const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] | new [name] [--cwd <remote-dir>] [--no-reconnect] | resume [--no-reconnect] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached'
+const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>|--device <name>] | resume [--no-reconnect] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached'
 
 /**
  * Parse the shell-only verbs while keeping the top-level CLI parser small.

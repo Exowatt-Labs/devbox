@@ -155,6 +155,8 @@ export type DevboxProfileV1 = {
   schemaVersion: DevboxProfileSchemaVersion
   id: string
   displayName: string
+  /** Optional human-facing device alias used by --device and DEVBOX_PROFILE. */
+  device?: string
   sshTarget: DevboxSshTargetReference
   roots: DevboxRootPair
   /** Optional absolute remote directory used for newly created interactive shells. */

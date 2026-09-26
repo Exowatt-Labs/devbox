@@ -99,7 +99,8 @@ export function formatDevboxStage(
               get: (profile) => `${profile.id === record.defaultProfile ? '* ' : '  '}${stringValue(profile.id)}`,
               priority: 10
             },
-            { key: 'username', header: 'USER', priority: 9 },
+            { key: 'device', header: 'DEVICE', optional: true, priority: 9 },
+            { key: 'username', header: 'USER', priority: 8 },
             { key: 'host', header: 'HOST', priority: 8 },
             { key: 'displayName', header: 'NAME', optional: true, priority: 5 },
             { key: 'localRoot', header: 'LOCAL ROOT', optional: true, priority: 2 },
@@ -110,6 +111,12 @@ export function formatDevboxStage(
         })
       ))
     }
+  } else if (command.startsWith('profile device')) {
+    body.push(keyValue(presentation, 'Device alias', {
+      profile: stringValue(record.profileId),
+      device: stringValue(record.device, 'none')
+    }))
+    status = { kind: 'success', message: record.device ? 'Device alias updated' : 'Device alias cleared' }
   } else if (command === 'profile use') {
     body.push(keyValue(presentation, 'Selection', {
       default: stringValue(record.defaultProfile, 'none')

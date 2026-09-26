@@ -17,6 +17,7 @@ import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunIn
 import { normalizeLaunchResult } from './path-command'
 import { resolveMutagenBinary } from '../sync/mutagen-resolver'
 import { listDevboxProfiles, setDevboxProfileEnvFile, showDevboxProfileEnvFile, setDevboxProfileShellDir, showDevboxProfileShellDir, setDevboxProfileMaxEntryCount, showDevboxProfileMaxEntryCount, setDevboxProfileWatchPollingInterval, showDevboxProfileWatchPollingInterval, useDevboxProfile, type DevboxProfileEnvFileResult, type DevboxProfileListResult, type DevboxProfileShellDirResult, type DevboxProfileMaxEntryCountResult, type DevboxProfileWatchPollingIntervalResult, type DevboxProfileUseResult } from './profile-preferences'
+import { setDevboxProfileDevice, showDevboxProfileDevice, type DevboxProfileDeviceResult } from './profile-device'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import type { DevboxAuthorityOwner } from '../shared/devbox-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
@@ -79,6 +80,7 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult
   setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult>
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult
+  setProfileDevice(profileId: string, device: string | undefined): DevboxProfileDeviceResult; showProfileDevice(profileId: string): DevboxProfileDeviceResult
   setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult>
   showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult
   setProfileWatchPollingInterval(profileId: string, watchPollingIntervalSeconds: number | undefined): Promise<DevboxProfileWatchPollingIntervalResult>; showProfileWatchPollingInterval(profileId: string): DevboxProfileWatchPollingIntervalResult
@@ -94,7 +96,6 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   preflight(profileId: string): Promise<DevboxPreflightResult>
   dispose?: () => Promise<void>
 }
-
 
 export type DevboxHubServiceAdapter = Required<DevboxHubServiceLike>
 
@@ -224,17 +225,9 @@ export class DevboxService implements DevboxServiceLike {
     return this.withRetry(async () => (await this.runtime(profileId)).orchestrator.tailJobLog(jobId, offset, limit))
   }
 
-  async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> {
-    return createProfile(input, { profileRoot: this.profileRoot, env: this.env, ...(input.dryRun && input.gitRoaming ? { roamingPreflight: (profile, keys) => runGitRoamingDryRunInventory(profile, keys) } : {}) })
-  }
-
-  listProfiles(): DevboxProfileListResult {
-    return listDevboxProfiles(this.profileRoot, this.stateRoot, this.env)
-  }
-
-  useProfile(profileId: string | undefined): DevboxProfileUseResult {
-    return useDevboxProfile(this.profileRoot, this.stateRoot, this.env, profileId)
-  }
+  async createProfile(input: ProfileCreateInput): Promise<ProfileCreateResult> { return createProfile(input, { profileRoot: this.profileRoot, env: this.env, ...(input.dryRun && input.gitRoaming ? { roamingPreflight: (profile, keys) => runGitRoamingDryRunInventory(profile, keys) } : {}) }) }
+  listProfiles(): DevboxProfileListResult { return listDevboxProfiles(this.profileRoot, this.stateRoot, this.env) }
+  useProfile(profileId: string | undefined): DevboxProfileUseResult { return useDevboxProfile(this.profileRoot, this.stateRoot, this.env, profileId) }
 
   async setProfileEnvFile(profileId: string, envFile: string | undefined): Promise<DevboxProfileEnvFileResult> { const value = setDevboxProfileEnvFile(this.profileRoot, this.env, profileId, envFile); if (envFile === undefined) { await bestEffortRemoveDevboxCredentialEnv(profileId, () => this.sshTarget(profileId).ssh) } return value }
 
@@ -243,6 +236,9 @@ export class DevboxService implements DevboxServiceLike {
   async setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult> { return setDevboxProfileShellDir(this.profileRoot, this.env, profileId, shellDir) }
 
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult { return showDevboxProfileShellDir(this.profileRoot, this.env, profileId) }
+
+  setProfileDevice(profileId: string, device: string | undefined): DevboxProfileDeviceResult { return setDevboxProfileDevice(this.profileRoot, this.env, profileId, device) }
+  showProfileDevice(profileId: string): DevboxProfileDeviceResult { return showDevboxProfileDevice(this.profileRoot, this.env, profileId) }
 
   async setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult> { return setDevboxProfileMaxEntryCount(this.profileRoot, this.env, profileId, maxEntryCount) }
 

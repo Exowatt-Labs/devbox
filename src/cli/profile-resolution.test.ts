@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { DevboxProfileConfigStore } from '../core/devbox-profile-config'
 import { CliArgumentError } from './args'
 import { generateDevboxJobId } from './handlers'
-import { resolveDevboxProfile } from './profile-resolution'
+import { normalizeProfileSelectionFlags, resolveDevboxProfile } from './profile-resolution'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 
 const profile = (id: string): DevboxProfileV1 => ({ id } as DevboxProfileV1)
@@ -20,6 +20,20 @@ describe('CLI profile resolution', () => {
       configuredDefault: 'bravo'
     })
     expect(selection).toMatchObject({ profileId: 'alpha', source: 'explicit' })
+  })
+
+  it('resolves --device and DEVBOX_PROFILE aliases after profile IDs', () => {
+    const withAlias = [{ ...profile('exowatt'), device: 'exodell' }, profile('other')]
+    expect(resolveDevboxProfile(new Map([['device', 'exodell']]), { profiles: withAlias }).profileId).toBe('exowatt')
+    expect(resolveDevboxProfile(new Map(), { profiles: withAlias, env: { DEVBOX_PROFILE: 'exodell' } }).profileId).toBe('exowatt')
+    expect(() => resolveDevboxProfile(new Map([['profile', 'exowatt'], ['device', 'other']]), { profiles: withAlias })).toThrow('--profile and --device differ')
+  })
+
+  it('canonicalizes --device and rejects differing selectors', () => {
+    const flags = new Map<string, string | boolean>([['device', 'exodell']])
+    normalizeProfileSelectionFlags(flags)
+    expect(flags.get('profile')).toBe('exodell')
+    expect(() => normalizeProfileSelectionFlags(new Map([['profile', 'exowatt'], ['device', 'exodell']]))).toThrow('--profile and --device differ')
   })
 
   it('uses DEVBOX_PROFILE before the configured default', () => {

@@ -6,6 +6,7 @@ import { DEVBOX_HANDLERS, type HandlerContext } from './handlers'
 import { devboxExitCode, printDevboxError } from './format'
 import { DevboxService } from './operations'
 import { resolveCommandProfile } from './profile-scope'
+import { normalizeProfileSelectionFlags } from './profile-resolution'
 import { COMMAND_SPECS } from './specs'
 import { createPresentation, truncateText, visibleWidth, wrapText, type Presentation, type PresentationOptions } from './presentation'
 import { DEVBOX_VERSION } from './version'
@@ -58,6 +59,7 @@ export async function main(
   }
   const json = parsed.flags.get('json') === true
   try {
+    normalizeProfileSelectionFlags(parsed.flags)
     validateCommandAndFlags(COMMAND_SPECS, parsed)
     const handler = DEVBOX_HANDLERS[parsed.commandPath.join(' ')]
     if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
@@ -155,7 +157,7 @@ function renderGenericHelp(presentation: Presentation): string {
     fitHelpLine(presentation.section('Commands'), presentation.width),
     renderCommandListing(COMMAND_SPECS, presentation),
     '',
-    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width),
+    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version --device <name>', presentation), presentation.width),
     fitHelpLine(presentation.style('First-time setup (local + remote): AGENT-SETUP.md in the repo · devbox help init · devbox help connect', 'muted'), presentation.width)
   ]
   return lines.join('\n')
@@ -193,7 +195,7 @@ function renderGroupHelp(
     fitHelpLine(presentation.section('Commands'), presentation.width),
     renderCommandListing(specs, presentation),
     '',
-    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version', presentation), presentation.width)
+    fitHelpLine(labelledHelpLine('Global flags', '--help --json --version --device <name>', presentation), presentation.width)
   ]
   return lines.join('\n')
 }

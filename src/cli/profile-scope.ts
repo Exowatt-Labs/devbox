@@ -33,7 +33,7 @@ export function resolveCommandProfile(
   const configuredDefault = new DevboxProfileConfigStore(
     join(stateRoot, 'config.json')
   ).getDefaultProfile()
-  const explicit = typeof flags.get('profile') === 'string'
+  const explicit = typeof flags.get('profile') === 'string' || typeof flags.get('device') === 'string'
   const environment = env.DEVBOX_PROFILE?.trim()
   const hasSelection = explicit || (environment !== undefined && environment.length > 0) || configuredDefault !== undefined
 

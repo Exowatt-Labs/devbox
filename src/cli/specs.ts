@@ -1,8 +1,8 @@
 import type { CommandSpec } from './args'
 import { HUB_COMMAND_SPECS } from './specs-hub'
 
-const COMMON = ['profile', 'operation-key']
-const JSON = ['profile', 'operation-key']
+const COMMON = ['profile', 'device', 'operation-key']
+const JSON = ['profile', 'device', 'operation-key']
 
 export const COMMAND_SPECS: CommandSpec[] = [
   {
@@ -34,7 +34,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['shell'],
     summary: 'Manage persistent tmux shells on the Devbox host',
-    usage: 'devbox shell [<id-or-name>] [--no-reconnect] | new [name] [--cwd <remote-dir>] [--no-reconnect] | resume [--no-reconnect] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached',
+    usage: 'devbox shell [<id-or-name>] [--no-reconnect] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>|--device <name>] | resume [--no-reconnect] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached',
     allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'unattached', 'cwd', 'no-reconnect', 'dry-run', 'worktree'],
     notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.', 'rm this closes only the current Devbox-owned tmux session; rm --unattached closes only detached sessions for the selected profile.', 'On connection loss (ssh exit 255) the attach offers an in-place reconnect: [Enter] retries now, [q] quits; pass --no-reconnect or set DEVBOX_SHELL_RECONNECT=0 to opt out.', 'reconnect --all opens one Forca terminal tab per detached session (needs the forca CLI + running app); this terminal resumes its own last session in place.'],
     examples: [
@@ -104,7 +104,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['profile', 'env-file'],
     summary: 'Clear the local credential env-file preference',
-    usage: 'devbox profile env-file --clear [--profile <id>] [--json]',
+    usage: 'devbox profile env-file --clear [--profile <id>|--device <name>] [--json]',
     allowedFlags: [...COMMON, 'clear']
   },
   {
@@ -122,19 +122,37 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['profile', 'shell-dir'],
     summary: 'Clear the default remote shell directory',
-    usage: 'devbox profile shell-dir --clear [--profile <id>] [--json]',
+    usage: 'devbox profile shell-dir --clear [--profile <id>|--device <name>] [--json]',
     allowedFlags: [...COMMON, 'clear']
   },
   {
     path: ['profile', 'shell-dir', 'set'],
     summary: 'Set the default remote directory for new shells',
-    usage: 'devbox profile shell-dir set <remote-dir> [--profile <id>] [--json]',
+    usage: 'devbox profile shell-dir set <remote-dir> [--profile <id>|--device <name>] [--json]',
     allowedFlags: [...COMMON, 'clear']
   },
   {
     path: ['profile', 'shell-dir', 'show'],
     summary: 'Show the default remote directory for new shells',
-    usage: 'devbox profile shell-dir show [--profile <id>] [--json]',
+    usage: 'devbox profile shell-dir show [--profile <id>|--device <name>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'device'],
+    summary: 'Clear the human-facing device alias for a profile',
+    usage: 'devbox profile device --clear [--profile <id>|--device <name>] [--json]',
+    allowedFlags: [...COMMON, 'clear']
+  },
+  {
+    path: ['profile', 'device', 'set'],
+    summary: 'Set the human-facing device alias for a profile',
+    usage: 'devbox profile device set <alias> [--profile <id>|--device <name>] [--json]',
+    allowedFlags: COMMON
+  },
+  {
+    path: ['profile', 'device', 'show'],
+    summary: 'Show the human-facing device alias for a profile',
+    usage: 'devbox profile device show [--profile <id>|--device <name>] [--json]',
     allowedFlags: COMMON
   },
   {

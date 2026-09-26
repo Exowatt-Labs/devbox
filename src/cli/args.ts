@@ -66,6 +66,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
         (commandPath[1] === 'use' ||
           (commandPath[1] === 'env-file' && commandPath[2] === 'set') ||
           (commandPath[1] === 'shell-dir' && commandPath[2] === 'set') ||
+          (commandPath[1] === 'device' && commandPath[2] === 'set') ||
           (commandPath[1] === 'ignore' && commandPath.length >= 3) ||
           (commandPath[1] === 'sync-max-entry-count' && commandPath.length >= 3) ||
           (commandPath[1] === 'sync-watch-polling-interval' && commandPath.length >= 3))

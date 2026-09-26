@@ -1,13 +1,13 @@
 import type { CommandSpec } from './args'
 
-const HUB_COMMON = ['profile', 'operation-key']
+const HUB_COMMON = ['profile', 'device', 'operation-key']
 
 export const HUB_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['init'],
     summary: 'Set up a whole Devbox workspace: this machine seeds a new hub on the remote',
     usage: 'devbox init --host <h> --user <u> --local-root <abs> [--remote-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--adopt-remote] [--no-service] [--no-pair] [--force] [--json]',
-    allowedFlags: ['host', 'user', 'port', 'profile', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'adopt-remote', 'no-service', 'no-pair', 'operation-key'],
+    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'adopt-remote', 'no-service', 'no-pair', 'operation-key'],
     notes: [
       'Hub and spoke: the remote host + remote root becomes the hub (source of truth); this machine is a spoke. Spokes only ever sync with the hub, never with each other.',
       'Defaults: --profile = the basename of --local-root sanitized to [A-Za-z0-9._-] (other characters become -, capped at 64 characters, must start alphanumeric, fallback devbox); --remote-root = <remote $HOME>/<basename>. The remote root must be empty or missing unless --adopt-remote is passed (two-way-safe: differing files become conflicts, never deletions).',
@@ -22,7 +22,7 @@ export const HUB_COMMAND_SPECS: CommandSpec[] = [
     path: ['connect'],
     summary: 'Join an existing Devbox hub from this machine as another spoke',
     usage: 'devbox connect --host <h> --user <u> --remote-root <abs> [--local-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--allow-non-empty-local] [--no-service] [--no-pair] [--force] [--json]',
-    allowedFlags: ['host', 'user', 'port', 'profile', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'allow-non-empty-local', 'no-service', 'no-pair', 'operation-key'],
+    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'allow-non-empty-local', 'no-service', 'no-pair', 'operation-key'],
     notes: [
       'The hub (remote root) must already exist; the first sync pulls it into the local root. Defaults: --profile = the basename of --remote-root sanitized to [A-Za-z0-9._-] (other characters become -, capped at 64 characters, must start alphanumeric, fallback devbox); --local-root = ~/<basename>.',
       'The local root must be empty or missing unless --allow-non-empty-local is passed. A hub that resolves to this machine is refused: Devbox never syncs local ↔ local.'
