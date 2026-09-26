@@ -38,14 +38,15 @@ export type DevboxShellSocketSelection = {
 
 export async function listOwnedDevboxShellSessions(
   profileId: string,
-  runner: DevboxSshRunner
+  runner: DevboxSshRunner,
+  timeoutMs?: number
 ): Promise<OwnedShell[]> {
   const locations: readonly DevboxShellSocket[] = [privateSocket(profileId), undefined]
   const sessions: OwnedShell[] = []
   for (const socketName of locations) {
     let output: string
     try {
-      output = await runner.command(buildDevboxShellListCommand(socketName))
+      output = await runner.command(buildDevboxShellListCommand(socketName), timeoutMs)
     } catch {
       // A missing private/default tmux server is an empty namespace. Continue
       // to the other socket so legacy sessions remain reachable.

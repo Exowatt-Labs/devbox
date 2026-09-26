@@ -12,6 +12,7 @@ import {
 } from './format-sections'
 import { renderDevboxShellReconnectAll } from './format-shell'
 import { renderShellSessionsStage } from './format-shell-sessions'
+import { renderShellDevicesStage } from './format-shell-devices'
 import { renderMutagenStage } from './format-mutagen'
 import { renderWorkspaceStage } from './format-workspace'
 import { renderPasteStage } from './format-paste'
@@ -228,6 +229,11 @@ export function formatDevboxStage(
     status = rendered.status
     body.push(...rendered.body)
     trailing = rendered.trailing
+  } else if ((command === 'shell ls' && record.scope === 'all-devices') || command === 'shell rm --unattached --all-devices') {
+    const rendered = renderShellDevicesStage(presentation, command, record)
+    if (rendered.title) {title = rendered.title}
+    status = rendered.status
+    body.push(...rendered.body)
   } else if (command === 'shell ls' || command === 'shell rm' || command === 'shell rm --all' || command === 'shell rm --unattached') {
     const rendered = renderShellSessionsStage(presentation, command, record)
     if (rendered.title) {title = rendered.title}

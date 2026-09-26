@@ -34,15 +34,16 @@ export const COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['shell'],
     summary: 'Manage persistent tmux shells on the Devbox host',
-    usage: 'devbox shell [<id-or-name>] [--no-reconnect] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>|--device <name>] | resume [--no-reconnect] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached',
-    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'unattached', 'cwd', 'no-reconnect', 'dry-run', 'worktree'],
-    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.', 'rm this closes only the current Devbox-owned tmux session; rm --unattached closes only detached sessions for the selected profile.', 'On connection loss (ssh exit 255) the attach offers an in-place reconnect: [Enter] retries now, [q] quits; pass --no-reconnect or set DEVBOX_SHELL_RECONNECT=0 to opt out.', 'reconnect --all opens one Forca terminal tab per detached session (needs the forca CLI + running app); this terminal resumes its own last session in place.'],
+    usage: 'devbox shell [<id-or-name>] [--no-reconnect] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>|--device <name>] | resume [--no-reconnect] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls [--device <name>] | rm <id-or-name> | rm this | rm --all | rm --unattached [--all-devices]',
+    allowedFlags: [...COMMON, 'name', 'list', 'kill', 'all', 'all-devices', 'unattached', 'cwd', 'no-reconnect', 'dry-run', 'worktree'],
+    notes: ['Detach with Ctrl-b d; closing the terminal window is equally safe.', 'rm this closes only the current Devbox-owned tmux session and needs no profile; rm --unattached closes only detached sessions for the selected profile.', 'Without --profile/--device, ls shows every configured device and a target is looked up across devices; a unique match on another device is used automatically.', 'On connection loss (ssh exit 255) the attach offers an in-place reconnect: [Enter] retries now, [q] quits; pass --no-reconnect or set DEVBOX_SHELL_RECONNECT=0 to opt out.', 'reconnect --all opens one Forca terminal tab per detached session (needs the forca CLI + running app); this terminal resumes its own last session in place.'],
     examples: [
       'devbox shell             # attach to the most recently used (or create session 1)',
       'devbox shell new agents  # create and attach a fresh named session',
       'devbox shell resume        # re-attach to the session this terminal last used',
       'devbox shell reconnect --all  # a Forca tab per detached session; --dry-run shows the plan',
-      'devbox shell ls          # list sessions and mark the most recently used',
+      'devbox shell ls                    # every device, grouped; * marks the most recent session', 'devbox shell ls --device macmini   # one device/profile only (stable JSON shape)',
+      'devbox shell rm --unattached --all-devices  # close detached sessions on every device', 'devbox shell rm this               # from inside a devbox shell, on any hub; needs no profile',
       'devbox shell rm agents   # close one session; use rm this or rm --unattached for lifecycle cleanup'
     ]
   },

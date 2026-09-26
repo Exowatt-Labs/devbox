@@ -16,10 +16,13 @@ function fixture() {
     shellResume: vi.fn(async (id) => { calls.push(`shell-resume:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', exitCode: 0 } }),
     shellReconnectAll: vi.fn(async (id) => { calls.push(`shell-reconnect-all:${id}`); return { profileId: id, dryRun: true, rows: [] } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
+    shellListAll: vi.fn(async () => ({ scope: 'all-devices' as const, devices: [], sessionCount: 0 })),
+    shellLocate: vi.fn(async (target) => ({ profileId: 'p1', device: 'p1', note: `devbox: shell '${target}' is on device p1 (profile p1)` })),
     shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
     shellKillCurrent: vi.fn(async (id) => { calls.push(`shell-kill-current:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', killed: true as const } }),
     shellKillAll: vi.fn(async (id) => { calls.push(`shell-kill-all:${id}`); return { profileId: id, count: 0, sessions: [], killed: true as const } }),
     shellKillUnattached: vi.fn(async (id) => { calls.push(`shell-kill-unattached:${id}`); return { profileId: id, count: 2, sessions: ['devbox-p1-2', 'devbox-p1-3'], killed: true as const } }),
+    shellKillUnattachedAll: vi.fn(async () => ({ scope: 'all-devices' as const, devices: [], count: 0 })),
     launchPhi: vi.fn(async () => ({ handle: 'phi' })),
     runConsistent: vi.fn(async (_id, job) => ({ job, attached: false })),
     openPort: vi.fn(async () => ({ localPort: 4000, remotePort: 3000 })),
@@ -111,6 +114,32 @@ describe('standalone Devbox handlers', () => {
       'terminal:terminal'
     ])
     expect(service.launchTerminal).toHaveBeenLastCalledWith('p1', '/workspace', 'terminal', ['git', 'status'])
+  })
+
+  it('uses all-device listing for a configured default but keeps explicit listing stable', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS.shell({ ...context(service, { profile: 'p1' }, [], undefined, ['ls']), profileSelection: { profileId: 'p1', profile: {} as never, source: 'configured' } })
+    expect(service.shellListAll).toHaveBeenCalledOnce()
+    expect(service.shellList).not.toHaveBeenCalled()
+  })
+
+  it('allows profile-less rm this and forwards a cross-device target note only for human output', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS.shell(context(service, {}, [], undefined, ['rm', 'this']))
+    expect(service.shellKillCurrent).toHaveBeenCalledWith(undefined)
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    await DEVBOX_HANDLERS.shell({ ...context(service, { profile: 'p1' }, [], undefined, ['worker']), profileSelection: { profileId: 'p1', profile: {} as never, source: 'configured' }, json: false })
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('devbox: shell'))
+  })
+
+  it('maps all-device detached cleanup to its dedicated service result', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    expect(service.shellKillUnattached).not.toHaveBeenCalled()
+    await DEVBOX_HANDLERS.shell({ ...context(service, {}, [], undefined, ['rm']), flags: new Map([['unattached', true], ['all-devices', true]]) })
+    expect(service.shellKillUnattachedAll).toHaveBeenCalledOnce()
   })
 
   it('prints reconnect-all then attaches the planned here session in place', async () => {

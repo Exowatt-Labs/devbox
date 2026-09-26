@@ -65,7 +65,7 @@ export async function main(
     if (!handler) {throw new Error(`Unknown command: ${parsed.commandPath.join(' ')}`)}
     const service = makeService()
     try {
-      const selection = resolveCommandProfile(parsed.commandPath, parsed.flags, process.env)
+      const selection = resolveCommandProfile(parsed.commandPath, parsed.flags, process.env, parsed.positionalArgs)
       if (selection) {
         parsed.flags.set('profile', selection.profileId)
       }
@@ -75,6 +75,7 @@ export async function main(
         cwd,
         json,
         profile: selection?.profile,
+        profileSelection: selection,
         positionalArgs: parsed.positionalArgs,
         rawArgs: parsed.passthroughArgs,
         holdForeground: parsed.commandPath.join(' ') === 'ports open' ? waitForTerminationSignal : undefined

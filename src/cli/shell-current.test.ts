@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildDevboxShellKillIfUnattachedCommand,
+  killCurrentDevboxShellLocally,
   resolveCurrentDevboxShellSession
 } from './shell-current'
 
@@ -31,6 +32,14 @@ describe('current Devbox shell resolution', () => {
       { TMUX: 'socket,123,0', TMUX_PANE: '%1' },
       () => 'one\ntwo\n'
     )).toThrow('exactly one')
+  })
+
+  it('kills the current session locally with the inherited environment', () => {
+    const env = { TMUX: '/tmp/devbox-abc,123,0', TMUX_PANE: '%9' }
+    const exec = vi.fn()
+    const result = killCurrentDevboxShellLocally(env, exec, undefined, () => 'devbox-roam-2-ansyshuge\n')
+    expect(result).toMatchObject({ profileId: 'roam', id: 2, name: 'ansyshuge', killed: true })
+    expect(exec).toHaveBeenCalledWith('tmux', ['kill-session', '-t', 'devbox-roam-2-ansyshuge'], expect.objectContaining({ env }))
   })
 
   it('emits server-side evidence before killing the exact last-session target', () => {

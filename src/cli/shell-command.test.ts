@@ -20,7 +20,7 @@ describe('devbox shell verb parser', () => {
       const parsed = parseArgs(argv)
       expect(() => validateCommandAndFlags(COMMAND_SPECS, parsed), argv.join(' ')).not.toThrow()
     }
-    expect(command(['shell', 'rm', '--unattached'])).toEqual({ verb: 'remove', all: false, unattached: true })
+    expect(command(['shell', 'rm', '--unattached'])).toEqual({ verb: 'remove', all: false, unattached: true, allDevices: false })
   })
 
   it('parses bare attach, new, id/name attach, ls, rm, and rm --all', () => {
@@ -31,17 +31,18 @@ describe('devbox shell verb parser', () => {
     expect(command(['shell', '12'])).toEqual({ verb: 'attach', target: '12', noReconnect: false })
     expect(command(['shell', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false })
     expect(command(['shell', 'ls'])).toEqual({ verb: 'list' })
-    expect(command(['shell', 'rm', '12'])).toEqual({ verb: 'remove', target: '12', all: false })
-    expect(command(['shell', 'rm', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false })
-    expect(command(['shell', 'rm', '--all'])).toEqual({ verb: 'remove', all: true })
-    expect(command(['shell', 'rm', '--unattached'])).toEqual({ verb: 'remove', all: false, unattached: true })
+    expect(command(['shell', 'rm', '12'])).toEqual({ verb: 'remove', target: '12', all: false, allDevices: false })
+    expect(command(['shell', 'rm', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false, allDevices: false })
+    expect(command(['shell', 'rm', '--all'])).toEqual({ verb: 'remove', all: true, allDevices: false })
+    expect(command(['shell', 'rm', '--unattached'])).toEqual({ verb: 'remove', all: false, unattached: true, allDevices: false })
+    expect(command(['shell', 'rm', '--unattached', '--all-devices'])).toEqual({ verb: 'remove', all: false, unattached: true, allDevices: true })
   })
 
   it('keeps the v0.1.5 flag forms as hidden aliases', () => {
     expect(command(['shell', '--name', 'agents'])).toEqual({ verb: 'attach', target: 'agents', noReconnect: false })
     expect(command(['shell', '--list'])).toEqual({ verb: 'list' })
-    expect(command(['shell', '--kill', '12'])).toEqual({ verb: 'remove', target: '12', all: false })
-    expect(command(['shell', '--kill', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false })
+    expect(command(['shell', '--kill', '12'])).toEqual({ verb: 'remove', target: '12', all: false, allDevices: false })
+    expect(command(['shell', '--kill', 'this'])).toEqual({ verb: 'remove', target: 'this', all: false, allDevices: false })
   })
 
   it('parses reconnect, resume, and reconnect flags', () => {
@@ -62,6 +63,7 @@ describe('devbox shell verb parser', () => {
     expect(() => command(['shell', 'rm', 'one', '--all'])).toThrow('Usage: devbox shell rm')
     expect(() => command(['shell', 'rm', 'this', '--unattached'])).toThrow('Usage: devbox shell rm')
     expect(() => command(['shell', 'rm', '--all', '--unattached'])).toThrow('cannot be combined')
+    expect(() => command(['shell', 'rm', '--all', '--all-devices'])).toThrow('Usage: devbox shell rm')
     expect(() => command(['shell', 'rm', '--unattached', '--name', 'one'])).toThrow('cannot be combined')
     expect(() => command(['shell', '--unattached'])).toThrow('Usage: devbox shell rm --unattached')
     expect(() => command(['shell', 'ls', '--unattached'])).toThrow('only supported without')

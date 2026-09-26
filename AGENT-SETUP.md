@@ -397,3 +397,14 @@ After setup, paste these six facts (from `--json` where possible):
 4. **Daemon:** `origin` and whether it is running (`service` + `true` is expected).
 5. **Sessions:** count and every `topology` (all should be `spoke-to-hub`; verdict `ok`).
 6. **Next command:** the command you will run, normally `db shell` or `db status`.
+
+### Multiple devices and local shell cleanup
+
+When more than one profile is configured, `db shell ls` (without `--profile` or
+`--device`) groups sessions by SSH device and marks the overall most recent session.
+Targets are searched across devices; a unique match on another hub is selected and
+reported. Use `--device <alias>` when a numeric/name target is ambiguous. Detached
+cleanup can stay scoped (`db shell rm --unattached --device <alias>`) or cover every
+hub (`db shell rm --unattached --all-devices`). From inside any Devbox tmux shell,
+`db shell rm this` kills the current local tmux session and does not require a
+self-profile or self-SSH connection.
