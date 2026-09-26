@@ -136,6 +136,43 @@ its own profile (`--profile`/`--device`) pointing at the same `--local-root`; De
 tracks each hub relationship independently and only refuses local↔local and
 spoke-chained topologies, never "this root already has a hub."
 
+Two more things learned on the first real Mac mini hub (2026-09-26):
+
+- macOS ssh/login sessions default to a **256 soft file-descriptor limit** (hard limit
+  unlimited). Preflight accepts that on darwin as long as the hard limit meets the
+  budget, but real workloads (phi, node, watchers) will still hit `EMFILE` at 256. Raise
+  it persistently once with a LaunchDaemon, then new ssh sessions inherit 65536:
+
+  ```sh
+  sudo tee /Library/LaunchDaemons/limit.maxfiles.plist >/dev/null <<'EOF'
+  <?xml version="1.0" encoding="UTF-8"?>
+  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+  <plist version="1.0"><dict>
+    <key>Label</key><string>limit.maxfiles</string>
+    <key>ProgramArguments</key><array><string>launchctl</string><string>limit</string><string>maxfiles</string><string>65536</string><string>200000</string></array>
+    <key>RunAtLoad</key><true/>
+  </dict></plist>
+  EOF
+  sudo chown root:wheel /Library/LaunchDaemons/limit.maxfiles.plist
+  sudo launchctl limit maxfiles 65536 200000
+  sudo launchctl bootstrap system /Library/LaunchDaemons/limit.maxfiles.plist
+  ```
+
+- **`db init` creates the new profile with an empty exclude list.** On a large local root
+  that means the path inventory and the first sync walk every `node_modules/`, `.git/`,
+  `.venv/`, … (one superrepo overflowed the inventory buffer and would have shipped all of
+  it to the hub). When a second hub shares a local root that already has a tuned profile,
+  replay that profile's excludes **before** pairing — `db init` will stop at `preflight`
+  if the inventory is too large, which is your cue:
+
+  ```sh
+  args=(); while IFS= read -r p; do args+=("$p"); done \
+    < <(jq -r '.sync.excludes[]' ~/.local/state/devbox/profiles/<existing>.json)
+  db profile ignore add "${args[@]}" --profile <new>
+  db profile sync-watch-polling-interval set 60 --profile <new>
+  db pair --profile <new> && db mutagen setup --profile <new>
+  ```
+
 ## 4. Path A — `db init` (seed a new hub)
 
 Use this on the machine whose files are the seed. Placeholders are always shown in
