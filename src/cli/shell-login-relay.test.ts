@@ -57,7 +57,9 @@ describe('local login relay', () => {
       expect(relay.boundPorts()).toEqual([port])
       await expect(fetchText(port, '/callback?code=ok')).resolves.toMatchObject({ status: 200, body: 'login-ok' })
       expect(relay.boundPorts()).toEqual([])
-      expect(lines[0]).toContain(`device=exodell port=${port} path=/callback status=200`)
+      expect(lines.find((line) => line.includes('path=/callback'))).toContain(`device=exodell port=${port} path=/callback status=200`)
+      expect(lines.some((line) => line.includes(`event port=${port} up=true`))).toBe(true)
+      expect(lines.some((line) => line.includes(`port=${port} released`))).toBe(true)
     } finally {
       await relay.stop()
     }
