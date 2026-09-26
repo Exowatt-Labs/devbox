@@ -54,8 +54,9 @@ local↔local and spoke-chained hubs are still rejected. The release also adds a
 `--device <name>` flag as an alias for `--profile` (both may be passed only if they
 agree), resolved by profile ID first and then by the new optional per-profile `device`
 alias field (`devbox profile device set|show|--clear`, mirroring `profile shell-dir`);
-credential env staging moved from `/dev/shm` (Linux-only tmpfs) to `/tmp` on every hub
-platform, still written with mode 600 through an atomic rename.
+credential env staging keeps tmpfs `/dev/shm` on Linux hubs and, on macOS hubs only,
+uses the per-user private temp dir (`getconf DARWIN_USER_TEMP_DIR`, mode 0700), still
+written with mode 600 through an atomic rename.
 
 ### Devbox 0.3.1 release notes
 
