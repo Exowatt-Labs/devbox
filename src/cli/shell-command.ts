@@ -1,14 +1,14 @@
 import { CliArgumentError, type FlagValue } from './args'
 
 export type DevboxShellCommand =
-  | { verb: 'attach'; target?: string; noReconnect: boolean }
-  | { verb: 'new'; name?: string; cwd?: string; noReconnect: boolean }
-  | { verb: 'resume'; noReconnect: boolean }
+  | { verb: 'attach'; target?: string; noReconnect: boolean; noLoginRelay: boolean }
+  | { verb: 'new'; name?: string; cwd?: string; noReconnect: boolean; noLoginRelay: boolean }
+  | { verb: 'resume'; noReconnect: boolean; noLoginRelay: boolean }
   | { verb: 'reconnect-all'; dryRun: boolean; worktree?: string }
   | { verb: 'list' }
   | { verb: 'remove'; target?: string; all: boolean; unattached?: boolean }
 
-const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>|--device <name>] | resume [--no-reconnect] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached'
+const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | resume [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached'
 
 /**
  * Parse the shell-only verbs while keeping the top-level CLI parser small.
@@ -22,6 +22,7 @@ export function parseDevboxShellCommand(
   const all = readBooleanFlag(flags, 'all')
   const unattached = readBooleanFlag(flags, 'unattached')
   const noReconnect = readBooleanFlag(flags, 'no-reconnect')
+  const noLoginRelay = readBooleanFlag(flags, 'no-login-relay')
   const dryRun = readBooleanFlag(flags, 'dry-run')
   const name = readValueFlag(flags, 'name', '--name requires a value.')
   const kill = readValueFlag(flags, 'kill', '--kill requires a session name.')
@@ -31,10 +32,10 @@ export function parseDevboxShellCommand(
   if (name !== undefined && kill !== undefined) {
     throw new CliArgumentError('devbox shell --kill cannot be combined with --name.')
   }
-  if (list && (name !== undefined || kill !== undefined || all || unattached || cwd !== undefined || noReconnect || dryRun || worktree !== undefined)) {
+  if (list && (name !== undefined || kill !== undefined || all || unattached || cwd !== undefined || noReconnect || noLoginRelay || dryRun || worktree !== undefined)) {
     throw new CliArgumentError('devbox shell --list cannot be combined with --name, --kill, --all, --unattached, --cwd, or reconnect flags.')
   }
-  if (unattached && (name !== undefined || kill !== undefined || all || cwd !== undefined || noReconnect || dryRun || worktree !== undefined)) {
+  if (unattached && (name !== undefined || kill !== undefined || all || cwd !== undefined || noReconnect || noLoginRelay || dryRun || worktree !== undefined)) {
     throw new CliArgumentError('devbox shell --unattached cannot be combined with --name, --kill, --all, --cwd, or reconnect flags.')
   }
 
@@ -47,10 +48,10 @@ export function parseDevboxShellCommand(
     if (unattached) {throw new CliArgumentError('Usage: devbox shell rm --unattached')}
     if (name !== undefined) {
       if (cwd !== undefined) {throw new CliArgumentError("--cwd is only supported with 'devbox shell new'.")}
-      return { verb: 'attach', target: name, noReconnect }
+      return { verb: 'attach', target: name, noReconnect, noLoginRelay }
     }
     if (cwd !== undefined) {throw new CliArgumentError("--cwd is only supported with 'devbox shell new'.")}
-    return { verb: 'attach', noReconnect }
+    return { verb: 'attach', noReconnect, noLoginRelay }
   }
 
   if (list || name !== undefined || kill !== undefined || (cwd !== undefined && verb !== 'new') || (unattached && verb !== 'rm')) {
@@ -60,23 +61,23 @@ export function parseDevboxShellCommand(
   switch (verb) {
     case 'resume':
       if (rest.length > 0 || all || dryRun || worktree !== undefined) {throw new CliArgumentError(`${SHELL_USAGE}`)}
-      return { verb: 'resume', noReconnect }
+      return { verb: 'resume', noReconnect, noLoginRelay }
     case 'reconnect':
       if (rest.length > 0) {throw new CliArgumentError(`${SHELL_USAGE}`)}
       if (all) {
-        if (noReconnect) {throw new CliArgumentError('--no-reconnect is not supported with reconnect --all.')}
+        if (noReconnect || noLoginRelay) {throw new CliArgumentError('--no-reconnect and --no-login-relay are not supported with reconnect --all.')}
         return { verb: 'reconnect-all', dryRun, ...(worktree === undefined ? {} : { worktree }) }
       }
       if (dryRun || worktree !== undefined) {throw new CliArgumentError('--dry-run and --worktree require `devbox shell reconnect --all`.')}
-      return { verb: 'resume', noReconnect }
+      return { verb: 'resume', noReconnect, noLoginRelay }
     case 'ls':
-      if (rest.length > 0 || all || noReconnect || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell ls [--json]')}
+      if (rest.length > 0 || all || noReconnect || noLoginRelay || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell ls [--json]')}
       return { verb: 'list' }
     case 'new':
       if (rest.length > 1 || all || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell new [name] [--cwd <remote-dir>] [--no-reconnect]')}
-      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }), noReconnect }
+      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }), noReconnect, noLoginRelay }
     case 'rm':
-      if (rest.length > 1 || (all && rest.length > 0) || (unattached && rest.length > 0) || (all && unattached) || noReconnect || dryRun || worktree !== undefined) {
+      if (rest.length > 1 || (all && rest.length > 0) || (unattached && rest.length > 0) || (all && unattached) || noReconnect || noLoginRelay || dryRun || worktree !== undefined) {
         throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all | --unattached | this')
       }
       if (all) {return { verb: 'remove', all: true }}
@@ -85,7 +86,7 @@ export function parseDevboxShellCommand(
       return { verb: 'remove', target: rest[0], all: false }
     default:
       if (rest.length > 0 || all || dryRun || worktree !== undefined) {throw new CliArgumentError(SHELL_USAGE)}
-      return { verb: 'attach', target: verb, noReconnect }
+      return { verb: 'attach', target: verb, noReconnect, noLoginRelay }
   }
 }
 

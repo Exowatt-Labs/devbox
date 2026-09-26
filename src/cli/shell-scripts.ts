@@ -13,7 +13,8 @@ export function buildDevboxShellAttachCommand(
   sessionName: string,
   remoteCwd: string,
   profileId?: string,
-  socketName?: string
+  socketName?: string,
+  relay?: { watcherScript: string }
 ): string {
   const source = profileId === undefined ? '' : ` ${shellEscape(buildDevboxShellSourceCommand(profileId))}`
   const tmux = buildDevboxTmuxInvocation(socketName, true)
@@ -24,6 +25,7 @@ export function buildDevboxShellAttachCommand(
     `session=${shellEscape(sessionName)}`,
     `cwd=${shellEscape(remoteCwd)}`,
     ...buildDevboxSessionEnsureScript(tmux, create, 'cwd', socketName),
+    ...(relay === undefined ? [] : [`(bash -c ${shellEscape(relay.watcherScript)}) </dev/null >/dev/null 2>&1 &`]),
     `exec ${tmux} attach-session -t "$session"`
   ].join('\n')
 }

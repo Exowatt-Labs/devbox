@@ -15,6 +15,7 @@ export type DevboxShellInteractiveOptions = {
   stream?: TerminalMarkerStream
   env?: NodeJS.ProcessEnv
   terminalMarkers?: boolean
+  remoteForwards?: readonly string[]
   run?: typeof runSystemSshInteractive
 }
 
@@ -40,7 +41,11 @@ export async function runDevboxShellInteractive(
   }
   writeTerminalMarker(stream, attachMarker, env)
   try {
-    return await (options.run ?? runSystemSshInteractive)(endpoint, remoteCommand)
+    const sshOptions = {
+      ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.remoteForwards === undefined ? {} : { remoteForwards: options.remoteForwards })
+    }
+    return await (options.run ?? runSystemSshInteractive)(endpoint, remoteCommand, sshOptions)
   } finally {
     let detachMarker: string | undefined
     try {

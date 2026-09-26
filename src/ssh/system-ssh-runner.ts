@@ -7,7 +7,7 @@ export function buildSystemSshArgv(
   endpoint: SshEndpoint,
   remoteCommand: string,
   timeoutMs = DEFAULT_SSH_TIMEOUT_MS,
-  options: { pty?: boolean } = {}
+  options: { pty?: boolean; remoteForwards?: readonly string[] } = {}
 ): string[] {
   const timeout = normalizeTimeout(timeoutMs)
   validateEndpoint(endpoint)
@@ -26,8 +26,9 @@ export function buildSystemSshArgv(
     'ForwardAgent=no',
     '-o',
     'ForwardX11=no',
-    '-o',
-    'ClearAllForwardings=yes',
+    ...(options.remoteForwards && options.remoteForwards.length > 0
+      ? ['-o', 'ExitOnForwardFailure=no']
+      : ['-o', 'ClearAllForwardings=yes']),
     '-o',
     `ConnectTimeout=${Math.max(1, Math.ceil(timeout / 1000))}`
   ]
@@ -37,6 +38,10 @@ export function buildSystemSshArgv(
   for (const option of endpoint.extraOptions ?? []) {
     assertNoNul(option, 'SSH option')
     args.push('-o', option)
+  }
+  for (const forward of options.remoteForwards ?? []) {
+    assertValidRemoteForward(forward)
+    args.push('-R', forward)
   }
   args.push('-p', String(endpoint.port), '--', `${endpoint.username}@${endpoint.host}`, remoteCommand)
   return args
@@ -65,11 +70,14 @@ export function createSystemSshRunner(
 export function spawnSystemSshInteractive(
   endpoint: SshEndpoint,
   remoteCommand: string,
-  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string; remoteForwards?: readonly string[] } = {}
 ): ChildProcess {
   const sshBinary = options.sshBinary ?? 'ssh'
   assertNoNul(sshBinary, 'SSH binary')
-  return spawn(sshBinary, buildSystemSshArgv(endpoint, remoteCommand, undefined, { pty: true }), {
+  return spawn(sshBinary, buildSystemSshArgv(endpoint, remoteCommand, undefined, {
+    pty: true,
+    remoteForwards: options.remoteForwards
+  }), {
     env: options.env,
     stdio: 'inherit',
     windowsHide: true
@@ -79,7 +87,7 @@ export function spawnSystemSshInteractive(
 export function runSystemSshInteractive(
   endpoint: SshEndpoint,
   remoteCommand: string,
-  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string; remoteForwards?: readonly string[] } = {}
 ): Promise<number> {
   const child = spawnSystemSshInteractive(endpoint, remoteCommand, options)
   return new Promise((resolve, reject) => {
@@ -221,6 +229,13 @@ function validateEndpoint(endpoint: SshEndpoint): void {
 function assertNoNul(value: string | undefined, label: string): void {
   if (value?.includes('\0')) {
     throw new Error(`${label} must not contain NUL`)
+  }
+}
+
+function assertValidRemoteForward(value: string): void {
+  assertNoNul(value, 'SSH remote forward')
+  if (value.length === 0 || /\s/u.test(value)) {
+    throw new Error('SSH remote forward must not contain whitespace or be empty')
   }
 }
 
