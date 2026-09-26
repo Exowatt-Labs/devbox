@@ -65,7 +65,7 @@ export function createSystemSshRunner(
 export function spawnSystemSshInteractive(
   endpoint: SshEndpoint,
   remoteCommand: string,
-  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string; remoteForwards?: readonly string[] } = {}
 ): ChildProcess {
   const sshBinary = options.sshBinary ?? 'ssh'
   assertNoNul(sshBinary, 'SSH binary')
@@ -79,7 +79,7 @@ export function spawnSystemSshInteractive(
 export function runSystemSshInteractive(
   endpoint: SshEndpoint,
   remoteCommand: string,
-  options: { env?: NodeJS.ProcessEnv; sshBinary?: string } = {}
+  options: { env?: NodeJS.ProcessEnv; sshBinary?: string; remoteForwards?: readonly string[] } = {}
 ): Promise<number> {
   const child = spawnSystemSshInteractive(endpoint, remoteCommand, options)
   return new Promise((resolve, reject) => {

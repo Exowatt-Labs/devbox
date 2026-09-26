@@ -136,6 +136,10 @@ its own profile (`--profile`/`--device`) pointing at the same `--local-root`; De
 tracks each hub relationship independently and only refuses local↔local and
 spoke-chained topologies, never "this root already has a hub."
 
+### Running db on the hub itself
+
+For a hub that also runs Devbox, copy the spoke's profile JSON to `~/.local/state/devbox/profiles/` on the hub. Commands whose endpoint is the hub itself run locally without SSH; only shell commands are meaningful there.
+
 Two more things learned on the first real Mac mini hub (2026-09-26):
 
 - macOS ssh/login sessions default to a **256 soft file-descriptor limit** (hard limit
