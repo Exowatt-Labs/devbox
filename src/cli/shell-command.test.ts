@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parseArgs } from './args'
+import { parseArgs, validateCommandAndFlags } from './args'
 import { parseDevboxShellCommand } from './shell-command'
+import { COMMAND_SPECS } from './specs'
 
 function command(argv: string[]) {
   const parsed = parseArgs(argv)
@@ -8,6 +9,20 @@ function command(argv: string[]) {
 }
 
 describe('devbox shell verb parser', () => {
+  it('accepts the bare shell boolean flags at the top-level validator (regression: --unattached demanded a value)', () => {
+    for (const argv of [
+      ['shell', 'rm', '--unattached'],
+      ['shell', 'rm', '--all'],
+      ['shell', 'ls', '--json'],
+      ['shell', 'reconnect', '--all', '--dry-run'],
+      ['shell', 'resume', '--no-reconnect']
+    ]) {
+      const parsed = parseArgs(argv)
+      expect(() => validateCommandAndFlags(COMMAND_SPECS, parsed), argv.join(' ')).not.toThrow()
+    }
+    expect(command(['shell', 'rm', '--unattached'])).toEqual({ verb: 'remove', all: false, unattached: true })
+  })
+
   it('parses bare attach, new, id/name attach, ls, rm, and rm --all', () => {
     expect(command(['shell'])).toEqual({ verb: 'attach', noReconnect: false })
     expect(command(['shell', 'new'])).toEqual({ verb: 'new', noReconnect: false })
