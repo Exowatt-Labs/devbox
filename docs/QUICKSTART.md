@@ -362,6 +362,10 @@ remote host. Every invocation enters a shell: bare `shell` attaches to the most 
 used session, or creates session `1` when the profile has none. Sessions survive network
 drops and closed terminal windows; use `Ctrl-b d` to detach cleanly.
 
+### Running db on the hub itself
+
+Copy the spoke's profile JSON to `~/.local/state/devbox/profiles/` on the hub. When a profile endpoint is the hub itself, Devbox runs its commands locally without SSH; only shell commands are meaningful there.
+
 ```sh
 devbox shell             # attach to MRU, or create and attach session 1
 devbox shell new         # create the next fresh session and attach
