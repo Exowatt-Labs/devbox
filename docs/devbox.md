@@ -627,6 +627,19 @@ devbox profile use <id>
 devbox profile use --clear
 ```
 
+The same default can be set by device alias. `devbox device --default <alias>` resolves
+the alias (or a profile id; ids win, as with `--device`) and stores that profile as the
+default exactly like `profile use <id>`; an unknown alias fails with the list of known
+devices. `devbox device` (or `device ls`) lists alias, profile id and user@host with `*`
+on the default (`--json` mirrors `profile list`), `devbox device --default` or
+`devbox device default` shows the current default, and `devbox device --clear-default`
+clears it like `profile use --clear`.
+
+```bash
+devbox device --default aws
+devbox shell new agents   # routes to aws with no --profile/--device
+```
+
 ### Lifecycle and status
 
 ```bash
@@ -661,7 +674,7 @@ devbox shell <id-or-name> [--no-reconnect] [--profile <id>] # attach an existing
 devbox shell resume [--no-reconnect] [--profile <id>] # resume this terminal's last shell
 devbox shell reconnect [--profile <id>] # resume (alias for reconnect without --all)
 devbox shell reconnect --all [--dry-run] [--worktree <selector>] [--profile <id>] # reopen detached shells
-devbox shell ls [--profile <id>] [--json]             # list and mark MRU
+devbox shell ls [--profile <id>] [--refresh] [--json] # list and mark MRU
 devbox shell rm <id-or-name> [--profile <id>]         # close one
 devbox shell rm this [--profile <id>]                 # close the current session
 devbox shell rm --unattached [--profile <id>]         # close detached sessions only

@@ -13,10 +13,13 @@ import {
 import { renderDevboxShellReconnectAll } from './format-shell'
 import { renderShellSessionsStage } from './format-shell-sessions'
 import { renderShellDevicesStage } from './format-shell-devices'
+import { renderShellLsStatic } from './format-shell-ls'
+import { unicodeEnabled } from './presentation-ansi'
 import { renderMutagenStage } from './format-mutagen'
 import { renderWorkspaceStage } from './format-workspace'
 import { renderPasteStage } from './format-paste'
 import { renderProfileCreateStage } from './format-profile-create'
+import { renderDeviceStage } from './format-device'
 import { createPresentation, type PresentationOptions } from './presentation'
 
 export function formatDevboxStage(
@@ -27,6 +30,9 @@ export function formatDevboxStage(
 ): string {
   const presentation = createPresentation(options)
   const record = asRecord(value)
+  if (command === 'shell ls' && record.scope === 'all-devices') {
+    return renderShellLsStatic(presentation, record, (options.isTTY ?? options.output?.isTTY ?? process.stdout.isTTY) === true && unicodeEnabled(options))
+  }
   const body: string[] = []
   let title = commandTitle(command)
   let status = resultStatus(record, command)
@@ -112,6 +118,12 @@ export function formatDevboxStage(
         })
       ))
     }
+  } else if (command === 'device ls' || command === 'device default') {
+    const rendered = renderDeviceStage(presentation, command, record)
+    title = rendered.title
+    status = rendered.status
+    body.push(...rendered.body)
+    trailing = rendered.trailing
   } else if (command.startsWith('profile device')) {
     body.push(keyValue(presentation, 'Device alias', {
       profile: stringValue(record.profileId),
@@ -232,8 +244,8 @@ export function formatDevboxStage(
     status = rendered.status
     body.push(...rendered.body)
     trailing = rendered.trailing
-  } else if ((command === 'shell ls' && record.scope === 'all-devices') || command === 'shell rm --unattached --all-devices') {
-    const rendered = renderShellDevicesStage(presentation, command, record)
+  } else if (command === 'shell rm --unattached --all-devices') {
+    const rendered = renderShellDevicesStage(presentation, record)
     if (rendered.title) {title = rendered.title}
     status = rendered.status
     body.push(...rendered.body)

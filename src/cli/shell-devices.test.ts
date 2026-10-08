@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import type { DevboxShellListResult } from './shell-sessions'
-import { groupDevboxProfilesByDevice, listDevboxShellSessionsEverywhere } from './shell-devices'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { groupDevboxProfilesByDevice, listDevboxShellSessionsEverywhere, type DevboxDeviceGroup } from './shell-devices'
+import { createDevboxShellProbeCache } from './shell-probe-cache'
 
 function profile(id: string, host: string, device?: string): DevboxProfileV1 {
   return {
@@ -31,17 +35,72 @@ describe('device-aware shell inventory', () => {
     expect(groups[0]?.profiles.map((item) => item.id)).toEqual(['roam', 'exowatt'])
   })
 
-  it('lists every profile concurrently, preserving unreachable errors and global recency', async () => {
-    const profiles = [profile('roam', 'host-a', 'exodell'), profile('macmini', 'host-b')]
+  it('probes each shared endpoint once, preserving unreachable errors and global recency', async () => {
+    const profiles = [profile('roam', 'host-a', 'exodell'), profile('exowatt', 'host-a', 'exodell'), profile('macmini', 'host-b')]
     const groups = groupDevboxProfilesByDevice(profiles, 'roam')
-    const list = vi.fn(async (id: string) => {
-      if (id === 'macmini') {throw new Error('connection refused\nextra')}
-      return listed(id, 2, 200)
+    const probe = vi.fn(async (group: DevboxDeviceGroup) => {
+      if (group.host === 'host-b') {throw new Error('connection refused\nextra')}
+      return new Map(group.profiles.map((item) => [item.id, item.id === 'roam' ? listed('roam', 2, 200) : { profileId: item.id, mostRecentId: null, sessions: [] }]))
     })
-    const result = await listDevboxShellSessionsEverywhere({ groups, defaultProfileId: 'roam', list })
-    expect(list).toHaveBeenCalledTimes(2)
+    const result = await listDevboxShellSessionsEverywhere({ groups, defaultProfileId: 'roam', probe })
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(probe.mock.calls.map(([group]) => group.profiles.map((item) => item.id))).toEqual([['roam', 'exowatt'], ['macmini']])
     expect(result.sessionCount).toBe(1)
+    expect(result.unreachableCount).toBe(1)
     expect(result.mostRecent).toMatchObject({ profileId: 'roam', device: 'exodell', id: 2 })
+    expect(result.devices[0]).toMatchObject({ device: 'exodell', default: true, status: 'ok' })
+    expect(result.devices[1]).toMatchObject({ device: 'macmini', status: 'unreachable', error: 'connection refused' })
     expect(result.devices[1]?.profiles[0]).toMatchObject({ profileId: 'macmini', reachable: false, error: 'connection refused' })
+  })
+
+  it('probes devices in parallel so the slowest host bounds the wall time', async () => {
+    const groups = groupDevboxProfilesByDevice([profile('a', 'host-a'), profile('b', 'host-b'), profile('c', 'host-c')])
+    let inFlight = 0
+    let peak = 0
+    const probe = vi.fn(async (group: DevboxDeviceGroup) => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      inFlight -= 1
+      return new Map([[group.profiles[0]!.id, { profileId: group.profiles[0]!.id, mostRecentId: null, sessions: [] }]])
+    })
+    const started = Date.now()
+    const result = await listDevboxShellSessionsEverywhere({ groups, probe })
+    expect(peak).toBe(3)
+    expect(Date.now() - started).toBeLessThan(170)
+    expect(result.elapsedMs).toBeLessThan(170)
+    expect(result.devices.every((device) => device.status === 'ok' && device.elapsedMs >= 50)).toBe(true)
+  })
+
+  it('skips a recently unreachable host until --refresh, and reports progress per device', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'devbox-shell-ls-')), 'shell-ls-unreachable.json')
+    let now = 5_000_000
+    const cache = createDevboxShellProbeCache(file, { now: () => now })
+    const groups = groupDevboxProfilesByDevice([profile('exowatt', 'dead-host', 'exodell'), profile('macmini', 'live-host')])
+    const probe = vi.fn(async (group: DevboxDeviceGroup) => {
+      if (group.host === 'dead-host') {throw new Error('connect timed out after 3.0 s')}
+      return new Map([['macmini', { profileId: 'macmini', mostRecentId: null, sessions: [] }]])
+    })
+    await listDevboxShellSessionsEverywhere({ groups, probe, cache, now: () => now })
+    expect(probe).toHaveBeenCalledTimes(2)
+    now += 12_000
+    const events: string[] = []
+    const second = await listDevboxShellSessionsEverywhere({ groups, probe, cache, now: () => now, onProgress: (event) => {
+      events.push(event.type === 'done' ? `done:${event.device.device}:${event.device.status}` : event.type === 'plan' ? 'plan' : `${event.type}:${event.group.device}`)
+    } })
+    expect(probe).toHaveBeenCalledTimes(3)
+    expect(second.devices[0]).toMatchObject({ device: 'exodell', status: 'skipped', elapsedMs: 0, error: 'skipped: unreachable 12 s ago, --refresh to retry', unreachableAt: 5_000_000 })
+    expect(events[0]).toBe('plan')
+    expect(events.toSorted()).toEqual(['done:exodell:skipped', 'done:macmini:ok', 'plan', 'start:macmini'])
+    await listDevboxShellSessionsEverywhere({ groups, probe, cache, now: () => now, refresh: true })
+    expect(probe).toHaveBeenCalledTimes(5)
+  })
+
+  it('keeps the shell ls JSON shape backward compatible and only adds fields', async () => {
+    const groups = groupDevboxProfilesByDevice([profile('roam', 'host-a', 'exodell')], 'roam')
+    const result = await listDevboxShellSessionsEverywhere({ groups, defaultProfileId: 'roam', probe: async () => new Map([['roam', listed('roam', 1, 100)]]) })
+    expect(Object.keys(result).toSorted()).toEqual(['defaultProfileId', 'devices', 'elapsedMs', 'mostRecent', 'scope', 'sessionCount', 'unreachableCount'])
+    expect(Object.keys(result.devices[0]!).toSorted()).toEqual(['default', 'device', 'elapsedMs', 'host', 'port', 'profiles', 'status', 'username'])
+    expect(Object.keys(result.devices[0]!.profiles[0]!).toSorted()).toEqual(['default', 'device', 'mostRecentId', 'profileId', 'reachable', 'sessions'])
   })
 })

@@ -6,11 +6,12 @@ const SHELL_COMMON = ['profile', 'device', 'operation-key']
 export const SHELL_COMMAND_SPEC: CommandSpec = {
   path: ['shell'],
   summary: 'Manage persistent tmux shells on the Devbox host',
-  usage: 'devbox shell [<id-or-name>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | resume [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls [--device <name>] | rm <id-or-name> | rm this | rm --all | rm --unattached [--all-devices]',
-  allowedFlags: [...SHELL_COMMON, 'name', 'list', 'kill', 'all', 'all-devices', 'unattached', 'cwd', 'no-reconnect', 'no-login-relay', 'dry-run', 'worktree'],
+  usage: 'devbox shell [<id-or-name>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | resume [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls [--device <name>] [--refresh] | rm <id-or-name> | rm this | rm --all | rm --unattached [--all-devices]',
+  allowedFlags: [...SHELL_COMMON, 'name', 'list', 'kill', 'all', 'all-devices', 'unattached', 'cwd', 'no-reconnect', 'no-login-relay', 'dry-run', 'worktree', 'refresh'],
   notes: [
     'Detach with Ctrl-b d; closing the terminal window is equally safe.',
     'Without --profile/--device, ls shows every configured device (profiles sharing one SSH endpoint are grouped under that device) and a target is looked up across devices; a unique match on another device is used automatically.',
+    'ls probes each SSH endpoint once, in parallel, in one round trip (3 s connect / 5 s cap; 10 s through a ProxyCommand, longer while it wakes a stopped box). A device that just failed is skipped for 60 s; --refresh probes it anyway.',
     'rm this closes only the current Devbox-owned tmux session, works on any hub and needs no profile; rm --unattached closes only detached sessions for the selected profile (add --all-devices to sweep every device).',
     'While attached, OAuth logins started on the hub (phi `/login anthropic`, Codex) complete from the local browser: the callback on localhost:53692/1455/1456 is relayed to the hub only while a login is in progress; `--no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0` disables it.',
     'On connection loss (ssh exit 255) the attach offers an in-place reconnect: [Enter] retries now, [q] quits; pass --no-reconnect or set DEVBOX_SHELL_RECONNECT=0 to opt out.',

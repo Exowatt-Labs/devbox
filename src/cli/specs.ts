@@ -1,6 +1,7 @@
 import type { CommandSpec } from './args'
 import { HUB_COMMAND_SPECS } from './specs-hub'
 import { SHELL_COMMAND_SPEC } from './specs-shell'
+import { DEVICE_COMMAND_SPECS } from './specs-device'
 
 const COMMON = ['profile', 'device', 'operation-key']
 const JSON = ['profile', 'device', 'operation-key']
@@ -76,6 +77,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     usage: 'devbox ports open [--profile <id>] --remote-port <port> [--public] [--label <text>] (foreground; Ctrl-C closes)',
     allowedFlags: [...COMMON, 'remote-port', 'public', 'label']
   },
+  ...DEVICE_COMMAND_SPECS,
   {
     path: ['profile', 'list'],
     summary: 'List saved Devbox profiles and the default',

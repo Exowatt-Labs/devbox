@@ -16,7 +16,7 @@ function fixture() {
     shellResume: vi.fn(async (id) => { calls.push(`shell-resume:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', exitCode: 0 } }),
     shellReconnectAll: vi.fn(async (id) => { calls.push(`shell-reconnect-all:${id}`); return { profileId: id, dryRun: true, rows: [] } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
-    shellListAll: vi.fn(async () => ({ scope: 'all-devices' as const, devices: [], sessionCount: 0 })),
+    shellListAll: vi.fn(async () => ({ scope: 'all-devices' as const, devices: [], sessionCount: 0, unreachableCount: 0, elapsedMs: 0 })),
     shellLocate: vi.fn(async (target) => ({ profileId: 'p1', device: 'p1', note: `devbox: shell '${target}' is on device p1 (profile p1)` })),
     shellKill: vi.fn(async (id, name) => { calls.push(`shell-kill:${id}:${name}`); return { profileId: id, id: 1, sessionName: `devbox-p1-1-${name}`, name, killed: true as const } }),
     shellKillCurrent: vi.fn(async (id) => { calls.push(`shell-kill-current:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', killed: true as const } }),

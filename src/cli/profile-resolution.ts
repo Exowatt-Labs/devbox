@@ -56,7 +56,7 @@ export function resolveDevboxProfile(
     if (id === undefined) {
       continue
     }
-    const profile = byId.get(id) ?? profiles.find((candidate) => candidate.device === id)
+    const profile = byId.get(id) ?? findDevboxProfileBySelector(profiles, id)
     if (profile) {
       return { profileId: profile.id, profile, source }
     }
@@ -68,6 +68,14 @@ export function resolveDevboxProfile(
     return { profileId: profile.id, profile, source: 'single-profile' }
   }
   throw new CliArgumentError(profileResolutionError(undefined, undefined, profiles))
+}
+
+/** One selector rule for every surface: an exact profile id wins, then the profile's device alias. */
+export function findDevboxProfileBySelector<T extends { id: string; device?: string }>(
+  profiles: readonly T[],
+  selector: string
+): T | undefined {
+  return profiles.find((candidate) => candidate.id === selector) ?? profiles.find((candidate) => candidate.device === selector)
 }
 
 function stringFlag(value: unknown): string | undefined {

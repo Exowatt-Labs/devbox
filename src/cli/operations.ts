@@ -22,8 +22,8 @@ import { setDevboxProfileDevice, showDevboxProfileDevice, type DevboxProfileDevi
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import type { DevboxAuthorityOwner } from '../shared/devbox-types'
 import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './profile-ssh'
-import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, listDevboxShellSessions, newDevboxShell, resumeDevboxShell, type DevboxShellAttachOptions, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
-import { createDevboxShellDevicesGroups, devboxDeviceLabelFor, killUnattachedShellSessionsEverywhere, listShellSessionsEverywhere, type DevboxShellKillDevicesResult } from './shell-devices-service'; import { locateDevboxShellTarget, type DevboxShellLocation } from './shell-locate'; import type { DevboxShellDevicesListResult } from './shell-devices'
+import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, newDevboxShell, resumeDevboxShell, type DevboxShellAttachOptions, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
+import { createDevboxShellDevicesGroups, devboxDeviceLabelFor, killUnattachedShellSessionsEverywhere, listProfileShellSessions, listShellSessionsEverywhere, type DevboxShellKillDevicesResult, type DevboxShellListAllOptions, type DevboxShellListDeps } from './shell-devices-service'; import { locateDevboxShellTarget, type DevboxShellLocation } from './shell-locate'; import type { DevboxShellDevicesListResult } from './shell-devices'
 import type { DevboxShellAttachHistory } from './shell-attach-history'
 import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } from './shell-service-operations'
 import { createDevboxShellLoginRelayFactory } from './shell-login-relay-attach'
@@ -59,7 +59,7 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
   shellResume(profileId: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
   shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult>
-  shellList(profileId: string): Promise<DevboxShellListResult>; shellListAll(): Promise<DevboxShellDevicesListResult>; shellLocate(target: string, preferredProfileId?: string): Promise<DevboxShellLocation>
+  shellList(profileId: string): Promise<DevboxShellListResult>; shellListAll(options?: DevboxShellListAllOptions): Promise<DevboxShellDevicesListResult>; shellLocate(target: string, preferredProfileId?: string): Promise<DevboxShellLocation>
   shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>; shellKillCurrent(profileId?: string): Promise<DevboxShellKillResult>; shellKillAll(profileId: string): Promise<DevboxShellKillAllResult>; shellKillUnattached(profileId: string): Promise<DevboxShellKillUnattachedResult>; shellKillUnattachedAll(): Promise<DevboxShellKillDevicesResult>
   launchPhi(
     profileId: string,
@@ -167,14 +167,14 @@ export class DevboxService implements DevboxServiceLike {
 
   shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult> { const target = this.sshTarget(profileId); return runDevboxServiceShellReconnectAll({ profileId, runner: target.ssh, history: this.shellAttachHistory(), ...input, env: this.env }) }
 
-  shellList(profileId: string): Promise<DevboxShellListResult> { const target = this.sshTarget(profileId); return listDevboxShellSessions(profileId, target.ssh) }
+  shellList(profileId: string): Promise<DevboxShellListResult> { return listProfileShellSessions(this.shellListDeps(), profileId) }
 
   shellKill(profileId: string, targetName: string): Promise<DevboxShellKillResult> { const target = this.sshTarget(profileId); return killDevboxShell(profileId, targetName, target.ssh) }
 
   shellKillCurrent(profileId?: string): Promise<DevboxShellKillResult> { return killCurrentDevboxShell(profileId, undefined, this.env) }
 
-  shellListAll(): Promise<DevboxShellDevicesListResult> { const profiles = this.store().listProfiles(); const configured = new DevboxProfileConfigStore(join(this.stateRoot, 'config.json')).getDefaultProfile(); const defaultProfileId = configured !== undefined && profiles.some((profile) => profile.id === configured) ? configured : undefined; return listShellSessionsEverywhere({ profiles, defaultProfileId, timeoutMs: 10_000, list: (id, timeout) => { const target = this.sshTarget(id); return listDevboxShellSessions(id, target.ssh, undefined, timeout) } }) }
-  shellLocate(target: string, preferredProfileId?: string): Promise<DevboxShellLocation> { const profiles = this.store().listProfiles(); return locateDevboxShellTarget({ target, preferredProfileId, profiles, timeoutMs: 10_000, list: (id, timeout) => { const target = this.sshTarget(id); return listDevboxShellSessions(id, target.ssh, undefined, timeout) } }) }
+  shellListAll(options?: DevboxShellListAllOptions): Promise<DevboxShellDevicesListResult> { return listShellSessionsEverywhere(this.shellListDeps(), options) } private shellListDeps(): DevboxShellListDeps { return { stateRoot: this.stateRoot, profiles: () => this.store().listProfiles(), defaultProfileId: () => new DevboxProfileConfigStore(join(this.stateRoot, 'config.json')).getDefaultProfile(), target: (id) => this.sshTarget(id) } }
+  shellLocate(target: string, preferredProfileId?: string): Promise<DevboxShellLocation> { const profiles = this.store().listProfiles(); return locateDevboxShellTarget({ target, preferredProfileId, profiles, timeoutMs: 10_000, list: (id) => listProfileShellSessions(this.shellListDeps(), id) }) }
   shellKillUnattachedAll(): Promise<DevboxShellKillDevicesResult> { const profiles = this.store().listProfiles(); const groups = createDevboxShellDevicesGroups(profiles); return killUnattachedShellSessionsEverywhere({ groups, kill: (id) => { const target = this.sshTarget(id); return killUnattachedDevboxShells(id, target.ssh) } }) }
 
   shellKillAll(profileId: string): Promise<DevboxShellKillAllResult> { const target = this.sshTarget(profileId); return killAllDevboxShells(profileId, target.ssh).finally(() => bestEffortRemoveDevboxCredentialEnv(profileId, () => target.ssh)) }

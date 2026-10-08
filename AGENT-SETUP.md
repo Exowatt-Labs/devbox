@@ -357,6 +357,7 @@ db mutagen restart                        # graceful daemon stop, then service r
 db profile env-file set ~/.pi/agent/phi.env  # opt-in local credential passthrough
 db profile device set <alias> --profile <id>  # give a profile a human-facing alias
 db shell new foobar --device <alias>       # --device is a global alias for --profile
+db device --default <alias>                # make that device the default (= profile use <id>)
 ```
 
 `--device <name>` works everywhere `--profile <id>` does (they must agree if both are
@@ -364,6 +365,18 @@ passed) and resolves by profile ID first, then by the profile's `device` alias â
 when one local root is a spoke of two hubs, for example `db shell new foobar --device
 exodell` and `db shell new foobar --device macmini` from the same machine and the same
 local root, each attaching to its own hub.
+
+To stop passing the flag, make one device the default: `db device --default <alias>`
+resolves the alias (or a profile id) and sets that profile as the default, exactly like
+`db profile use <id>`; every later command without `--profile`/`--device`
+(`db shell new`, `db shell`, `db run`, `db mutagen status`, ...) then routes there.
+`db device` lists devices with the default marked, `db device --default` shows it, and
+`db device --clear-default` clears it.
+
+```bash
+db device --default aws
+db shell new agents      # opens on aws, no --device needed
+```
 
 The env-file path is local-authoritative and its values are never printed or synced.
 Never sync `.git`, `.env`/`.env.*`, `node_modules`, caches, sessions, credentials, or
@@ -452,7 +465,11 @@ After setup, paste these six facts (from `--json` where possible):
 ### Multiple devices and local shell cleanup
 
 When more than one profile is configured, `db shell ls` (without `--profile` or
-`--device`) groups sessions by SSH device and marks the overall most recent session.
+`--device`) probes every SSH device once, in parallel, in a single round trip (3 s
+connect budget, 5 s per host; longer through a ProxyCommand that is waking a box). On a
+terminal it shows a live line per device and prints each device as soon as it answers;
+`--json` and piped output stay plain. A device that just failed is skipped for 60 s
+(`--refresh` retries it).
 Targets are searched across devices; a unique match on another hub is selected and
 reported. Use `--device <alias>` when a numeric/name target is ambiguous. Detached
 cleanup can stay scoped (`db shell rm --unattached --device <alias>`) or cover every

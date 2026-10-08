@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.5.2`. The latest published release and tag are `v0.5.1`.
+The next release is Devbox `0.5.3`. The latest published release and tag are `v0.5.2`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,30 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.5.1`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.5.2`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.5.2`; the package value alone is not enough because the binary's `--version` output
+`0.5.3`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.5.3 release notes
+
+- **`db device --default <alias>`.** A new `device` command group sets the default profile by
+  device alias (a profile id also works), so `db shell new …`, `db shell`, `db run`,
+  `db mutagen status`, … route there with no `--profile`/`--device`. It is `db profile use <id>`
+  addressed by alias (same config, `profile use` is unchanged); an unknown alias fails with the
+  known devices. `db device` / `db device ls` lists devices with `*` on the default (`--json`
+  mirrors `profile list`), `db device --default` or `db device default` shows the default, and
+  `db device --clear-default` clears it.
+- **Faster, live `db shell ls`.** Listing every device now probes each SSH endpoint once (profiles
+  sharing a host are no longer probed twice), all in parallel, with one remote script per host
+  instead of three sequential ssh calls, and a listing budget of 3 s connect / 5 s per host (10 s
+  through a ProxyCommand, extended while `devbox proxy` wakes a stopped box). A host that just
+  failed is remembered for 60 s and skipped (`--refresh` retries). On a terminal each device shows
+  a live status line on stderr and prints as soon as it answers; the layout is a summary line, an
+  aligned line per device and a NAME/ID/STATE/AGE/CWD table. `--json` keeps its shape and adds
+  per-device `status`/`elapsedMs`/`default` and top-level `elapsedMs`/`unreachableCount`; session
+  rows gain `cwd`. Listing no longer installs tmux on a host that lacks it (that host just has no
+  shells); `shell new`/attach still do.
 
 ### Devbox 0.5.2 release notes
 

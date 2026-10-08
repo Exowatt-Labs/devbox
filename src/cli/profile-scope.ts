@@ -6,7 +6,7 @@ import { resolveDevboxStateRoot } from './operations'
 import { resolveDevboxProfile, type DevboxProfileSelection } from './profile-resolution'
 
 export function profileScopedCommand(path: readonly string[]): boolean {
-  if (path[0] === 'init' || path[0] === 'connect') {
+  if (path[0] === 'init' || path[0] === 'connect' || path[0] === 'device') {
     return false
   }
   if (path[0] === 'mutagen' && ['start', 'stop', 'restart', 'delete', 'uninstall', 'logs'].includes(path[1] ?? '')) {

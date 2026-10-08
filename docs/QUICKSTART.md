@@ -102,11 +102,24 @@ unhealthy Mutagen status, `2` is usage (`invalid_argument`), and a propagated
 ## Shell sessions across multiple devices
 
 With multiple profiles configured, `db shell ls` without `--profile` or `--device`
-queries every configured SSH device and groups its sessions. A target name is searched
+queries every configured SSH device once, in parallel and in one round trip per host,
+and groups its sessions (NAME, ID, attached/detached, AGE, CWD). On a terminal each
+device shows a live status line and prints as soon as it answers; unreachable devices
+get one dim line and are skipped for 60 s afterwards (`--refresh` retries). A target name is searched
 across devices; a unique match is selected automatically (use `--device` for an
 ambiguous target). Use `db shell rm --unattached --all-devices` to clean detached
 sessions everywhere. Inside a Devbox shell, `db shell rm this` kills the current local
 tmux session directly, so it works even when the hub has no self-SSH profile.
+
+To make one device the default for every command that gets no `--profile`/`--device`,
+run `db device --default <alias>` (a profile id also works; it is `db profile use <id>`
+by alias). `db device` lists devices with the default marked, `db device --default`
+shows it, and `db device --clear-default` clears it.
+
+```sh
+db device --default aws
+db shell new agents      # opens on aws, no --device needed
+```
 
 ## Turnkey setup: `db init` / `db connect`
 

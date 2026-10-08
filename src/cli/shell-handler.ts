@@ -3,6 +3,9 @@ import { formatDevboxStage, printDevboxResult } from './format'
 import { operationKey } from './operations'
 import { parseDevboxShellCommand } from './shell-command'
 import type { HandlerContext } from './handlers'
+import { createShellLsLiveRenderer } from './shell-ls-live'
+import { createPresentation } from './presentation'
+import { unicodeEnabled } from './presentation-ansi'
 
 export async function handleShell({ flags, service, positionalArgs, rawArgs, json, cwd, profileSelection }: HandlerContext): Promise<void> {
   if (rawArgs && rawArgs.length > 0) {
@@ -13,7 +16,11 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
   const explicit = isExplicitSelection(profileSelection, flags)
 
   if (command.verb === 'list') {
-    const value = explicit ? await service.shellList(requiredProfile(flags)) : await service.shellListAll()
+    if (!explicit && !json && process.stdout.isTTY === true && process.stderr.isTTY === true) {
+      await listLive(service, flags.get('refresh') === true)
+      return
+    }
+    const value = explicit ? await service.shellList(requiredProfile(flags)) : await service.shellListAll({ refresh: flags.get('refresh') === true })
     printShellResult('shell ls', 'shell.list', value, flags, json)
     return
   }
@@ -84,6 +91,21 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     ? await service.shellNew(targetProfile, command.name, command.cwd, !json, !command.noReconnect, !command.noLoginRelay)
     : await service.shellAttach(targetProfile, command.target, !json, !command.noReconnect, !command.noLoginRelay)
   process.exitCode = value.exitCode
+}
+
+async function listLive(service: HandlerContext['service'], refresh: boolean): Promise<void> {
+  const presentationOptions = { output: process.stdout, env: process.env }
+  const live = createShellLsLiveRenderer({
+    stdout: process.stdout,
+    stderr: process.stderr,
+    presentation: createPresentation(presentationOptions),
+    glyphs: unicodeEnabled(presentationOptions)
+  })
+  try {
+    live.finish(await service.shellListAll({ refresh, onProgress: (event) => live.onProgress(event) }))
+  } finally {
+    live.stop()
+  }
 }
 
 function selectedProfile(flags: ReadonlyMap<string, string | boolean>): string | undefined {

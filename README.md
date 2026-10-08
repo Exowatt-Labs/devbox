@@ -76,6 +76,20 @@ db status
 db shell
 ```
 
+### Default device
+
+With several devices configured, pick the one commands use when you pass no
+`--profile`/`--device`: `db device --default <alias>` resolves the device alias (a
+profile id also works) and sets it as the default profile, exactly like
+`db profile use <id>`. `db device` lists devices (alias, profile, user@host; `*` marks
+the default), `db device --default` shows the current one, and `db device --clear-default`
+clears it. `DEVBOX_PROFILE` and an explicit `--profile`/`--device` still win per command.
+
+```sh
+db device --default aws
+db shell new agents      # opens on aws, no --device needed
+```
+
 For the literal agent runbook, defaults, fingerprints, JSON acceptance checks, multi-machine
 rules, and recovery, read [`AGENT-SETUP.md`](AGENT-SETUP.md). The longer operator reference
 is [`docs/QUICKSTART.md`](docs/QUICKSTART.md).

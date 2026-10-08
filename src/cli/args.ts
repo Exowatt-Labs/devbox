@@ -26,6 +26,8 @@ export const BOOLEAN_FLAGS = new Set([
   'yes',
   'consistent',
   'clear',
+  'clear-default',
+  'refresh',
   'no-reconnect',
   'no-login-relay',
   'list',
@@ -43,6 +45,8 @@ export const BOOLEAN_FLAGS = new Set([
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()
+/** Value flags whose bare form is meaningful (`devbox device --default` shows the current default). */
+const OPTIONAL_VALUE_FLAGS = new Set(['default'])
 const REPEATABLE_FLAGS = new Set(['env', 'label', 'ignore', 'exclude', 'pattern'])
 
 function setFlag(flags: Map<string, FlagValue>, name: string, value: FlagValue): void {
@@ -143,7 +147,7 @@ export function validateCommandAndFlags(
         `Unknown flag --${name} for command: ${spec.path.join(' ')}`
       )
     }
-    if (typeof value === 'boolean' && !BOOLEAN_FLAGS.has(name)) {
+    if (typeof value === 'boolean' && !BOOLEAN_FLAGS.has(name) && !OPTIONAL_VALUE_FLAGS.has(name)) {
       throw new CliArgumentError(`Flag --${name} requires a value.`)
     }
     if (GLOBAL_VALUE_FLAGS.has(name) && (typeof value !== 'string' || value.length === 0)) {

@@ -20,6 +20,8 @@ export type DevboxShellSession = DevboxShellSessionIdentity & {
   currentCommand: string
   currentTitle: string
   mostRecent: boolean
+  /** Remote working directory of the active pane; present when listed by the one-round-trip probe. */
+  cwd?: string
 }
 
 export type DevboxShellListResult = {

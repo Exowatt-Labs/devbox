@@ -1,5 +1,6 @@
 import type { DevboxProfileV1 } from '../shared/devbox-types'
 import type { DevboxShellListResult, DevboxShellSession } from './shell-sessions'
+import { devboxShellProbeCacheKey, type DevboxShellProbeCache } from './shell-probe-cache'
 
 export type DevboxDeviceGroup = {
   device: string
@@ -19,25 +20,55 @@ export type DevboxDeviceProfileResult = {
   sessions: DevboxShellSession[]
 }
 
+export type DevboxShellDeviceStatus = 'ok' | 'unreachable' | 'skipped'
+
+export type DevboxShellDeviceResult = {
+  device: string
+  host: string
+  port: number
+  username: string
+  /** True when the configured default profile lives on this device. */
+  default: boolean
+  status: DevboxShellDeviceStatus
+  /** Wall time of this device's probe (0 when skipped from the unreachable memory). */
+  elapsedMs: number
+  error?: string
+  /** Epoch ms of the remembered failure when status is 'skipped'. */
+  unreachableAt?: number
+  profiles: DevboxDeviceProfileResult[]
+}
+
 export type DevboxShellDevicesListResult = {
   scope: 'all-devices'
   defaultProfileId?: string
-  devices: {
-    device: string
-    host: string
-    port: number
-    username: string
-    profiles: DevboxDeviceProfileResult[]
-  }[]
+  devices: DevboxShellDeviceResult[]
   sessionCount: number
+  unreachableCount: number
+  elapsedMs: number
   mostRecent?: { profileId: string; device: string; id: number; name?: string }
 }
+
+export type DevboxShellDevicesProgress =
+  | { type: 'plan'; groups: readonly DevboxDeviceGroup[]; defaultProfileId?: string }
+  | { type: 'start'; group: DevboxDeviceGroup }
+  | { type: 'waking'; group: DevboxDeviceGroup; message: string }
+  | { type: 'done'; device: DevboxShellDeviceResult }
+
+/** List every profile of one endpoint group in a single round trip. */
+export type DevboxShellDeviceProbe = (
+  group: DevboxDeviceGroup,
+  hooks: { onWaking: (message: string) => void }
+) => Promise<ReadonlyMap<string, DevboxShellListResult>>
 
 export type DevboxShellDevicesListOptions = {
   groups: readonly DevboxDeviceGroup[]
   defaultProfileId?: string
-  list: (profileId: string, timeoutMs?: number) => Promise<DevboxShellListResult>
-  timeoutMs?: number
+  probe: DevboxShellDeviceProbe
+  cache?: DevboxShellProbeCache
+  /** Ignore the unreachable memory and probe every device. */
+  refresh?: boolean
+  onProgress?: (event: DevboxShellDevicesProgress) => void
+  now?: () => number
 }
 
 export function groupDevboxProfilesByDevice(
@@ -80,54 +111,31 @@ export function groupDevboxProfilesByDevice(
 export async function listDevboxShellSessionsEverywhere(
   options: DevboxShellDevicesListOptions
 ): Promise<DevboxShellDevicesListResult> {
-  const profiles = options.groups.flatMap((group) => group.profiles)
-  const listed = await Promise.allSettled(profiles.map((profile) => Promise.resolve().then(() => options.list(profile.id, options.timeoutMs))))
-  const byProfile = new Map<string, DevboxDeviceProfileResult>()
-  let sessionCount = 0
+  const now = options.now ?? Date.now
+  const started = now()
+  notify(options, { type: 'plan', groups: options.groups, ...(options.defaultProfileId === undefined ? {} : { defaultProfileId: options.defaultProfileId }) })
+  const devices = await Promise.all(options.groups.map(async (group) => {
+    const device = await listGroup(group, options, now)
+    notify(options, { type: 'done', device })
+    return device
+  }))
   let mostRecent: { profileId: string; device: string; session: DevboxShellSession } | undefined
-  for (const [index, profile] of profiles.entries()) {
-    const result = listed[index]!
-    if (result.status === 'fulfilled') {
-      const list = result.value
-      const sessions = [...list.sessions]
-      sessionCount += sessions.length
-      const profileResult: DevboxDeviceProfileResult = {
-        profileId: profile.id,
-        ...(profile.device === undefined ? {} : { device: profile.device }),
-        default: profile.id === options.defaultProfileId,
-        reachable: true,
-        mostRecentId: list.mostRecentId,
-        sessions
-      }
-      byProfile.set(profile.id, profileResult)
-      for (const session of sessions) {
+  for (const device of devices) {
+    for (const profile of device.profiles) {
+      for (const session of profile.sessions) {
         if (mostRecent === undefined || isMoreRecent(session, mostRecent.session)) {
-          mostRecent = { profileId: profile.id, device: findDevice(options.groups, profile.id), session }
+          mostRecent = { profileId: profile.profileId, device: device.device, session }
         }
       }
-    } else {
-      byProfile.set(profile.id, {
-        profileId: profile.id,
-        ...(profile.device === undefined ? {} : { device: profile.device }),
-        default: profile.id === options.defaultProfileId,
-        reachable: false,
-        error: oneLineError(result.reason),
-        mostRecentId: null,
-        sessions: []
-      })
     }
   }
   return {
     scope: 'all-devices',
     ...(options.defaultProfileId === undefined ? {} : { defaultProfileId: options.defaultProfileId }),
-    devices: options.groups.map((group) => ({
-      device: group.device,
-      host: group.host,
-      port: group.port,
-      username: group.username,
-      profiles: group.profiles.map((profile) => byProfile.get(profile.id)!)
-    })),
-    sessionCount,
+    devices,
+    sessionCount: devices.reduce((sum, device) => sum + device.profiles.reduce((count, profile) => count + profile.sessions.length, 0), 0),
+    unreachableCount: devices.filter((device) => device.status !== 'ok').length,
+    elapsedMs: Math.max(0, now() - started),
     ...(mostRecent === undefined ? {} : {
       mostRecent: {
         profileId: mostRecent.profileId,
@@ -139,16 +147,75 @@ export async function listDevboxShellSessionsEverywhere(
   }
 }
 
+async function listGroup(
+  group: DevboxDeviceGroup,
+  options: DevboxShellDevicesListOptions,
+  now: () => number
+): Promise<DevboxShellDeviceResult> {
+  const key = devboxShellProbeCacheKey(group)
+  const base = {
+    device: group.device,
+    host: group.host,
+    port: group.port,
+    username: group.username,
+    default: group.profiles.some((profile) => profile.id === options.defaultProfileId)
+  }
+  const remembered = options.refresh === true ? undefined : options.cache?.recentUnreachable(key)
+  if (remembered !== undefined) {
+    const ageSeconds = Math.max(0, Math.round((now() - remembered.at) / 1000))
+    const error = `skipped: unreachable ${ageSeconds} s ago, --refresh to retry`
+    return { ...base, status: 'skipped', elapsedMs: 0, error, unreachableAt: remembered.at, profiles: group.profiles.map((profile) => unreachableProfile(profile, options, error)) }
+  }
+  notify(options, { type: 'start', group })
+  const started = now()
+  try {
+    const listed = await options.probe(group, { onWaking: (message) => notify(options, { type: 'waking', group, message }) })
+    options.cache?.markReachable(key)
+    const profiles = group.profiles.map((profile): DevboxDeviceProfileResult => {
+      const list = listed.get(profile.id) ?? { profileId: profile.id, mostRecentId: null, sessions: [] }
+      return {
+        profileId: profile.id,
+        ...(profile.device === undefined ? {} : { device: profile.device }),
+        default: profile.id === options.defaultProfileId,
+        reachable: true,
+        mostRecentId: list.mostRecentId,
+        sessions: [...list.sessions]
+      }
+    })
+    return { ...base, status: 'ok', elapsedMs: Math.max(0, now() - started), profiles }
+  } catch (cause) {
+    const error = oneLineError(cause)
+    options.cache?.markUnreachable(key, error)
+    return { ...base, status: 'unreachable', elapsedMs: Math.max(0, now() - started), error, profiles: group.profiles.map((profile) => unreachableProfile(profile, options, error)) }
+  }
+}
+
+function unreachableProfile(profile: DevboxProfileV1, options: DevboxShellDevicesListOptions, error: string): DevboxDeviceProfileResult {
+  return {
+    profileId: profile.id,
+    ...(profile.device === undefined ? {} : { device: profile.device }),
+    default: profile.id === options.defaultProfileId,
+    reachable: false,
+    error,
+    mostRecentId: null,
+    sessions: []
+  }
+}
+
+function notify(options: DevboxShellDevicesListOptions, event: DevboxShellDevicesProgress): void {
+  try {
+    options.onProgress?.(event)
+  } catch {
+    // Progress rendering is cosmetic and must never fail the listing.
+  }
+}
+
 function isMoreRecent(session: DevboxShellSession, current: DevboxShellSession): boolean {
   const left = session.lastUsed || session.created
   const right = current.lastUsed || current.created
   if (left !== right) {return left > right}
   if (session.created !== current.created) {return session.created > current.created}
   return session.id > current.id
-}
-
-function findDevice(groups: readonly DevboxDeviceGroup[], profileId: string): string {
-  return groups.find((group) => group.profiles.some((profile) => profile.id === profileId))?.device ?? 'unknown'
 }
 
 function oneLineError(error: unknown): string {

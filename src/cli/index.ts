@@ -121,6 +121,7 @@ const EVERYDAY_COMMANDS = [
   'devbox mutagen status',
   'devbox pair',
   "devbox run -- /bin/sh -c 'echo hello'",
+  'devbox device --default <alias>   # then shell/run/mutagen use that device',
   'devbox shell',
   'devbox shell resume',
   'devbox jobs log --job-id <id>',

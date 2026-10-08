@@ -27,6 +27,7 @@ import {
   ensureDevboxTmux
 } from './shell-tmux'
 import {
+  buildDevboxShellListResult,
   canonicalSessions,
   createNextShellIdentity,
   listOwnedDevboxShellSessions,
@@ -212,14 +213,7 @@ export async function listDevboxShellSessions(
   timeoutMs?: number
 ): Promise<DevboxShellListResult> {
   await ensureDevboxTmux(runner, output, timeoutMs)
-  const sessions = await listOwnedDevboxShellSessions(profileId, runner, timeoutMs)
-  const canonical = canonicalSessions(sessions)
-  const mostRecent = selectMostRecentCanonicalSession(sessions)?.session
-  const marked = canonical.map((session) => ({
-    ...session,
-    mostRecent: session.sessionName === mostRecent?.sessionName
-  }))
-  return { profileId, mostRecentId: mostRecent?.id ?? null, sessions: marked }
+  return buildDevboxShellListResult(profileId, await listOwnedDevboxShellSessions(profileId, runner, timeoutMs))
 }
 
 export function killCurrentDevboxShell(

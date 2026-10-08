@@ -10,6 +10,7 @@ import {
 } from './shell-sessions'
 import type {
   DevboxLegacyShellSessionIdentity,
+  DevboxShellListResult,
   DevboxShellSession,
   DevboxShellSessionIdentity
 } from './shell-sessions'
@@ -52,24 +53,45 @@ export async function listOwnedDevboxShellSessions(
       // to the other socket so legacy sessions remain reachable.
       continue
     }
-    for (const line of output.split('\n')) {
-      const canonical = parseDevboxShellSessionLine(profileId, line)
-      if (canonical !== undefined) {
-        sessions.push({ canonical: true, session: canonical, socketName })
-        continue
-      }
-      const legacy = parseLegacySessionLine(profileId, line)
-      if (legacy !== undefined) {
-        sessions.push({
-          canonical: false,
-          session: { name: legacy.name, sessionName: legacy.sessionName },
-          attached: legacy.attached,
-          socketName
-        })
-      }
+    sessions.push(...parseOwnedDevboxShellOutput(profileId, output, socketName))
+  }
+  return sessions
+}
+
+/** Parse one tmux list-sessions output (one socket) into the Devbox-owned shells of a profile. */
+export function parseOwnedDevboxShellOutput(
+  profileId: string,
+  output: string,
+  socketName: DevboxShellSocket
+): OwnedShell[] {
+  const sessions: OwnedShell[] = []
+  for (const line of output.split('\n')) {
+    const canonical = parseDevboxShellSessionLine(profileId, line)
+    if (canonical !== undefined) {
+      sessions.push({ canonical: true, session: canonical, socketName })
+      continue
+    }
+    const legacy = parseLegacySessionLine(profileId, line)
+    if (legacy !== undefined) {
+      sessions.push({
+        canonical: false,
+        session: { name: legacy.name, sessionName: legacy.sessionName },
+        attached: legacy.attached,
+        socketName
+      })
     }
   }
   return sessions
+}
+
+/** The `shell ls` view of owned shells: canonical sessions by id, the most recent one marked. */
+export function buildDevboxShellListResult(profileId: string, sessions: readonly OwnedShell[]): DevboxShellListResult {
+  const mostRecent = selectMostRecentCanonicalSession(sessions)?.session
+  const marked = canonicalSessions(sessions).map((session) => ({
+    ...session,
+    mostRecent: session.sessionName === mostRecent?.sessionName
+  }))
+  return { profileId, mostRecentId: mostRecent?.id ?? null, sessions: marked }
 }
 
 export function canonicalSessions(sessions: readonly OwnedShell[]): DevboxShellSession[] {
