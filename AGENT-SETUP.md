@@ -398,8 +398,8 @@ hub.
 **Teardown (scope it; inspect other profiles first).** Service-only is
 `db mutagen delete`: it removes only the local service unit and canonical wrapper;
 sessions and `${STATE_ROOT}/mutagen` remain. Stop syncing one profile with
-`db disable --profile <id>`; this cleans owned sessions and stops its daemon but does
-not delete the profile. Full removal, only after every spoke is disabled and the paths
+`db disable --profile <id>`; this cleans owned sessions (stopping the shared daemon only
+when no other profile has a session) but does not delete the profile. Full removal, only after every spoke is disabled and the paths
 are confirmed disposable, removes the exact local workspace, profile, and matching
 remote state — never the whole state root:
 

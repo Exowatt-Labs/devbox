@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.5.1`. The latest published release and tag are `v0.5.0`.
+The next release is Devbox `0.5.2`. The latest published release and tag are `v0.5.1`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,17 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.5.0`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.5.1`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.5.1`; the package value alone is not enough because the binary's `--version` output
+`0.5.2`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.5.2 release notes
+
+- `db disable --profile <id>` no longer stops the shared Mutagen daemon while other profiles
+  still have sessions. Before this fix, disabling one profile halted every other profile's sessions
+  and could leave an on-demand daemon in place of the supervised one. It now stops the daemon only
+  once no session of any profile remains.
 
 ### Devbox 0.5.1 release notes
 

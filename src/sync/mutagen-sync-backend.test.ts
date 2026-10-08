@@ -208,7 +208,7 @@ describe('MutagenSyncBackend', () => {
     expect(cli.created).toHaveLength(0)
   })
 
-  it('shuts down every owned live session from the label query and stops the daemon', async () => {
+  it('shuts down every owned live session from the label query and keeps the shared daemon for other sessions', async () => {
     const second = rawSession({
       identifier: 'mutagen-id-2',
       labels: {
@@ -224,6 +224,13 @@ describe('MutagenSyncBackend', () => {
     await backend.shutdownForDisable()
     expect(cli.terminated).toEqual(['mutagen-id-1', 'mutagen-id-2'])
     expect(cli.sessions).toEqual([foreign])
+    expect(cli.daemonStopped).toBe(0)
+  })
+
+  it('stops the daemon on disable only when no session of any profile remains', async () => {
+    const cli = new FakeMutagenClient([rawSession()])
+    await makeBackend(cli).shutdownForDisable()
+    expect(cli.sessions).toEqual([])
     expect(cli.daemonStopped).toBe(1)
   })
 

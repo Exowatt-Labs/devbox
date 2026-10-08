@@ -227,7 +227,11 @@ export async function shutdownForDisable(state: MutagenSyncBackendState): Promis
   if (remaining.length > 0) {
     throw operationRejected(state.profileId, 'active-session-on-disable')
   }
-  await state.cli.daemonStop?.()
+  // The daemon is shared by every profile on this machine: stopping it would halt
+  // other profiles' sessions, so only stop it once it holds no session at all.
+  if ((await state.cli.listSessions()).length === 0) {
+    await state.cli.daemonStop?.()
+  }
   state.request = null
   state.session = null
   state.rawSession = null
