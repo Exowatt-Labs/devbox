@@ -8,6 +8,8 @@ import { defaultDevboxGitRoamingConfig } from '../core/devbox-profile-store'
 import { fingerprintSshSha256 } from '../ssh/known-hosts'
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { validateIgnorePattern } from './profile-ignore'
+import { normalizeDevboxProxyCommand } from '../ssh/ssh-proxy'
+import { scanSshKeysThroughProxy } from './ssh-proxy-keyscan'
 
 export type ProfileCreateInput = {
   profileId: string
@@ -17,6 +19,8 @@ export type ProfileCreateInput = {
   localRoot: string
   remoteRoot: string
   fingerprint?: string
+  /** Optional OpenSSH ProxyCommand; host keys are then read through it, not with ssh-keyscan. */
+  proxyCommand?: string
   yes: boolean
   force: boolean
   gitRoaming?: boolean
@@ -33,13 +37,14 @@ export type ProfileCreateResult = {
 }
 
 export type ScannedKey = { type: string; blob: Buffer; line: string }
+export type ProfileKeyscan = (host: string, port: number, proxy?: { proxyCommand: string; username: string }) => Promise<readonly ScannedKey[]>
 
 export async function createProfile(
   input: ProfileCreateInput,
   options: {
     profileRoot: string
     env: NodeJS.ProcessEnv
-    keyscan?: (host: string, port: number) => Promise<readonly ScannedKey[]>
+    keyscan?: ProfileKeyscan
     roamingPreflight?: (profile: DevboxProfileV1, keys: readonly ScannedKey[]) => Promise<unknown>
   }
 ): Promise<ProfileCreateResult> {
@@ -59,7 +64,8 @@ export async function createProfile(
   if (!isAbsolute(input.localRoot) || !isAbsolute(input.remoteRoot)) {
     throw cliDevboxError('operation_conflict', 'absolute-roots')
   }
-  const keys = await (options.keyscan ?? sshKeyscan)(input.host, input.port)
+  const proxyCommand = input.proxyCommand === undefined ? undefined : normalizeProxyCommand(input.proxyCommand)
+  const keys = await (options.keyscan ?? defaultKeyscan)(input.host, input.port, proxyCommand === undefined ? undefined : { proxyCommand, username: input.username })
   const fingerprints = [...new Set(keys.map((entry) => fingerprintSshSha256(entry.blob)))]
   if (input.fingerprint && !fingerprints.includes(input.fingerprint)) {
     throw cliDevboxError('ssh_identity_mismatch', 'host-key-fingerprint')
@@ -75,7 +81,7 @@ export async function createProfile(
     throw cliDevboxError('ssh_identity_mismatch', 'host-key-scan-empty')
   }
   const selectedFingerprint = input.fingerprint ?? fingerprints[0]!
-  const profile = makeProfile(input, selectedFingerprint)
+  const profile = makeProfile({ ...input, proxyCommand }, selectedFingerprint)
   if (input.dryRun) {
     // Dry-run is deliberately side-effect free: no profile directory, known-hosts
     // file, marker, or workspace byte is created. Inventory is attached by the
@@ -123,7 +129,8 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
         port: input.port,
         username: input.username,
         hostKeyFingerprint
-      }
+      },
+      ...(input.proxyCommand === undefined ? {} : { proxyCommand: input.proxyCommand })
     },
     roots: { localRoot: input.localRoot, remoteRoot: input.remoteRoot },
     pathMap: [{ id: 'workspace', localRelativePath: '.', remoteRelativePath: '.', syncClassId: 'portable-working' }],
@@ -153,6 +160,16 @@ function makeProfile(input: ProfileCreateInput, hostKeyFingerprint: string): Dev
       operationRecoveryTargetMs: 60_000, offlineEdits: 'warn'
     }
   }
+}
+
+function normalizeProxyCommand(value: string): string {
+  try { return normalizeDevboxProxyCommand(value) } catch (error) {
+    throw cliDevboxError('operation_conflict', 'proxy-command', error instanceof Error ? error.message : String(error))
+  }
+}
+
+function defaultKeyscan(host: string, port: number, proxy?: { proxyCommand: string; username: string }): Promise<readonly ScannedKey[]> {
+  return proxy ? scanSshKeysThroughProxy(host, port, proxy.username, proxy.proxyCommand) : sshKeyscan(host, port)
 }
 
 function sshKeyscan(host: string, port: number): Promise<ScannedKey[]> {

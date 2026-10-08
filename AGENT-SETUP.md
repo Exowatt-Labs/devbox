@@ -42,13 +42,14 @@ credentials and agent state host-local; do not copy `~/.pi`, `.env`, SSH keys, o
 caches. The full Tailscale, Phi, and P3 procedure is
 [docs/ubuntu-developer-box-bootstrap.md](docs/ubuntu-developer-box-bootstrap.md).
 ### 3a. Run ON the remote once (needs root/sudo)
-Use a console or already verified root path. Confirm Ubuntu 22.04/24.04 amd64 before
-changing anything:
+Use a console or already verified root path. Confirm Ubuntu 22.04/24.04 on amd64 or
+arm64 (aarch64, e.g. AWS Graviton) before changing anything:
 ```sh
 . /etc/os-release
 case "$ID:$VERSION_ID:$(uname -m)" in
-  ubuntu:22.04:x86_64|ubuntu:22.04:amd64|ubuntu:24.04:x86_64|ubuntu:24.04:amd64) ;;
-  *) echo 'Devbox requires Ubuntu 22.04/24.04 amd64' >&2; exit 1 ;;
+  ubuntu:22.04:x86_64|ubuntu:22.04:amd64|ubuntu:22.04:aarch64|ubuntu:22.04:arm64) ;;
+  ubuntu:24.04:x86_64|ubuntu:24.04:amd64|ubuntu:24.04:aarch64|ubuntu:24.04:arm64) ;;
+  *) echo 'Devbox requires Ubuntu 22.04/24.04 on amd64 or arm64' >&2; exit 1 ;;
 esac
 ```
 If the engineering account does not exist, create it (replace placeholders):
@@ -105,7 +106,7 @@ ssh "$USER@$HOST" 'printf "OS="; . /etc/os-release; printf "%s %s\\n" "$ID" "$VE
 ```
 
 Expected output is `OS=ubuntu` with `VERSION_ID=22.04` or `24.04`, `ARCH=x86_64`
-(or `amd64`), a path for every listed tool, `SUDO=yes`, `SYSTEMD_USER=running`,
+(or `amd64`, `aarch64`, `arm64`), a path for every listed tool, `SUDO=yes`, `SYSTEMD_USER=running`,
 `LINGER=yes`, and a nonzero `FREE_BYTES` value. Preflight additionally checks free
 inodes, workload capacity, and the actual workspace path after it exists.
 ### 3c. macOS hub (darwin arm64/x86_64)
@@ -176,6 +177,42 @@ Two more things learned on the first real Mac mini hub (2026-09-26):
   db profile sync-watch-polling-interval set 60 --profile <new>
   db pair --profile <new> && db mutagen setup --profile <new>
   ```
+
+### 3d. AWS devboxes (`ssh devbox`)
+
+Exowatt's AWS devboxes (<https://devboxes.apps.exowatt.com>, Ubuntu 24.04 on Graviton
+arm64) have no fixed address: the devboxes CLI installs `~/.local/bin/devbox` and a
+`Host devbox` block in `~/.ssh/config` whose `ProxyCommand ~/.local/bin/devbox proxy`
+wakes the box and pipes to its current public IP. Point a Devbox profile at the stable
+alias and pin the same ProxyCommand:
+
+```sh
+db init --host devbox --user <user> --port 22 \
+  --proxy-command "$HOME/.local/bin/devbox proxy" \
+  --local-root ~/exowatt --remote-root /home/<user>/exowatt \
+  --fingerprint <SHA256:fingerprint>
+```
+
+- `--host devbox` is also the known_hosts token. Every Devbox ssh spawn (commands,
+  scripts, preflight, `db shell` attach and its login relay, port forwards) adds
+  `-o ProxyCommand=<cmd> -o HostKeyAlias=devbox`, so `StrictHostKeyChecking=yes` verifies
+  the pinned key through the proxy even though the box's IP changes.
+- `ssh-keyscan` cannot use a ProxyCommand, so the host-key step reads the keys with `ssh`
+  through the proxy (no authentication; the first probe may wait for a stopped box to
+  start). `--fingerprint` must match one of them. Get it with
+  `ssh devbox 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'`.
+- Mutagen's daemon and the rsync classes run your plain `ssh <user>@devbox`, so they rely
+  on the `Host devbox` block in `~/.ssh/config`. Preflight's `ssh-proxy-route` check
+  blocks, with the fix, when `ssh -G` shows no ProxyCommand for the alias.
+- Set, change, or remove the ProxyCommand on an existing profile:
+  `db profile proxy-command set "$HOME/.local/bin/devbox proxy" --profile <id>`,
+  `db profile proxy-command clear --profile <id>`, `db profile proxy-command show --profile <id>`.
+  `db connect` and `db profile create` accept `--proxy-command` too. OpenSSH expands
+  `%h`/`%p`/`%r` in the command; write a literal `%` as `%%`.
+- The installer never clobbers the devboxes CLI: when `~/.local/bin/devbox` is a script
+  (the devboxes CLI), it installs this release as a real `~/.local/bin/db` file and leaves
+  `devbox` alone, so use `db` on those machines.
+- Profiles without `proxyCommand` behave exactly as before.
 
 ## 4. Path A — `db init` (seed a new hub)
 

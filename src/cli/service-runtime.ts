@@ -11,7 +11,7 @@ import { DevboxSyncSupervisor } from '../sync/devbox-sync-supervisor'
 import { devboxSyncRequests } from '../core/devbox-orchestrator-actions'
 import { makeSyncFactories } from './sync-factories'
 import { cleanupRemoteAgents } from './remote-cleanup'
-import type { DevboxProfileSshTarget } from './profile-ssh'
+import { profileSshEndpoint, type DevboxProfileSshTarget } from './profile-ssh'
 import type { MutagenCli } from '../sync/mutagen-cli'
 import { DevboxGitRoamingController } from '../core/authority/devbox-git-roaming'
 import { createLocalGitRoamingHost, createSshGitRoamingHost } from '../core/authority/devbox-git-roaming-host'
@@ -60,7 +60,7 @@ export async function runGitRoamingDryRunInventory(profile: DevboxProfileV1, key
   const knownHosts = join(temporary, 'known_hosts')
   try {
     await writeFile(knownHosts, keys.map((key) => key.line).join(''), { encoding: 'utf8', mode: 0o600 })
-    const ssh = createSystemSshRunner({ host: profile.sshTarget.identity.host, port: profile.sshTarget.identity.port, username: profile.sshTarget.identity.username, knownHostsFile: knownHosts })
+    const ssh = createSystemSshRunner(profileSshEndpoint(profile, knownHosts))
     return await runGitRoamingPreflight(profile, createLocalGitRoamingHost(profile.roots.localRoot), createSshGitRoamingHost(profile.roots.remoteRoot, ssh))
   } finally {
     await rm(temporary, { recursive: true, force: true })

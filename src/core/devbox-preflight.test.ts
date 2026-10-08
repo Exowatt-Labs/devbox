@@ -52,6 +52,7 @@ const remoteEntries = [{ path: '/home/felipe/exowatt/readme.md', kind: 'file' as
 type FakeOptions = {
   os?: string
   platform?: 'Linux' | 'Darwin'
+  machine?: string
   sudo?: number
   rsyncVersion?: string
   identity?: typeof identity
@@ -78,7 +79,7 @@ function fakeExecs(options: FakeOptions = {}): {
       return result(options.os ?? 'ID=ubuntu\nVERSION_ID="22.04"\n')
     }
     if (command === 'uname') {
-      return result(args.includes('-s') ? (options.platform ?? 'Linux') : 'x86_64')
+      return result(args.includes('-s') ? (options.platform ?? 'Linux') : (options.machine ?? 'x86_64'))
     }
     if (command === 'sw_vers') {
       return result('27.0')
@@ -218,6 +219,18 @@ describe('DevboxPreflight', () => {
     const { result: assessment } = await run({ limits: '4000\n256\nunlimited\n' })
     expect(assessment.status).toBe('blocked')
     expect(assessment.checks.find(({ id }) => id === 'ulimit')).toMatchObject({ status: 'fail' })
+  })
+
+  it.each(['aarch64', 'arm64'])('accepts an Ubuntu %s hub (AWS Graviton)', async (machine) => {
+    const { result: assessment } = await run({ machine })
+    expect(assessment.status).toBe('ready')
+    expect(assessment.checks.find(({ id }) => id === 'os-distro-arch')).toMatchObject({ status: 'pass', details: { distro: 'ubuntu', arch: machine } })
+  })
+
+  it('still blocks an Ubuntu hub on an unsupported architecture', async () => {
+    const { result: assessment } = await run({ machine: 'riscv64' })
+    expect(assessment.status).toBe('blocked')
+    expect(assessment.blockedReason).toBe('unsupported-os')
   })
 
   it('stops on an unsupported OS with an exact reason', async () => {

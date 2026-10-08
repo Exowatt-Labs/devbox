@@ -36,6 +36,8 @@ function fixture() {
     showProfileEnvFile: vi.fn((profileId) => ({ profileId, envFile: null })),
     setProfileShellDir: vi.fn(async (profileId, shellDir) => ({ profileId, shellDir: shellDir ?? null })),
     showProfileShellDir: vi.fn((profileId) => ({ profileId, shellDir: null })),
+    setProfileProxyCommand: vi.fn(async (profileId, proxyCommand) => ({ profileId, proxyCommand: proxyCommand ?? null })),
+    showProfileProxyCommand: vi.fn((profileId) => ({ profileId, proxyCommand: null })),
     setProfileDevice: vi.fn((profileId, device) => ({ profileId, device: device ?? null })),
     showProfileDevice: vi.fn((profileId) => ({ profileId, device: null })),
     setProfileMaxEntryCount: vi.fn(async (profileId, maxEntryCount) => ({ profileId, maxEntryCount: maxEntryCount ?? 2_000_000 })),
@@ -274,6 +276,19 @@ describe('standalone Devbox handlers', () => {
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(1, 'p1', '/home/felipe')
     expect(service.showProfileShellDir).toHaveBeenCalledWith('p1')
     expect(service.setProfileShellDir).toHaveBeenNthCalledWith(2, 'p1', undefined)
+  })
+
+  it('maps profile proxy-command set/show/clear and rejects multi-line commands', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await DEVBOX_HANDLERS['profile proxy-command set']({ ...context(service, { profile: 'p1' }), positionalArgs: ['  /home/u/.local/bin/devbox proxy '] })
+    await DEVBOX_HANDLERS['profile proxy-command show'](context(service, { profile: 'p1' }))
+    await DEVBOX_HANDLERS['profile proxy-command clear'](context(service, { profile: 'p1' }))
+    expect(service.setProfileProxyCommand).toHaveBeenNthCalledWith(1, 'p1', '/home/u/.local/bin/devbox proxy')
+    expect(service.showProfileProxyCommand).toHaveBeenCalledWith('p1')
+    expect(service.setProfileProxyCommand).toHaveBeenNthCalledWith(2, 'p1', undefined)
+    await expect(DEVBOX_HANDLERS['profile proxy-command set']({ ...context(service, { profile: 'p1' }), positionalArgs: ['nc a 22\nrm -rf /'] })).rejects.toThrow('newlines')
+    await expect(DEVBOX_HANDLERS['profile proxy-command set']({ ...context(service, { profile: 'p1' }), positionalArgs: ['devbox', 'proxy'] })).rejects.toThrow('one argument')
   })
 
   it('maps profile watch polling interval set/show/clear and rejects invalid values', async () => {

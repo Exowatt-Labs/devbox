@@ -106,6 +106,16 @@ describe('DevboxProfileStore', () => {
     }
   })
 
+  it('round-trips an optional ssh ProxyCommand and rejects empty or multi-line values', () => {
+    const proxied = { ...profile, sshTarget: { ...profile.sshTarget, proxyCommand: '/home/u/.local/bin/devbox proxy' } }
+    expect(normalizeDevboxProfile(proxied)).toMatchObject({ ok: true, profile: { sshTarget: { proxyCommand: '/home/u/.local/bin/devbox proxy' } } })
+    const direct = normalizeDevboxProfile(profile)
+    expect(direct.ok && 'proxyCommand' in direct.profile.sshTarget).toBe(false)
+    for (const proxyCommand of ['', '   ', 'nc a 22\nid', 'nc a 22\r', 'nc\u0000', 42]) {
+      expect(normalizeDevboxProfile({ ...profile, sshTarget: { ...profile.sshTarget, proxyCommand } }), String(proxyCommand)).toMatchObject({ ok: false, reason: 'malformed' })
+    }
+  })
+
   it('round-trips an absolute remote shell directory', () => {
     const result = normalizeDevboxProfile({ ...profile, shellDir: '/home/felipe' })
     expect(result).toMatchObject({ ok: true, profile: { shellDir: '/home/felipe' } })

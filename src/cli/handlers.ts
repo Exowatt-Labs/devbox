@@ -15,6 +15,7 @@ import { DEVBOX_PROFILE_CREDENTIAL_HANDLERS } from './profile-credentials-handle
 import { DEVBOX_PROFILE_PASTE_HANDLERS } from './profile-paste-handlers'
 import { DEVBOX_PROFILE_CREATE_HANDLERS } from './profile-create-handler'
 import { DEVBOX_PROFILE_WATCH_POLLING_HANDLERS } from './profile-watch-polling-handlers'
+import { DEVBOX_PROFILE_PROXY_COMMAND_HANDLERS } from './profile-proxy-command'
 import { DEVBOX_MUTAGEN_HANDLERS } from './mutagen-handlers'
 import { DEVBOX_WORKSPACE_HANDLERS } from './workspace-handlers'
 
@@ -209,6 +210,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
   ...DEVBOX_PROFILE_PASTE_HANDLERS,
   ...DEVBOX_PROFILE_CREATE_HANDLERS,
   ...DEVBOX_PROFILE_WATCH_POLLING_HANDLERS,
+  ...DEVBOX_PROFILE_PROXY_COMMAND_HANDLERS,
   ...DEVBOX_MUTAGEN_HANDLERS,
   ...DEVBOX_WORKSPACE_HANDLERS,
   handoff: async ({ flags, service, json }) => {

@@ -237,4 +237,26 @@ describe('DevboxMutagenSshConfig', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('routes the final host through a ProxyCommand with a pinned HostKeyAlias', () => {
+    const root = mkdtempSync(join(tmpdir(), 'devbox-mutagen-proxy-command-'))
+    try {
+      const config = new DevboxMutagenSshConfig({ stateDirectory: resolve(root, 'state') })
+      const proxied = request({ proxyCommand: ' /home/u/.local/bin/devbox proxy ' })
+      const material = config.materialize(proxied)
+      const text = readFileSync(material.configPath, 'utf8')
+      expect(text).toContain('  ProxyCommand /home/u/.local/bin/devbox proxy\n')
+      expect(text).toContain('  HostKeyAlias [devbox.example.test]:2222\n')
+      expect(text).toContain('  StrictHostKeyChecking yes')
+      expect(readFileSync(material.knownHostsPath, 'utf8')).toContain('[devbox.example.test]:2222 ssh-rsa')
+      expect(material.isCurrent(proxied)).toBe(true)
+      expect(material.isCurrent(request())).toBe(false)
+      expect(readFileSync(config.materialize(request()).configPath, 'utf8')).not.toContain('ProxyCommand')
+      for (const proxyCommand of ['', 'nc a 22\nrm -rf /']) {
+        expect(() => config.materialize(request({ proxyCommand }))).toThrow()
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

@@ -11,6 +11,8 @@ import { ensureDevboxTmux } from './shell-tmux'
 import { assertHubIsNotLocal, type LocalHostFacts } from './hub-local-guard'
 import { commandExecFileAsync } from '../shared/exec'
 import { createSystemSshRunner } from '../ssh/system-ssh-runner'
+import { proxySshOptions } from '../ssh/ssh-proxy'
+import { scanSshKeysThroughProxy } from './ssh-proxy-keyscan'
 import { hubIdForRoot, loadOrCreateSpokeIdentity, recordSpokeRoot } from './spoke-identity'
 import { readHub, registerHubAndSpoke, type HubRegistryTarget, type SpokeFacts } from './hub-registry'
 import type { BootstrapProgress, ConnectWorkspaceInput, InitWorkspaceInput, MutagenSetupResult, WorkspaceBootstrapResult } from './hub-types'
@@ -54,6 +56,8 @@ export async function runWorkspaceBootstrap(deps: WorkspaceBootstrapDeps, mode: 
   const runner = createStepRunner(progress)
   let fingerprint: string | null = input.fingerprint ?? null
   let cachedKeys: readonly ScannedKey[] | undefined
+  // Proxied hosts: one probe set (it may wake the box) serves both the dry run and the real create.
+  const proxiedScan = input.proxyCommand ? { keyscan: async (host: string, port: number) => (cachedKeys ??= await scanSshKeysThroughProxy(host, port, input.user, input.proxyCommand!)) } : undefined
   let pairResult: unknown = null
   let mutagen: MutagenSetupResult | null = null
   let blocked = false
@@ -72,12 +76,12 @@ export async function runWorkspaceBootstrap(deps: WorkspaceBootstrapDeps, mode: 
       if (init && !initInput.remoteRoot) {
         if (deps.resolveRemoteHome) {remoteRoot = join(await deps.resolveRemoteHome(input.host, input.port, input.user), basename(localRoot))}
         else {
-          cachedKeys = await scanSshKeys(input.host, input.port)
+          cachedKeys = input.proxyCommand ? await scanSshKeysThroughProxy(input.host, input.port, input.user, input.proxyCommand) : await scanSshKeys(input.host, input.port)
           const temporary = await mkdtemp(join(tmpdir(), 'devbox-known-hosts-'))
           const knownHosts = join(temporary, 'known_hosts')
           try {
             await writeFile(knownHosts, cachedKeys.map((key) => key.line).join(''), { encoding: 'utf8', mode: 0o600 })
-            const ssh = createSystemSshRunner({ host: input.host, port: input.port, username: input.user, knownHostsFile: knownHosts })
+            const ssh = createSystemSshRunner({ host: input.host, port: input.port, username: input.user, knownHostsFile: knownHosts, ...(input.proxyCommand ? { extraOptions: proxySshOptions(input.host, input.port, input.proxyCommand) } : {}) })
             const remoteHome = (await ssh.command('printf %s "$HOME"', 10_000)).trim()
             if (!remoteHome.startsWith('/')) {throw new Error('remote home is not absolute')}
             remoteRoot = join(remoteHome, basename(localRoot))
@@ -85,7 +89,7 @@ export async function runWorkspaceBootstrap(deps: WorkspaceBootstrapDeps, mode: 
         }
       }
       const create = deps.createProfile ?? ((value: ProfileCreateInput, options?: { keyscan?: (host: string, port: number) => Promise<readonly ScannedKey[]> }) => createProfile(value, { profileRoot: deps.profileRoot, env: deps.env, ...(options?.keyscan ? { keyscan: options.keyscan } : {}) }))
-      dryRun = await create({ ...profileInput(input, profileId, localRoot, remoteRoot, true), force: true })
+      dryRun = await create({ ...profileInput(input, profileId, localRoot, remoteRoot, true), force: true }, proxiedScan)
       fingerprint = input.fingerprint ?? dryRun.fingerprints[0] ?? null
       if (!input.fingerprint && !input.yes) {throw new Error(`SSH host fingerprints: ${dryRun.fingerprints.join(', ')}; re-run with --fingerprint <one of them> or --yes`)}
       return { detail: input.fingerprint ? `pinned ${input.fingerprint}` : `accepted first scanned key ${fingerprint ?? ''}` }
@@ -93,7 +97,7 @@ export async function runWorkspaceBootstrap(deps: WorkspaceBootstrapDeps, mode: 
     await runner.run('profile', async () => {
       if (!input.force && profileExists(deps, profileId)) {throw new Error(`profile ${profileId} already exists; pass --force to replace it, or use devbox mutagen setup --profile ${profileId} for an existing profile`)}
       const create = deps.createProfile ?? ((value: ProfileCreateInput, options?: { keyscan?: (host: string, port: number) => Promise<readonly ScannedKey[]> }) => createProfile(value, { profileRoot: deps.profileRoot, env: deps.env, ...(options?.keyscan ? { keyscan: options.keyscan } : {}) }))
-      const result = await create(profileInput(input, profileId, localRoot, remoteRoot, false), cachedKeys ? { keyscan: async () => cachedKeys! } : undefined)
+      const result = await create(profileInput(input, profileId, localRoot, remoteRoot, false), cachedKeys ? { keyscan: async () => cachedKeys! } : proxiedScan)
       fingerprint = result.fingerprints[0] ?? fingerprint
       return { detail: `${input.force ? 'replaced' : 'created'} ${profileId} → ${input.user}@${input.host}:${input.port}` }
     })
@@ -178,7 +182,7 @@ export function sanitizeProfileId(value: string): string {
 }
 
 function profileInput(input: Input, profileId: string, localRoot: string, remoteRoot: string, dryRun: boolean): ProfileCreateInput {
-  return { profileId, host: input.host, port: input.port, username: input.user, localRoot, remoteRoot, fingerprint: input.fingerprint, yes: input.yes, force: input.force, dryRun }
+  return { profileId, host: input.host, port: input.port, username: input.user, localRoot, remoteRoot, fingerprint: input.fingerprint, ...(input.proxyCommand ? { proxyCommand: input.proxyCommand } : {}), yes: input.yes, force: input.force, dryRun }
 }
 
 function profileExists(deps: WorkspaceBootstrapDeps, profileId: string): boolean {

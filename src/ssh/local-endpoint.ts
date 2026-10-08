@@ -1,5 +1,6 @@
 import { hostname, networkInterfaces, userInfo } from 'node:os'
 import type { SshEndpoint } from '../shared/ssh-runner-types'
+import { hasProxyCommandOption } from './ssh-proxy'
 
 export type LocalSshEndpointProbe = {
   username: string
@@ -11,7 +12,8 @@ export function isLocalSshEndpoint(
   endpoint: SshEndpoint,
   probe?: LocalSshEndpointProbe
 ): boolean {
-  if (process.env.DEVBOX_FORCE_REMOTE === '1') {
+  // A ProxyCommand always reaches another machine (e.g. a woken cloud box).
+  if (process.env.DEVBOX_FORCE_REMOTE === '1' || hasProxyCommandOption(endpoint.extraOptions)) {
     return false
   }
   const observed = probe ?? readLocalSshEndpointProbe()

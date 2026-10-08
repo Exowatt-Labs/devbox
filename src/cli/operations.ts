@@ -17,6 +17,7 @@ import { createGitRoamingController, createProfileRuntime, runGitRoamingDryRunIn
 import { normalizeLaunchResult } from './path-command'
 import { resolveMutagenBinary } from '../sync/mutagen-resolver'
 import { listDevboxProfiles, setDevboxProfileEnvFile, showDevboxProfileEnvFile, setDevboxProfileShellDir, showDevboxProfileShellDir, setDevboxProfileMaxEntryCount, showDevboxProfileMaxEntryCount, setDevboxProfileWatchPollingInterval, showDevboxProfileWatchPollingInterval, useDevboxProfile, type DevboxProfileEnvFileResult, type DevboxProfileListResult, type DevboxProfileShellDirResult, type DevboxProfileMaxEntryCountResult, type DevboxProfileWatchPollingIntervalResult, type DevboxProfileUseResult } from './profile-preferences'
+import { setDevboxProfileProxyCommand, showDevboxProfileProxyCommand, type DevboxProfileProxyCommandResult } from './profile-proxy-command'
 import { setDevboxProfileDevice, showDevboxProfileDevice, type DevboxProfileDeviceResult } from './profile-device'
 import { bestEffortRemoveDevboxCredentialEnv } from './credential-env-cleanup'
 import type { DevboxAuthorityOwner } from '../shared/devbox-types'
@@ -78,7 +79,7 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   setProfileEnvFile(profileId: string, envFile: string | undefined): Promise<DevboxProfileEnvFileResult>
   showProfileEnvFile(profileId: string): DevboxProfileEnvFileResult
   setProfileShellDir(profileId: string, shellDir: string | undefined): Promise<DevboxProfileShellDirResult>
-  showProfileShellDir(profileId: string): DevboxProfileShellDirResult
+  showProfileShellDir(profileId: string): DevboxProfileShellDirResult; setProfileProxyCommand(profileId: string, proxyCommand: string | undefined): Promise<DevboxProfileProxyCommandResult>; showProfileProxyCommand(profileId: string): DevboxProfileProxyCommandResult
   setProfileDevice(profileId: string, device: string | undefined): DevboxProfileDeviceResult; showProfileDevice(profileId: string): DevboxProfileDeviceResult
   setProfileMaxEntryCount(profileId: string, maxEntryCount: number | undefined): Promise<DevboxProfileMaxEntryCountResult>
   showProfileMaxEntryCount(profileId: string): DevboxProfileMaxEntryCountResult
@@ -240,6 +241,8 @@ export class DevboxService implements DevboxServiceLike {
 
   showProfileShellDir(profileId: string): DevboxProfileShellDirResult { return showDevboxProfileShellDir(this.profileRoot, this.env, profileId) }
 
+  async setProfileProxyCommand(profileId: string, proxyCommand: string | undefined): Promise<DevboxProfileProxyCommandResult> { return setDevboxProfileProxyCommand(this.profileRoot, this.env, profileId, proxyCommand) }; showProfileProxyCommand(profileId: string): DevboxProfileProxyCommandResult { return showDevboxProfileProxyCommand(this.profileRoot, this.env, profileId) }
+
   setProfileDevice(profileId: string, device: string | undefined): DevboxProfileDeviceResult { return setDevboxProfileDevice(this.profileRoot, this.env, profileId, device) }
   showProfileDevice(profileId: string): DevboxProfileDeviceResult { return showDevboxProfileDevice(this.profileRoot, this.env, profileId) }
 
@@ -329,13 +332,7 @@ export class DevboxService implements DevboxServiceLike {
 
   private async createMutagen(profileId: string): Promise<MutagenCli> {
     const binaryPath = await resolveMutagenBinary({ env: this.env })
-    return new MutagenCli({
-      profileId,
-      binaryPath,
-      dataDirectory: join(this.stateRoot, 'mutagen'),
-      appDataRoot: this.stateRoot,
-      environment: this.env
-    })
+    return new MutagenCli({ profileId, binaryPath, dataDirectory: join(this.stateRoot, 'mutagen'), appDataRoot: this.stateRoot, environment: this.env })
   }
 
   private async withRetry<T>(operation: () => Promise<T>): Promise<T> {

@@ -157,6 +157,17 @@ describe('runWorkspaceBootstrap', () => {
     expect(result.status).toBe('failed')
   })
 
+  it('pins --proxy-command into both profile creates and scans keys through it only once', async () => {
+    const { deps, root } = await makeDeps({ defaultProfile: 'workspace' })
+    const creates: { input: { proxyCommand?: string; host: string; dryRun?: boolean }; keyscan: boolean }[] = []
+    const original = deps.createProfile!
+    deps.createProfile = async (input, options) => { creates.push({ input, keyscan: options?.keyscan !== undefined }); return original(input, options) }
+    const result = await runWorkspaceBootstrap(deps, 'init', initInput(root, { host: 'devbox', proxyCommand: '/home/u/.local/bin/devbox proxy' }))
+    expect(result.status).toBe('ready')
+    expect(creates.map(({ input }) => [input.host, input.proxyCommand, input.dryRun])).toEqual([['devbox', '/home/u/.local/bin/devbox proxy', true], ['devbox', '/home/u/.local/bin/devbox proxy', false]])
+    expect(creates.every(({ keyscan }) => keyscan)).toBe(true)
+  })
+
   it('derives init remoteRoot from the remote home when it was omitted', async () => {
     const { deps, root } = await makeDeps({ resolveRemoteHome: '/srv/custom' })
     const result = await runWorkspaceBootstrap(deps, 'init', initInput(root, { remoteRoot: undefined }))

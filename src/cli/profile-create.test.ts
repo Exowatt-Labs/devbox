@@ -52,4 +52,29 @@ describe('profile create', () => {
     expect(await readFile(result.knownHostsFile, 'utf8')).toContain('ssh-ed25519')
     expect((await stat(result.knownHostsFile)).mode & 0o777).toBe(0o600)
   })
+
+  it('pins a ProxyCommand and hands it to the key scan instead of ssh-keyscan', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-proxy-'))
+    const scans: unknown[] = []
+    const result = await createProfile({
+      profileId: 'aws', host: 'devbox', port: 22, username: 'farce', proxyCommand: ' /home/u/.local/bin/devbox proxy ',
+      localRoot: '/workspace', remoteRoot: '/home/farce/workspace', yes: true, force: false
+    }, { profileRoot: root, env, keyscan: async (...args) => { scans.push(args); return [{ ...key, line: 'devbox ssh-ed25519 Zml4dHVyZS1ob3N0LWtleQ==\n' }] } })
+    expect(scans).toEqual([['devbox', 22, { proxyCommand: '/home/u/.local/bin/devbox proxy', username: 'farce' }]])
+    expect(result.profile.sshTarget).toMatchObject({ identity: { host: 'devbox' }, proxyCommand: '/home/u/.local/bin/devbox proxy' })
+    expect(JSON.parse(await readFile(join(root, 'aws.json'), 'utf8')).sshTarget.proxyCommand).toBe('/home/u/.local/bin/devbox proxy')
+    expect(await readFile(result.knownHostsFile, 'utf8')).toBe('devbox ssh-ed25519 Zml4dHVyZS1ob3N0LWtleQ==\n')
+    await expect(createProfile({
+      profileId: 'bad', host: 'devbox', port: 22, username: 'farce', proxyCommand: 'a\nb',
+      localRoot: '/workspace', remoteRoot: '/workspace', yes: true, force: false
+    }, { profileRoot: root, env, keyscan: async () => [key] })).rejects.toMatchObject({ code: 'operation_conflict', context: { field: 'proxy-command' } })
+  })
+
+  it('leaves a direct profile without a proxyCommand field', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devbox-cli-direct-'))
+    const scans: unknown[] = []
+    const result = await createProfile({ profileId: 'd', host: 'example.test', port: 22, username: 'dev', localRoot: '/workspace', remoteRoot: '/workspace', yes: true, force: false }, { profileRoot: root, env, keyscan: async (...args) => { scans.push(args); return [key] } })
+    expect(scans).toEqual([['example.test', 22, undefined]])
+    expect('proxyCommand' in result.profile.sshTarget).toBe(false)
+  })
 })

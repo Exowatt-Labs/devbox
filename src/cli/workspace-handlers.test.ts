@@ -57,6 +57,19 @@ describe('workspace CLI handlers', () => {
     expect(resolveLocalPath('~/x', '/workspace')).toBe(`${homedir()}/x`)
   })
 
+  it('passes a validated --proxy-command to init and connect, absent when not given', async () => {
+    const service = { initWorkspace: vi.fn(async () => result()), connectWorkspace: vi.fn(async () => result()) } as unknown as DevboxServiceLike
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const proxy = '/Users/u/.local/bin/devbox proxy'
+    await DEVBOX_WORKSPACE_HANDLERS.init!(context(service, { host: 'devbox', user: 'farce', 'local-root': '/w', 'remote-root': '/home/farce/w', 'proxy-command': proxy, yes: true }))
+    await DEVBOX_WORKSPACE_HANDLERS.connect!(context(service, { host: 'devbox', user: 'farce', 'remote-root': '/home/farce/w', 'proxy-command': proxy, yes: true }))
+    await DEVBOX_WORKSPACE_HANDLERS.init!(context(service, { host: 'h', user: 'u', 'local-root': '/w', yes: true }))
+    expect(service.initWorkspace).toHaveBeenNthCalledWith(1, expect.objectContaining({ host: 'devbox', proxyCommand: proxy }), undefined)
+    expect(service.connectWorkspace).toHaveBeenCalledWith(expect.objectContaining({ proxyCommand: proxy }), undefined)
+    expect(vi.mocked(service.initWorkspace!).mock.calls[1]![0]).not.toHaveProperty('proxyCommand')
+    await expect(DEVBOX_WORKSPACE_HANDLERS.init!(context(service, { host: 'h', user: 'u', 'local-root': '/w', 'proxy-command': true }))).rejects.toThrow('--proxy-command requires a command')
+  })
+
   it('maps connect and sets a blocked exit code', async () => {
     const service = { connectWorkspace: vi.fn(async () => result('blocked')) } as unknown as DevboxServiceLike
     vi.spyOn(console, 'log').mockImplementation(() => undefined)

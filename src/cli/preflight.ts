@@ -12,6 +12,8 @@ import {
 import { DevboxProfileStore } from '../core/devbox-profile-store'
 import { createLocalGitRoamingHost, createSshGitRoamingHost } from '../core/authority/devbox-git-roaming-host'
 import { runGitRoamingPreflight } from '../core/devbox-git-roaming-preflight'
+import { profileSshEndpoint } from './profile-ssh'
+import { checkSshProxyRoute, withSshProxyRoute } from './preflight-ssh-route'
 
 export async function runPreflight(
   profileId: string,
@@ -24,12 +26,7 @@ export async function runPreflight(
   }
   const identity = loaded.profile.sshTarget.identity
   const knownHostsFile = join(options.profileRoot, profileId, 'known_hosts')
-  const ssh = createSystemSshRunner({
-    host: identity.host,
-    port: identity.port,
-    username: identity.username,
-    ...(existsSync(knownHostsFile) ? { knownHostsFile } : {})
-  })
+  const ssh = createSystemSshRunner(profileSshEndpoint(loaded.profile, existsSync(knownHostsFile) ? knownHostsFile : undefined))
   const remoteExec = async (request: {
     command: string
     args: readonly string[]
@@ -50,11 +47,11 @@ export async function runPreflight(
       }
     }
   }
-  const base = await new DevboxPreflight(loaded.profile, {
+  const base = withSshProxyRoute(await new DevboxPreflight(loaded.profile, {
     remoteExec,
     localExec,
     clock: Date.now
-  }).run()
+  }).run(), await checkSshProxyRoute(loaded.profile))
   if (!loaded.profile.gitRoaming?.enabled || base.status === 'cancelled') {return base}
   const roaming = await runGitRoamingPreflight(
     loaded.profile,

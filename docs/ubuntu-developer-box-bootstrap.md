@@ -4,7 +4,7 @@ This guide prepares a fresh Ubuntu developer box for remote engineering work. Th
 box is an execution host: a Mac remains the control surface for P3 Code or
 Devbox. It is not a target for copying a laptop wholesale.
 
-This procedure supports Ubuntu 22.04 and 24.04 on amd64. It is intentionally
+This procedure supports Ubuntu 22.04 and 24.04 on amd64 and arm64 (aarch64). It is intentionally
 idempotent in shape so that a future Ansible role or cloud-init implementation
 can use the same inputs, boundaries, and acceptance checks.
 

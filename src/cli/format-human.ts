@@ -144,6 +144,9 @@ export function formatDevboxStage(
       kind: 'success',
       message: record.shellDir ? 'Default shell directory updated' : 'Default shell directory cleared'
     }
+  } else if (command.startsWith('profile proxy-command')) {
+    body.push(keyValue(presentation, 'SSH proxy command', { profile: stringValue(record.profileId), command: stringValue(record.proxyCommand, 'none (direct)') }))
+    status = { kind: 'success', message: command.endsWith('show') ? 'SSH proxy command' : record.proxyCommand ? 'SSH proxy command set' : 'SSH proxy command cleared' }
   } else if (command.startsWith('profile sync-max-entry-count')) {
     body.push(keyValue(presentation, 'Synchronization setting', {
       profile: stringValue(record.profileId),

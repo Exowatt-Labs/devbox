@@ -18,7 +18,10 @@ gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --out
 Or download a target archive (`devbox-darwin-arm64.tar.gz`,
 `devbox-darwin-x64.tar.gz`, `devbox-linux-x64.tar.gz`) and verify against
 `SHA256SUMS`. The installer also creates or updates the `db` symlink beside
-`devbox`; it leaves a regular file or unrelated symlink at that path untouched.
+`devbox`; it leaves a regular file or unrelated symlink at that path untouched. When
+`devbox` there is another tool (the AWS devboxes CLI), it installs a real `db` file
+instead and leaves `devbox` alone. AWS devboxes (`ssh devbox`): see
+[docs/QUICKSTART.md](docs/QUICKSTART.md#aws-devboxes-ssh-devbox).
 
 ## Upgrade
 

@@ -164,13 +164,13 @@ export async function runPlatformChecks(
   const machine = arch?.stdout.trim()
   const supported =
     (kernelName === 'Darwin' && arch?.exitCode === 0 && ['arm64', 'x86_64'].includes(machine ?? '')) ||
-    (kernelName !== 'Darwin' && os?.exitCode === 0 && arch?.exitCode === 0 && distro === 'ubuntu' && ['22.04', '24.04'].includes(release ?? '') && ['amd64', 'x86_64'].includes(machine ?? ''))
+    (kernelName !== 'Darwin' && os?.exitCode === 0 && arch?.exitCode === 0 && distro === 'ubuntu' && ['22.04', '24.04'].includes(release ?? '') && ['amd64', 'x86_64', 'arm64', 'aarch64'].includes(machine ?? ''))
 
   checks.push(
     makeCheck(
       'os-distro-arch',
       supported ? 'pass' : os && arch ? 'fail' : 'unknown',
-      'Use Ubuntu 22.04 or 24.04 on amd64, or macOS arm64/x86_64 (Darwin); no mutation is allowed on another platform.',
+      'Use Ubuntu 22.04 or 24.04 on amd64 or arm64 (aarch64), or macOS arm64/x86_64 (Darwin); no mutation is allowed on another platform.',
       true,
       {
         ...(distro ? { distro } : {}),

@@ -8,6 +8,7 @@ import { resolveDevboxEnvFilePath } from './profile-preferences'
 import { createPresentation } from './presentation'
 import type { CommandHandler } from './handlers'
 import type { BootstrapProgress, BootstrapStep, ConnectWorkspaceInput, DevboxHubServiceLike, InitWorkspaceInput, WorkspaceBootstrapResult } from './hub-types'
+import { proxyCommandFlag } from './profile-proxy-command'
 
 export const DEVBOX_WORKSPACE_HANDLERS: Record<string, CommandHandler> = {
   init: (ctx) => runInit(ctx),
@@ -33,6 +34,7 @@ async function runInit(ctx: Parameters<CommandHandler>[0]): Promise<void> {
       localRoot: resolveLocalPath(getRequiredStringFlag(ctx.flags, 'local-root'), ctx.cwd),
       remoteRoot: absolutePath(ctx.flags, 'remote-root'),
       fingerprint: getOptionalStringFlag(ctx.flags, 'fingerprint'),
+      ...proxyCommandFlag(ctx.flags),
       yes: ctx.flags.get('yes') === true,
       force: ctx.flags.get('force') === true,
       envFile: envFile(ctx),
@@ -60,6 +62,7 @@ async function runConnect(ctx: Parameters<CommandHandler>[0]): Promise<void> {
       localRoot: optionalLocalRoot(ctx),
       remoteRoot: requiredAbsolutePath(ctx.flags, 'remote-root'),
       fingerprint: getOptionalStringFlag(ctx.flags, 'fingerprint'),
+      ...proxyCommandFlag(ctx.flags),
       yes: ctx.flags.get('yes') === true,
       force: ctx.flags.get('force') === true,
       envFile: envFile(ctx),

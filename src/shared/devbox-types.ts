@@ -28,7 +28,12 @@ export type DevboxSshIdentity = {
   username: string
   hostKeyFingerprint: string
 }
-export type DevboxSshTargetReference = { targetId: string; identity: DevboxSshIdentity }
+export type DevboxSshTargetReference = {
+  targetId: string
+  identity: DevboxSshIdentity
+  /** Optional OpenSSH ProxyCommand (e.g. `devbox proxy`); absent = direct TCP to identity.host. */
+  proxyCommand?: string
+}
 export type DevboxRootPair = { localRoot: string; remoteRoot: string }
 export type DevboxCredentialSyncRoot = {
   id: string

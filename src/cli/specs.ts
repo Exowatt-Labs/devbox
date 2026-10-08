@@ -240,7 +240,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     path: ['profile', 'create'],
     summary: 'Enroll a pinned SSH Devbox profile',
     usage:
-      'devbox profile create --profile <id> --host <h> --user <u> --local-root <abs> --remote-root <abs> [--git-roaming] [--ignore <pattern>] [--yes]',
+      'devbox profile create --profile <id> --host <h> --user <u> --local-root <abs> --remote-root <abs> [--proxy-command <cmd>] [--git-roaming] [--ignore <pattern>] [--yes]',
     allowedFlags: [
       'profile',
       'host',
@@ -249,6 +249,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
       'local-root',
       'remote-root',
       'fingerprint',
+      'proxy-command',
       'yes',
       'force',
       'git-roaming',

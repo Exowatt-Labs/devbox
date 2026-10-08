@@ -163,6 +163,42 @@ step for both commands, producing `result.status: "failed"` and exit `1`; the
 `hub-registry` warning path is not reached. The service and registry details are in the
 [agent setup runbook](../AGENT-SETUP.md).
 
+## AWS devboxes (`ssh devbox`)
+
+Exowatt's AWS devboxes (<https://devboxes.apps.exowatt.com>, Ubuntu 24.04 on Graviton
+arm64) have no fixed address: the devboxes CLI installs `~/.local/bin/devbox` and a
+`Host devbox` block in `~/.ssh/config` whose `ProxyCommand ~/.local/bin/devbox proxy`
+wakes the box and pipes to its current public IP. Point a Devbox profile at the stable
+alias and pin the same ProxyCommand:
+
+```sh
+db init --host devbox --user <user> --port 22 \
+  --proxy-command "$HOME/.local/bin/devbox proxy" \
+  --local-root ~/exowatt --remote-root /home/<user>/exowatt \
+  --fingerprint <SHA256:fingerprint>
+```
+
+- `--host devbox` is also the known_hosts token. Every Devbox ssh spawn (commands,
+  scripts, preflight, `db shell` attach and its login relay, port forwards) adds
+  `-o ProxyCommand=<cmd> -o HostKeyAlias=devbox`, so `StrictHostKeyChecking=yes` verifies
+  the pinned key through the proxy even though the box's IP changes.
+- `ssh-keyscan` cannot use a ProxyCommand, so the host-key step reads the keys with `ssh`
+  through the proxy (no authentication; the first probe may wait for a stopped box to
+  start). `--fingerprint` must match one of them. Get it with
+  `ssh devbox 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'`.
+- Mutagen's daemon and the rsync classes run your plain `ssh <user>@devbox`, so they rely
+  on the `Host devbox` block in `~/.ssh/config`. Preflight's `ssh-proxy-route` check
+  blocks, with the fix, when `ssh -G` shows no ProxyCommand for the alias.
+- Set, change, or remove the ProxyCommand on an existing profile:
+  `db profile proxy-command set "$HOME/.local/bin/devbox proxy" --profile <id>`,
+  `db profile proxy-command clear --profile <id>`, `db profile proxy-command show --profile <id>`.
+  `db connect` and `db profile create` accept `--proxy-command` too. OpenSSH expands
+  `%h`/`%p`/`%r` in the command; write a literal `%` as `%%`.
+- The installer never clobbers the devboxes CLI: when `~/.local/bin/devbox` is a script
+  (the devboxes CLI), it installs this release as a real `~/.local/bin/db` file and leaves
+  `devbox` alone, so use `db` on those machines.
+- Profiles without `proxyCommand` behave exactly as before.
+
 ## Manual profile creation (advanced)
 
 A profile pins one SSH endpoint, its host key, and an absolute local/remote root pair.
@@ -233,7 +269,7 @@ devbox status --profile "$PROFILE" --json
 ```
 
 Preflight must report `status: "ready"` with no blockers. It checks the exact endpoint
-and host key, Ubuntu 22.04/24.04 amd64, reviewed sudo access, a running user systemd
+and host key, Ubuntu 22.04/24.04 on amd64 or arm64, reviewed sudo access, a running user systemd
 manager, user linger, required tools, capacity, and path safety. Pairing returns a
 `ready` profile and starts the app-owned sync supervisor. Leave it paired; use `sync`
 to resume the supervisor after a reconnect:

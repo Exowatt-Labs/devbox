@@ -23,7 +23,7 @@ CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unl
 
 ## Cut a release
 
-The next release is Devbox `0.5.0`. The latest published release and tag are `v0.4.1`.
+The next release is Devbox `0.5.1`. The latest published release and tag are `v0.5.0`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +34,30 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.4.1`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.5.0`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.5.0`; the package value alone is not enough because the binary's `--version` output
+`0.5.1`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.5.1 release notes
+
+Devbox 0.5.1 supports Exowatt's AWS devboxes (`ssh devbox`) as hubs.
+
+- **arm64 Ubuntu hubs.** Preflight's `os-distro-arch` check accepts Ubuntu 22.04/24.04 on
+  `aarch64`/`arm64` (e.g. AWS Graviton) as well as amd64. Mutagen 0.18.1's agent bundle
+  already ships `linux_arm64`.
+- **Per-profile ssh ProxyCommand.** Profiles can have an optional `sshTarget.proxyCommand`, set
+  with `--proxy-command` on `db init`/`db connect`/`db profile create` or with
+  `db profile proxy-command set|clear|show`. Devbox's own ssh spawns (commands, preflight,
+  shell attach plus login relay, port forwards) add `ProxyCommand` and `HostKeyAlias=<host>`, so
+  the pinned key is verified through the proxy. The host-key step reads keys with `ssh`
+  through the proxy instead of `ssh-keyscan`. The new `ssh-proxy-route` preflight check blocks
+  when `~/.ssh/config` does not route the alias, because Mutagen and rsync use plain `ssh`.
+  A proxied host is never treated as hub-local. Existing profiles are unchanged.
+- **Installer no-clobber.** When `$INSTALL_DIR/devbox` is another tool (a script such as the
+  devboxes.apps.exowatt.com CLI), `devbox-install.sh` leaves it alone and installs this binary
+  as a real `db` file, replacing a stale `db -> devbox` symlink. The Linux arm64 message now
+  lists the published targets.
 
 ### Devbox 0.5.0 release notes
 

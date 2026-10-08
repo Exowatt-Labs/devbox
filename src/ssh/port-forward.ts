@@ -281,6 +281,9 @@ function validateEndpoint(endpoint: SshEndpoint): void {
   }
   for (const option of endpoint.extraOptions ?? []) {
     assertNoNul(option, 'SSH option')
+    if (/[\r\n]/u.test(option)) {
+      throw new Error('SSH option must not contain newlines')
+    }
   }
 }
 

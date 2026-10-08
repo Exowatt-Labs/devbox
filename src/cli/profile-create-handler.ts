@@ -3,6 +3,7 @@ import { getOptionalNumberFlag, getOptionalStringFlag, getRepeatedStringFlag, ge
 import { formatDevboxStage, printDevboxResult } from './format'
 import { operationKey, type ProfileCreateInput } from './operations'
 import type { CommandHandler } from './handlers'
+import { proxyCommandFlag } from './profile-proxy-command'
 
 export const DEVBOX_PROFILE_CREATE_HANDLERS: Record<string, CommandHandler> = {
   'profile create': async ({ flags, service, json }) => {
@@ -14,6 +15,7 @@ export const DEVBOX_PROFILE_CREATE_HANDLERS: Record<string, CommandHandler> = {
       localRoot: getRequiredStringFlag(flags, 'local-root'),
       remoteRoot: getRequiredStringFlag(flags, 'remote-root'),
       fingerprint: getOptionalStringFlag(flags, 'fingerprint'),
+      ...proxyCommandFlag(flags),
       yes: flags.get('yes') === true,
       force: flags.get('force') === true,
       gitRoaming: flags.get('git-roaming') === true,

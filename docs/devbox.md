@@ -249,6 +249,42 @@ devbox pair --profile <profile-id> \
 Do not use that command as a recovery action. It fails closed with “Force takeover is
 unavailable in the frozen T-006 IPC”. `--yes` never replaces the typed confirmation.
 
+## AWS devboxes (`ssh devbox`)
+
+Exowatt's AWS devboxes (<https://devboxes.apps.exowatt.com>, Ubuntu 24.04 on Graviton
+arm64) have no fixed address: the devboxes CLI installs `~/.local/bin/devbox` and a
+`Host devbox` block in `~/.ssh/config` whose `ProxyCommand ~/.local/bin/devbox proxy`
+wakes the box and pipes to its current public IP. Point a Devbox profile at the stable
+alias and pin the same ProxyCommand:
+
+```sh
+db init --host devbox --user <user> --port 22 \
+  --proxy-command "$HOME/.local/bin/devbox proxy" \
+  --local-root ~/exowatt --remote-root /home/<user>/exowatt \
+  --fingerprint <SHA256:fingerprint>
+```
+
+- `--host devbox` is also the known_hosts token. Every Devbox ssh spawn (commands,
+  scripts, preflight, `db shell` attach and its login relay, port forwards) adds
+  `-o ProxyCommand=<cmd> -o HostKeyAlias=devbox`, so `StrictHostKeyChecking=yes` verifies
+  the pinned key through the proxy even though the box's IP changes.
+- `ssh-keyscan` cannot use a ProxyCommand, so the host-key step reads the keys with `ssh`
+  through the proxy (no authentication; the first probe may wait for a stopped box to
+  start). `--fingerprint` must match one of them. Get it with
+  `ssh devbox 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'`.
+- Mutagen's daemon and the rsync classes run your plain `ssh <user>@devbox`, so they rely
+  on the `Host devbox` block in `~/.ssh/config`. Preflight's `ssh-proxy-route` check
+  blocks, with the fix, when `ssh -G` shows no ProxyCommand for the alias.
+- Set, change, or remove the ProxyCommand on an existing profile:
+  `db profile proxy-command set "$HOME/.local/bin/devbox proxy" --profile <id>`,
+  `db profile proxy-command clear --profile <id>`, `db profile proxy-command show --profile <id>`.
+  `db connect` and `db profile create` accept `--proxy-command` too. OpenSSH expands
+  `%h`/`%p`/`%r` in the command; write a literal `%` as `%%`.
+- The installer never clobbers the devboxes CLI: when `~/.local/bin/devbox` is a script
+  (the devboxes CLI), it installs this release as a real `~/.local/bin/db` file and leaves
+  `devbox` alone, so use `db` on those machines.
+- Profiles without `proxyCommand` behave exactly as before.
+
 ## Sync and its safety model
 
 The profile separates state classes instead of treating the home directory as one

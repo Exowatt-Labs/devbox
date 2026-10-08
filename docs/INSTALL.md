@@ -39,7 +39,10 @@ Set `DEVBOX_INSTALL_DIR=/path/to/bin` to choose the destination. The default
 destination is `$HOME/.local/bin`. The installer also creates or updates
 `$HOME/.local/bin/db` as a symlink to `devbox`. It never overwrites a regular file or a
 symlink pointing at a different target; those cases emit a warning and leave `db`
-untouched.
+untouched. Exception: when `$INSTALL_DIR/devbox` is another tool (a script, e.g. the
+devboxes.apps.exowatt.com CLI that serves `ssh devbox`), the installer leaves it alone
+and installs this binary as a real `$INSTALL_DIR/db` file instead (replacing a stale
+`db -> devbox` symlink), printing a note.
 
 ## Upgrade
 

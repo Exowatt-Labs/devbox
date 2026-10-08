@@ -225,6 +225,8 @@ type WorkspaceBootstrapCommon = {
   user: string
   profileId?: string
   fingerprint?: string
+  /** Optional OpenSSH ProxyCommand pinned into the profile (e.g. `$HOME/.local/bin/devbox proxy`). */
+  proxyCommand?: string
   /** Accept the first scanned host key when no --fingerprint is given. */
   yes: boolean
   /** Overwrite an existing profile with the same id. */

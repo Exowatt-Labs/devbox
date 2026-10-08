@@ -6,23 +6,25 @@ export const HUB_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['init'],
     summary: 'Set up a whole Devbox workspace: this machine seeds a new hub on the remote',
-    usage: 'devbox init --host <h> --user <u> --local-root <abs> [--remote-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--adopt-remote] [--no-service] [--no-pair] [--force] [--json]',
-    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'adopt-remote', 'no-service', 'no-pair', 'operation-key'],
+    usage: 'devbox init --host <h> --user <u> --local-root <abs> [--remote-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--proxy-command <cmd>] [--env-file <path>] [--shell-dir <remote-dir>] [--adopt-remote] [--no-service] [--no-pair] [--force] [--json]',
+    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'proxy-command', 'yes', 'force', 'env-file', 'shell-dir', 'adopt-remote', 'no-service', 'no-pair', 'operation-key'],
     notes: [
       'Hub and spoke: the remote host + remote root becomes the hub (source of truth); this machine is a spoke. Spokes only ever sync with the hub, never with each other.',
       'Defaults: --profile = the basename of --local-root sanitized to [A-Za-z0-9._-] (other characters become -, capped at 64 characters, must start alphanumeric, fallback devbox); --remote-root = <remote $HOME>/<basename>. The remote root must be empty or missing unless --adopt-remote is passed (two-way-safe: differing files become conflicts, never deletions).',
-      'Runs: local-root, host-key, profile, remote, preflight, default-profile, env-file, shell-dir, service, pair, hub-registry. Re-running on an existing profile requires --force.'
+      'Runs: local-root, host-key, profile, remote, preflight, default-profile, env-file, shell-dir, service, pair, hub-registry. Re-running on an existing profile requires --force.',
+      '--proxy-command pins an OpenSSH ProxyCommand into the profile (AWS devboxes: "$HOME/.local/bin/devbox proxy"); --host stays the stable alias used as the known_hosts token, and host keys are read through the proxy. Mutagen and rsync use your own ssh config, so the alias also needs its Host block in ~/.ssh/config (the devboxes installer writes it).'
     ],
     examples: [
       'devbox init --host 100.115.247.85 --user felipe --local-root ~/exowatt --yes',
-      'devbox init --host devbox.tailnet --user felipe --local-root ~/work --remote-root /home/felipe/work --fingerprint <SHA256:fingerprint> --env-file ~/.pi/agent/phi.env'
+      'devbox init --host devbox.tailnet --user felipe --local-root ~/work --remote-root /home/felipe/work --fingerprint <SHA256:fingerprint> --env-file ~/.pi/agent/phi.env',
+      'devbox init --host devbox --user <user> --port 22 --proxy-command "$HOME/.local/bin/devbox proxy" --local-root ~/exowatt --remote-root /home/<user>/exowatt --fingerprint <SHA256:fingerprint>'
     ]
   },
   {
     path: ['connect'],
     summary: 'Join an existing Devbox hub from this machine as another spoke',
-    usage: 'devbox connect --host <h> --user <u> --remote-root <abs> [--local-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--env-file <path>] [--shell-dir <remote-dir>] [--allow-non-empty-local] [--no-service] [--no-pair] [--force] [--json]',
-    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'yes', 'force', 'env-file', 'shell-dir', 'allow-non-empty-local', 'no-service', 'no-pair', 'operation-key'],
+    usage: 'devbox connect --host <h> --user <u> --remote-root <abs> [--local-root <abs>] [--profile <id>] [--port <n>] [--fingerprint <sha256>|--yes] [--proxy-command <cmd>] [--env-file <path>] [--shell-dir <remote-dir>] [--allow-non-empty-local] [--no-service] [--no-pair] [--force] [--json]',
+    allowedFlags: ['host', 'user', 'port', 'profile', 'device', 'local-root', 'remote-root', 'fingerprint', 'proxy-command', 'yes', 'force', 'env-file', 'shell-dir', 'allow-non-empty-local', 'no-service', 'no-pair', 'operation-key'],
     notes: [
       'The hub (remote root) must already exist; the first sync pulls it into the local root. Defaults: --profile = the basename of --remote-root sanitized to [A-Za-z0-9._-] (other characters become -, capped at 64 characters, must start alphanumeric, fallback devbox); --local-root = ~/<basename>.',
       'The local root must be empty or missing unless --allow-non-empty-local is passed. A hub that resolves to this machine is refused: Devbox never syncs local ↔ local.'
@@ -81,5 +83,25 @@ export const HUB_COMMAND_SPECS: CommandSpec[] = [
     summary: "List the spokes registered on the profile's hub",
     usage: 'devbox mutagen spokes [--profile <id>] [--json]',
     allowedFlags: [...HUB_COMMON]
+  },
+  {
+    path: ['profile', 'proxy-command', 'set'],
+    summary: 'Route every Devbox ssh connection for a profile through an OpenSSH ProxyCommand',
+    usage: 'devbox profile proxy-command set "<command>" --profile <id> [--json]',
+    allowedFlags: HUB_COMMON,
+    notes: ['Quote the command as one argument. OpenSSH expands %h/%p/%r tokens; write a literal % as %%. The host-key pin is unchanged.'],
+    examples: ['devbox profile proxy-command set "$HOME/.local/bin/devbox proxy" --profile devbox']
+  },
+  {
+    path: ['profile', 'proxy-command', 'clear'],
+    summary: 'Remove the profile ProxyCommand (connect directly to the host again)',
+    usage: 'devbox profile proxy-command clear --profile <id> [--json]',
+    allowedFlags: HUB_COMMON
+  },
+  {
+    path: ['profile', 'proxy-command', 'show'],
+    summary: 'Show the profile ProxyCommand',
+    usage: 'devbox profile proxy-command show --profile <id> [--json]',
+    allowedFlags: HUB_COMMON
   }
 ]

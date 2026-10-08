@@ -14,6 +14,7 @@ import { createDevboxError, type DevboxError, type DevboxErrorCode } from '../sh
 import { DEVBOX_DEFAULT_MAX_ENTRY_COUNT, DEVBOX_PROFILE_SCHEMA_VERSION } from '../shared/devbox-types'
 import { normalizeDevboxCredentialSyncConfig, validateDevboxCredentialSyncConfig } from './devbox-credential-sync'
 import { normalizeDevboxPasteSyncConfig, validateDevboxPasteSyncConfig } from './devbox-paste-sync'
+import { isValidDevboxProxyCommand } from '../ssh/ssh-proxy'
 import type {
   DevboxCredentialCapabilityDeclaration,
   DevboxGitRoamingConfig,
@@ -190,7 +191,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     (input.envFile === undefined || absolutePath(input.envFile)) &&
     (input.shellDir === undefined || absolutePath(input.shellDir)) && (input.credentialSync === undefined || validateDevboxCredentialSyncConfig(input.credentialSync)) && (input.pasteSync === undefined || validateDevboxPasteSyncConfig(input.pasteSync)) &&
     object(ssh) &&
-    safeId(ssh.targetId) &&
+    safeId(ssh.targetId) && (ssh.proxyCommand === undefined || isValidDevboxProxyCommand(ssh.proxyCommand)) &&
     object(identity) &&
     text(identity.host) &&
     integer(identity.port) &&

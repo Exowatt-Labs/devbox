@@ -36,6 +36,7 @@ import { MutagenSyncBackend } from '../sync/mutagen-sync-backend'
 import { RsyncSyncBackend } from '../sync/rsync-sync-backend'
 import { devboxSyncRequests } from './devbox-orchestrator-actions'
 import type { MutagenCli } from '../sync/mutagen-cli'
+import { proxySshOptions } from '../ssh/ssh-proxy'
 
 export type DevboxSshRunnerFactory = (
   endpoint: SshEndpoint,
@@ -216,10 +217,13 @@ export function createStandaloneDevboxAdapters(
 }
 
 function endpointFor(profile: DevboxProfileV1): SshEndpoint {
+  const { identity, proxyCommand } = profile.sshTarget
+  const extraOptions = proxySshOptions(identity.host, identity.port, proxyCommand)
   return {
-    host: profile.sshTarget.identity.host,
-    port: profile.sshTarget.identity.port,
-    username: profile.sshTarget.identity.username
+    host: identity.host,
+    port: identity.port,
+    username: identity.username,
+    ...(extraOptions.length > 0 ? { extraOptions } : {})
   }
 }
 

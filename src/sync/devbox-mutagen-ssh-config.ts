@@ -4,6 +4,7 @@ import { writeSecureFile } from '../ssh/secure-file'
 import { createDevboxError, type DevboxError } from '../shared/devbox-errors'
 import type { DevboxSshIdentity } from '../shared/devbox-types'
 import { matchesDevboxMutagenSshFingerprint } from './devbox-mutagen-fingerprint'
+import { isValidDevboxProxyCommand } from '../ssh/ssh-proxy'
 
 export type DevboxMutagenApprovedHostKey = {
   endpoint: DevboxSshIdentity
@@ -22,6 +23,8 @@ export type DevboxMutagenSshMaterialRequest = {
   identity: DevboxSshIdentity
   approvedHostKey: DevboxMutagenApprovedHostKey
   proxyJump?: readonly DevboxMutagenProxyJump[]
+  /** OpenSSH ProxyCommand for the final host; mutually exclusive with proxyJump. */
+  proxyCommand?: string
 }
 
 export type DevboxMutagenSshConfigOptions = {
@@ -126,7 +129,8 @@ function renderHostBlock(
   alias: string,
   identity: DevboxSshIdentity,
   knownHostsPath: string,
-  proxyJump?: string
+  proxyJump?: string,
+  proxyCommand?: string
 ): string {
   return [
     `Host ${alias}`,
@@ -145,6 +149,9 @@ function renderHostBlock(
     '  ClearAllForwardings yes',
     '  RequestTTY no',
     ...(proxyJump ? [`  ProxyJump ${proxyJump}`] : []),
+    // The known_hosts line is written under hostToken(identity); pin the alias so
+    // StrictHostKeyChecking verifies the approved key through the proxy.
+    ...(proxyCommand ? [`  ProxyCommand ${proxyCommand}`, `  HostKeyAlias ${hostToken(identity)}`] : []),
     ''
   ].join('\n')
 }
@@ -176,6 +183,7 @@ function sameRequest(
     left.profileId === right.profileId &&
     identityKey(left.identity) === identityKey(right.identity) &&
     left.approvedHostKey.fingerprint === right.approvedHostKey.fingerprint &&
+    (left.proxyCommand ?? null) === (right.proxyCommand ?? null) &&
     (left.proxyJump ?? []).length === (right.proxyJump ?? []).length &&
     (left.proxyJump ?? []).every(
       (hop, index) =>
@@ -210,6 +218,9 @@ export class DevboxMutagenSshConfig {
     const profileName = safeName(request.profileId)
     assertApprovedKey(request.identity, request.approvedHostKey, 'final-host-key')
     const proxyJump = [...(request.proxyJump ?? [])]
+    if (request.proxyCommand !== undefined && (!isValidDevboxProxyCommand(request.proxyCommand) || proxyJump.length > 0)) {
+      throw identityMismatch('proxy-command')
+    }
     const endpointKeys = new Set([endpointKey(request.identity)])
     const approvedKeys = [request.approvedHostKey]
     for (const [index, hop] of proxyJump.entries()) {
@@ -230,7 +241,7 @@ export class DevboxMutagenSshConfig {
       ...proxyJump.map((hop, index) =>
         renderHostBlock(proxyAliases[index], hop.identity, knownHostsPath, proxyAliases[index + 1])
       ),
-      renderHostBlock(alias, request.identity, knownHostsPath, proxyAliases[0]),
+      renderHostBlock(alias, request.identity, knownHostsPath, proxyAliases[0], request.proxyCommand?.trim()),
       '# Devbox owns this config; it is not merged with the user SSH config.',
       ''
     ].join('\n')

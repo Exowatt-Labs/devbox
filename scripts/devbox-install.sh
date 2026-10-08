@@ -31,7 +31,8 @@ case "$os:$arch" in
     target=linux-x64
     ;;
   Linux:arm64|Linux:aarch64)
-    echo "devbox-install: Linux arm64 is not published; available target is linux-x64" >&2
+    echo "devbox-install: no Linux arm64 build is published (targets: darwin-arm64, darwin-x64, linux-x64)." >&2
+    echo "devbox-install: run db on your Mac or a Linux x64 machine; an arm64 Ubuntu box (e.g. AWS Graviton) can still be the hub." >&2
     exit 1
     ;;
   *)
@@ -125,27 +126,56 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 mkdir -p "$install_dir"
-tar -xzf "$archive_path" -C "$install_dir" devbox
-chmod +x "$install_dir/devbox"
+tar -xzf "$archive_path" -C "$tmp_dir" devbox
+chmod +x "$tmp_dir/devbox"
+
+# A script (or a file naming devboxes.apps.exowatt.com) at $install_dir/devbox is
+# another tool — the AWS devboxes CLI (`ssh devbox`, `devbox proxy`). Never
+# clobber it: install this binary as a real `db` file and leave `devbox` alone.
+is_foreign_devbox() {
+  [ -f "$1" ] || return 1
+  [ "$(head -c 2 "$1" 2>/dev/null)" = '#!' ] && return 0
+  grep -q 'devboxes.apps.exowatt.com' "$1" 2>/dev/null
+}
+
+# Atomic replace: copy beside the target, then rename over it.
+install_file() {
+  cp "$tmp_dir/devbox" "$1.devbox-install.$$"
+  chmod 755 "$1.devbox-install.$$"
+  mv -f "$1.devbox-install.$$" "$1"
+}
 
 db_path="$install_dir/db"
-if [ ! -e "$db_path" ] && [ ! -L "$db_path" ]; then
-  ln -s devbox "$db_path"
-elif [ -L "$db_path" ]; then
-  db_target=$(readlink "$db_path" 2>/dev/null || true)
-  case "$db_target" in
-    devbox|./devbox|"$install_dir/devbox")
-      ln -sfn devbox "$db_path"
-      ;;
-    *)
-      echo "devbox-install: warning: leaving existing db at $db_path (not a devbox symlink)" >&2
-      ;;
-  esac
+if is_foreign_devbox "$install_dir/devbox"; then
+  # A db symlink (an older Devbox install's `db -> devbox`) is replaced by the real file.
+  if [ ! -L "$db_path" ] && is_foreign_devbox "$db_path"; then
+    echo "devbox-install: both $install_dir/devbox and $db_path belong to another tool; not installing" >&2
+    exit 1
+  fi
+  install_file "$db_path"
+  installed_path=$db_path
+  echo "devbox-install: note: $install_dir/devbox is another tool (the devboxes.apps.exowatt.com CLI); left it alone and installed this release as $db_path — use 'db'" >&2
 else
-  echo "devbox-install: warning: leaving existing db at $db_path (not a symlink)" >&2
+  install_file "$install_dir/devbox"
+  installed_path="$install_dir/devbox"
+  if [ ! -e "$db_path" ] && [ ! -L "$db_path" ]; then
+    ln -s devbox "$db_path"
+  elif [ -L "$db_path" ]; then
+    db_target=$(readlink "$db_path" 2>/dev/null || true)
+    case "$db_target" in
+      devbox|./devbox|"$install_dir/devbox")
+        ln -sfn devbox "$db_path"
+        ;;
+      *)
+        echo "devbox-install: warning: leaving existing db at $db_path (not a devbox symlink)" >&2
+        ;;
+    esac
+  else
+    echo "devbox-install: warning: leaving existing db at $db_path (not a symlink)" >&2
+  fi
 fi
 
-echo "Installed Devbox ($target, $tag) to $install_dir/devbox"
+echo "Installed Devbox ($target, $tag) to $installed_path"
 case ":${PATH}:" in
   *":${install_dir}:"*)
     ;;
