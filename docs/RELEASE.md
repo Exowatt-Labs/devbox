@@ -52,6 +52,9 @@ reads `DEVBOX_VERSION`.
   keepalive service. Setup now waits (up to 10 s) for the label to disappear, then bootstraps
   until `launchctl print` finds the job (up to 5 attempts) and reports the last launchctl
   error otherwise. Sessions are untouched.
+- **`db sync --timeout` is never cut short.** A timer that fired a millisecond before the
+  clock reached the cap ended the machine early (a 1 s cap reported `timeout 0.9 s`); the
+  deadline timer now re-arms for the remainder.
 
 ### Devbox 0.6.0 release notes
 
