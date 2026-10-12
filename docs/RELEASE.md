@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.0`. The latest published release and tag are `v0.5.3`.
+The next release is Devbox `0.6.1`. The latest published release and tag are `v0.6.0`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,20 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.5.3`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.0`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.0`; the package value alone is not enough because the binary's `--version` output
+`0.6.1`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.1 release notes
+
+- **`db mutagen setup` no longer leaves the macOS LaunchAgent unloaded after an upgrade.**
+  An upgrade changes the generated wrapper, so setup boots the job out and bootstraps it
+  again. launchd tears the old job down asynchronously, and a bootstrap inside that window
+  could answer `37` ("Operation already in progress") without loading the job, leaving no
+  keepalive service. Setup now waits (up to 10 s) for the label to disappear, then bootstraps
+  until `launchctl print` finds the job (up to 5 attempts) and reports the last launchctl
+  error otherwise. Sessions are untouched.
 
 ### Devbox 0.6.0 release notes
 

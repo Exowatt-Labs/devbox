@@ -151,6 +151,40 @@ describe('launchd Mutagen service', () => {
     expect(running).toBe(true)
   })
 
+  it('waits out an asynchronous bootout before bootstrapping an updated service', async () => {
+    root = tempRoot()
+    const calls: Call[] = []
+    // launchd: bootout returns while the old job still tears down; a bootstrap in that window
+    // answers 37 without loading; the next bootstrap after teardown loads the job.
+    let state: 'loaded' | 'tearing-down' | 'gone' = 'loaded'
+    let printsWhileTearingDown = 0
+    let refusedBootstraps = 0
+    const exec = async (command: string, args: readonly string[]) => {
+      calls.push({ command, args })
+      if (args[0] === 'print') {
+        if (state === 'tearing-down' && (printsWhileTearingDown += 1) > 2) {state = 'gone'}
+        return state === 'gone' ? { exitCode: 113, stdout: '', stderr: 'Could not find service' } : { exitCode: 0, stdout: 'state = running\npid = 4242\n', stderr: '' }
+      }
+      if (args[0] === 'bootout') { state = 'tearing-down'; return { exitCode: 0, stdout: '', stderr: '' } }
+      if (args[0] === 'bootstrap') {
+        if (state !== 'gone' || refusedBootstraps === 0) { refusedBootstraps += 1; return { exitCode: 37, stdout: '', stderr: 'Bootstrap failed: 37: Operation already in progress' } }
+        state = 'loaded'
+        return { exitCode: 0, stdout: '', stderr: '' }
+      }
+      return { exitCode: 0, stdout: '', stderr: '' }
+    }
+    const service = createMutagenDaemonService(options(root, 'darwin', exec))
+    const paths = mutagenServicePaths({ stateRoot: join(root, 'state'), home: join(root, 'home'), platform: 'darwin', env: {} })
+    mkdirSync(join(root, 'home/Library/LaunchAgents'), { recursive: true })
+    writeFileSync(paths.unitPath, '<plist>stale</plist>')
+    const result = await service.install({ binaryPath: '/tmp/mutagen', dataDirectory: join(root, 'mutagen') })
+    expect(result.action).toBe('updated')
+    expect(result.state).toMatchObject({ loaded: true, running: true })
+    expect(result.state.detail).toBeUndefined()
+    const order = calls.map((call) => call.args[0]).filter((value) => value === 'bootout' || value === 'bootstrap')
+    expect(order).toEqual(['bootout', 'bootstrap', 'bootstrap'])
+  })
+
   it('returns manager failures in state detail without throwing', async () => {
     root = tempRoot()
     const service = createMutagenDaemonService(options(root, 'darwin', async () => { throw new Error('launchctl hung') }))

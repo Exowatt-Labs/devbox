@@ -101,6 +101,26 @@ export function createLaunchdService(options: LaunchdServiceOptions) {
     return commandDetail(result)
   }
 
+  // Why: launchd tears a booted-out job down asynchronously (SIGTERM to the wrapper, which
+  // waits for Mutagen to halt every session). A bootstrap inside that window can answer
+  // 37 / "already" (or EIO) and leave the label unloaded — `db mutagen setup` after an
+  // upgrade then left no service. Wait for the label to go, then bootstrap until loaded.
+  const isLoaded = async (): Promise<boolean> =>
+    (await launchctl(options, ['print', `gui/${options.uid}/${options.label}`])).exitCode === 0
+  const settle = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+  const waitUnloaded = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 40 && await isLoaded(); attempt += 1) {await settle(250)}
+  }
+  const bootstrapUntilLoaded = async (): Promise<string | null> => {
+    let detail: string | null = null
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (attempt > 0) {await settle(1000)}
+      detail = await bootstrap()
+      if (await isLoaded()) {return null}
+    }
+    return detail ?? `launchctl bootstrap did not load ${options.label}`
+  }
+
   const kickstart = async (kill: boolean): Promise<string | null> => {
     const args = kill
       ? ['kickstart', '-k', `gui/${options.uid}/${options.label}`]
@@ -135,10 +155,11 @@ export function createLaunchdService(options: LaunchdServiceOptions) {
     const changed = wrapperFile.changed || plistFile.changed
     let detail: string | null = null
     if (!before.loaded) {
-      detail = await bootstrap()
+      detail = await bootstrapUntilLoaded()
     } else if (changed) {
       const bootoutDetail = await bootout()
-      detail = bootoutDetail ?? await bootstrap()
+      if (!bootoutDetail) {await waitUnloaded()}
+      detail = bootoutDetail ?? await bootstrapUntilLoaded()
     } else if (!before.running) {
       detail = await kickstart(false)
     }
