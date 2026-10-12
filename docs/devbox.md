@@ -396,6 +396,12 @@ and unused after setup; it may then be deleted. `status` attempts to touch the s
 spoke's remote `lastSeenAt` when that spoke is already registered and the hub is
 reachable; `--no-remote` skips the attempt. `spokes` only reads the registry.
 
+On macOS the LaunchAgent runs the daemon as `ProcessType` `Standard`. Before 0.6.4 it was
+`Background`, which puts the daemon and every ssh/ProxyCommand child under darwin
+background QoS; on a loaded Mac those children starved until ssh failed with `Connection
+timed out during banner exchange`. Re-run `devbox mutagen setup` after upgrading so the
+service is reloaded with the new plist.
+
 Inspect service, daemon, sessions, topology, and registry:
 
 ```bash

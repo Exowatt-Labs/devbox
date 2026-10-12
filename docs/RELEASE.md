@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.3`. The latest published release and tag are `v0.6.2`.
+The next release is Devbox `0.6.4`. The latest published release and tag are `v0.6.3`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,20 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.2`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.3`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.3`; the package value alone is not enough because the binary's `--version` output
+`0.6.4`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.4 release notes
+
+- **The macOS Mutagen service no longer runs at background priority.** The LaunchAgent
+  `db mutagen setup` writes set `ProcessType` `Background`, so the daemon and every child it
+  spawns (Mutagen's ssh, the `devbox proxy` ProxyCommand and its curl/nc) ran under darwin
+  background QoS. On a loaded Mac they starved: ssh to the AWS box failed with `Connection
+  timed out during banner exchange` every attempt while the same `ssh devbox` from a shell
+  took 1 s, which is what turned into the 0.6.2 resume `failed` and 0.6.3 `stalled` skips.
+  The plist now says `Standard`; re-run `db mutagen setup` after upgrading to reload it.
 
 ### Devbox 0.6.3 release notes
 

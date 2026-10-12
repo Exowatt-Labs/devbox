@@ -121,6 +121,12 @@ done
 `
 }
 
+/**
+ * `ProcessType` is `Standard`, never `Background`: a Background job and every child it
+ * spawns (Mutagen's ssh, a `devbox proxy` ProxyCommand, its curl and nc) run under darwin
+ * background QoS, and on a loaded Mac they starve until ssh gives up with `Connection timed
+ * out during banner exchange`, so `db sync` could not reach a box a shell reaches in 1 s.
+ */
 export function renderLaunchdPlist(input: {
   label: string
   wrapperPath: string
@@ -142,7 +148,7 @@ export function renderLaunchdPlist(input: {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Standard</string>
   <key>StandardOutPath</key><string>${value(input.logPath)}</string>
   <key>StandardErrorPath</key><string>${value(input.logPath)}</string>
 </dict></plist>

@@ -72,6 +72,9 @@ while :; do sleep 1; done
     expect(plist).toContain('/tmp/wrapper &amp; &lt;one&gt;')
     expect(plist).toContain('/tmp/data &amp; &lt;two&gt;')
     expect(plist).toContain('/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin')
+    // Background QoS starves the daemon's ssh/ProxyCommand children on a loaded Mac.
+    expect(plist).toContain('<key>ProcessType</key><string>Standard</string>')
+    expect(plist).not.toContain('Background')
     const unit = renderSystemdUnit({ wrapperPath: '/tmp/wrapper path', dataDirectory: '/tmp/data path', logPath: '/tmp/log path' })
     expect(unit).toContain('ExecStart="/tmp/wrapper path"')
     expect(unit).toContain('Environment="MUTAGEN_DATA_DIRECTORY=/tmp/data path"')
