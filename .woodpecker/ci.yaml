@@ -1,0 +1,25 @@
+# Roadrunner CI (Woodpecker + Dagger, https://cicd.apps.exowatt.com) for every pull request
+# and push to main; CI only, no deploy, not a required check.
+# Checks: ci.yml: pnpm install --frozen-lockfile, typecheck, test, lint, max-lines ratchet,
+# Devbox requirements (Node 24; procps for the ps-based lock test; --git-index for the ratchet).
+# release.yml (macOS/Linux SEA binaries) stays on GitHub Actions
+# `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
+labels:
+  tier: "0"
+when:
+  - event: pull_request
+  - event: [push, manual]
+    branch: main
+steps:
+  - name: checks
+    image: bash
+    depends_on: []
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.7.0 pnpm --src=. --repo=devbox --node=24 --apt=procps --git-index
+        --scripts=typecheck,test,lint,check:max-lines-ratchet,check:devbox-requirements
+        --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache
+        --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
