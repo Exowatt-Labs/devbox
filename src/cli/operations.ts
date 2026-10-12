@@ -32,6 +32,7 @@ import type { BootstrapProgress, ConnectWorkspaceInput, DevboxHubServiceLike, In
 import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
 import { defaultServiceExec } from './mutagen-service'
 import { DEVBOX_VERSION } from './version'
+import { runSyncNowForService } from './sync-now-deps'; import type { SyncNowOptions } from './sync-now'; import type { SyncNowListener, SyncNowResult } from './sync-now-types'
 export { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError } from './operations-blocked'
 export type { DevboxBlockedOperation } from './operations-blocked'
 
@@ -94,6 +95,8 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   disableProfilePaste(profileId: string): Promise<DevboxProfilePasteResult>
   showProfilePaste(profileId: string): DevboxProfilePasteResult
   preflight(profileId: string): Promise<DevboxPreflightResult>
+  /** `devbox sync`: flush every Devbox-owned Mutagen session to every machine now. */
+  syncNow?(options: SyncNowOptions, listener: SyncNowListener, signal?: AbortSignal): Promise<SyncNowResult>
   dispose?: () => Promise<void>
 }
 
@@ -133,6 +136,7 @@ export class DevboxService implements DevboxServiceLike {
   mutagenLogs(lines: number) { return this.hub.mutagenLogs(lines) }
   mutagenSessionAction(profileId: string, action: MutagenSessionAction) { return this.hub.mutagenSessionAction(profileId, action) }
   mutagenSpokes(profileId: string) { return this.hub.mutagenSpokes(profileId) }
+  syncNow(options: SyncNowOptions, listener: SyncNowListener, signal?: AbortSignal): Promise<SyncNowResult> { return runSyncNowForService({ stateRoot: this.stateRoot, profileRoot: this.profileRoot, env: this.env, home: this.env.HOME ?? homedir(), startDaemon: () => this.mutagenServiceAction('start') }, options, listener, signal) }
   initWorkspace(input: InitWorkspaceInput, progress?: BootstrapProgress) { return this.hub.initWorkspace(input, progress) }
   connectWorkspace(input: ConnectWorkspaceInput, progress?: BootstrapProgress) { return this.hub.connectWorkspace(input, progress) }
 

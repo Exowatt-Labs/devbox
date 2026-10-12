@@ -1,0 +1,112 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { basename } from 'node:path'
+import type { ServiceExec } from './mutagen-service'
+import { runDevboxShellProbe, type DevboxShellProbeBudget } from './shell-probe-run'
+import type { SyncNowTarget } from './sync-now-plan'
+
+/**
+ * Reachability gate for `db sync`. Mutagen's own ssh goes through the same
+ * ProxyCommand, so a session must never be resumed until this passed: resuming
+ * a stopped AWS devbox's sessions would wake it.
+ */
+export const SYNC_DIRECT_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 3_000, capMs: 6_000, wakeCapMs: 6_000 }
+/** A running box behind a ProxyCommand: one API round trip more, and no waking extension. */
+export const SYNC_PROXIED_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 10_000, capMs: 10_000, wakeCapMs: 10_000 }
+/** `--wake`: the proxy starts a stopped box and the probe waits for it to boot. */
+export const SYNC_WAKE_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 240_000, capMs: 240_000, wakeCapMs: 240_000 }
+
+export type SyncReachResult = { ok: true } | { ok: false; reason: 'unreachable' | 'stopped'; detail: string }
+
+export type SyncReachOptions = {
+  wake: boolean
+  signal: AbortSignal
+  /** The box is being started (or the proxy reported a power transition). */
+  onWaking: (detail: string) => void
+}
+
+export type SyncReach = (target: SyncNowTarget, options: SyncReachOptions) => Promise<SyncReachResult>
+
+export type SyncProbe = (target: SyncNowTarget, budget: DevboxShellProbeBudget, onWaking: (detail: string) => void, signal: AbortSignal) => Promise<void>
+
+export type SyncReachDeps = {
+  exec: ServiceExec
+  home: string
+  probe?: SyncProbe
+}
+
+export function createSyncReach(deps: SyncReachDeps): SyncReach {
+  const probe = deps.probe ?? probeWithSsh
+  return async (target, options) => {
+    const proxyCommand = target.proxyCommand ?? (target.local ? undefined : await sshConfigProxyCommand(deps.exec, target))
+    const devboxes = proxyCommand === undefined ? undefined : devboxesCliOf(proxyCommand, deps.home)
+    let budget = proxyCommand === undefined ? SYNC_DIRECT_BUDGET : SYNC_PROXIED_BUDGET
+    if (devboxes !== undefined) {
+      const status = await devboxesState(deps.exec, devboxes)
+      if (status.state !== 'running') {
+        if (!options.wake) {
+          return status.state === undefined
+            ? { ok: false, reason: 'unreachable', detail: `${status.detail}; not probing so a stopped box is not woken (db sync --wake)` }
+            : { ok: false, reason: 'stopped', detail: `${status.state} (db sync --wake starts it)` }
+        }
+        options.onWaking(status.state === undefined ? 'starting the box' : `starting the ${status.state} box`)
+        budget = SYNC_WAKE_BUDGET
+      }
+    }
+    try {
+      await probe(target, budget, options.onWaking, options.signal)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, reason: 'unreachable', detail: oneLine(error) }
+    }
+  }
+}
+
+/** The AWS devboxes CLI behind a ProxyCommand like `/path/devbox proxy`, else undefined. */
+export function devboxesCliOf(proxyCommand: string, home: string): string | undefined {
+  const [first, second] = proxyCommand.trim().split(/\s+/u)
+  if (first === undefined || second !== 'proxy') {return undefined}
+  const binary = first.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/u, home)
+  return basename(binary) === 'devbox' ? binary : undefined
+}
+
+/** `<devboxes> status` → `state: running|stopped|...` (read-only; it never starts the box). */
+export async function devboxesState(exec: ServiceExec, binary: string): Promise<{ state?: string; detail: string }> {
+  const result = await exec(binary, ['status'], { timeoutMs: 8_000 })
+  const state = /^state:\s*(\S+)/mu.exec(result.stdout)?.[1]
+  if (result.exitCode === 0 && state !== undefined) {return { state, detail: `state: ${state}` }}
+  const reason = oneLine(result.stderr) || oneLine(result.stdout) || `exit ${result.exitCode}`
+  return { detail: `devbox status failed (${reason})` }
+}
+
+/**
+ * ProxyCommand that ~/.ssh/config applies to this endpoint (`ssh -G` reads config only,
+ * no network). Mutagen's ssh and the probe both honour it, so it must gate waking too.
+ */
+async function sshConfigProxyCommand(exec: ServiceExec, target: SyncNowTarget): Promise<string | undefined> {
+  const { username, host, port } = target.endpoint
+  const result = await exec('ssh', ['-G', '-p', String(port), `${username}@${host}`], { timeoutMs: 5_000 })
+  if (result.exitCode !== 0) {return undefined}
+  const value = /^proxycommand\s+(.+)$/imu.exec(result.stdout)?.[1]?.trim()
+  return value === undefined || value.toLowerCase() === 'none' ? undefined : value
+}
+
+const probeWithSsh: SyncProbe = async (target, budget, onWaking, signal) => {
+  const children = new Set<ChildProcess>()
+  const onAbort = (): void => { for (const child of children) {child.kill('SIGKILL')} }
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    await runDevboxShellProbe({ endpoint: target.endpoint, local: target.local }, 'true', budget, { onWaking }, (command, args) => {
+      const child = spawn(command, [...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      children.add(child)
+      if (signal.aborted) {child.kill('SIGKILL')}
+      return child
+    })
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+function oneLine(value: unknown): string {
+  const message = value instanceof Error ? value.message : String(value ?? '')
+  return message.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length > 0)?.replace(/\s+/gu, ' ') ?? ''
+}

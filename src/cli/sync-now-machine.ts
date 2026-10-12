@@ -1,0 +1,253 @@
+import type { SyncHookPhase, SyncHooks } from './sync-now-hooks'
+import { SyncMutagenError, type SyncFlushHandle, type SyncNowMutagen } from './sync-now-mutagen'
+import type { SyncNowTarget } from './sync-now-plan'
+import type { SyncReach } from './sync-now-reach'
+import { isDisconnected, isHaltedStatus, laneProgressOf, machinePhaseOf, type SyncSessionSnapshot } from './sync-now-session'
+import type { SyncLaneProgress, SyncMachineOutcome, SyncNowListener, SyncPhase, SyncSkipReason } from './sync-now-types'
+
+/** Shared `sync list` poller: one child at a time for every machine in the run; `undefined` = that poll failed. */
+export type SyncPoller = {
+  subscribe(listener: (sessions: readonly SyncSessionSnapshot[] | undefined) => void): () => void
+}
+
+/** Remembers which sessions this run resumed so exactly those are paused again. */
+export type SyncPauses = {
+  markResumed(ids: readonly string[]): void
+  /** Pauses the given ids that this run resumed; resolves a warning on failure. */
+  repause(ids: readonly string[]): Promise<string | undefined>
+}
+
+export type SyncMachineRun = {
+  target: SyncNowTarget
+  wake: boolean
+  /** 0 = no cap. */
+  timeoutMs: number
+  stallGraceMs: number
+  mutagen: SyncNowMutagen
+  reach: SyncReach
+  hooks: SyncHooks
+  poller: SyncPoller
+  pauses: SyncPauses
+  emit: SyncNowListener
+  signal: AbortSignal
+  now: () => number
+}
+
+type FlushOutcome =
+  | { kind: 'ok' }
+  | { kind: 'error'; message: string }
+  | { kind: 'stalled'; detail: string }
+  | { kind: 'timeout' }
+  | { kind: 'interrupted' }
+
+/** One machine end to end: probe, `before` hooks, resume, flush under watch, re-pause, `after` hooks. Never rejects. */
+export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOutcome> {
+  const { target, emit, now } = run
+  const machine = target.machine
+  const started = now()
+  const deadline = run.timeoutMs > 0 ? started + run.timeoutMs : Number.POSITIVE_INFINITY
+  const sessionIds = machine.lanes.flatMap((lane) => lane.sessionIds)
+  const pausedIds = machine.lanes.flatMap((lane) => lane.pausedBefore)
+  const progress = new Map<string, SyncLaneProgress>()
+  const warnings: string[] = []
+  let current: SyncPhase | undefined
+  const phase = (next: SyncPhase, detail?: string): void => {
+    if (next === current && detail === undefined) {return}
+    current = next
+    emit({ type: 'machine-phase', machineKey: machine.key, phase: next, ...(detail === undefined ? {} : { detail }) })
+  }
+  const warn = (message: string | undefined): void => {
+    if (message === undefined || warnings.includes(message)) {return}
+    warnings.push(message)
+    emit({ type: 'warning', machineKey: machine.key, message })
+  }
+  const done = async (state: SyncMachineOutcome['state'], reason?: SyncSkipReason, detail?: string): Promise<SyncMachineOutcome> => {
+    warn(await run.pauses.repause(pausedIds))
+    const outcome = outcomeOf(target, state, reason, detail, now() - started, warnings, progress)
+    emit({ type: 'machine-done', outcome })
+    return outcome
+  }
+  const timeoutDetail = `still syncing at the ${seconds(run.timeoutMs)} --timeout cap`
+  const hooks = async (hookPhase: SyncHookPhase): Promise<void> => {
+    const found = target.profileIds.flatMap((profileId) => {
+      const path = run.hooks.find(profileId)
+      return path === undefined ? [] : [{ profileId, path }]
+    })
+    if (found.length === 0) {return}
+    phase(hookPhase === 'before' ? 'preparing' : 'finishing')
+    for (const hook of found) {
+      warn(await run.hooks.run(hook.path, hookPhase, { profileId: hook.profileId, host: machine.host, user: machine.user }, run.signal))
+    }
+  }
+
+  try {
+    if (run.signal.aborted) {return await done('skipped', 'interrupted', 'interrupted')}
+    phase('checking')
+    const reach = await run.reach(target, { wake: run.wake, signal: run.signal, onWaking: (detail) => phase('waking', detail) })
+    if (run.signal.aborted) {return await done('skipped', 'interrupted', 'interrupted')}
+    if (!reach.ok) {return await done('skipped', reach.reason, reach.detail)}
+    if (now() >= deadline) {return await done('skipped', 'timeout', timeoutDetail)}
+    await hooks('before')
+    if (run.signal.aborted) {return await done('skipped', 'interrupted', 'interrupted')}
+    phase('connecting')
+    run.pauses.markResumed(pausedIds)
+    try {
+      await run.mutagen.resume(pausedIds)
+    } catch (error) {
+      // A timed-out resume keeps connecting inside the daemon; the stall rule decides.
+      if (run.signal.aborted) {return await done('skipped', 'interrupted', 'interrupted')}
+      if (!(error instanceof SyncMutagenError && error.timedOut)) {
+        const message = oneLine(error)
+        return await (/unable to connect/iu.test(message) ? done('skipped', 'unreachable', message) : done('failed', undefined, message))
+      }
+    }
+    const flushed = await watchFlush(run, sessionIds, deadline, progress, phase)
+    // Ctrl-C reaches the flush child too; its exit must not read as a Mutagen failure.
+    if (flushed.kind === 'interrupted' || (flushed.kind !== 'ok' && run.signal.aborted)) {return await done('skipped', 'interrupted', 'interrupted')}
+    if (flushed.kind === 'error') {return await done('failed', undefined, flushed.message)}
+    if (flushed.kind === 'stalled') {return await done('skipped', 'stalled', flushed.detail)}
+    if (flushed.kind === 'timeout') {return await done('skipped', 'timeout', timeoutDetail)}
+    phase('finishing')
+    await refreshProgress(run, progress)
+    warn(await run.pauses.repause(pausedIds))
+    await hooks('after')
+    return await done('synced')
+  } catch (error) {
+    return await done('failed', undefined, oneLine(error) || 'unexpected error')
+  }
+}
+
+/**
+ * Waits until every session of the machine is connected (Mutagen rejects a flush while an
+ * endpoint is reconnecting), then flushes all of them at once and watches the flush. The
+ * stall rule covers both the wait and the flush; the cap and Ctrl-C end either.
+ */
+function watchFlush(
+  run: SyncMachineRun,
+  ids: readonly string[],
+  deadline: number,
+  progress: Map<string, SyncLaneProgress>,
+  phase: (next: SyncPhase) => void
+): Promise<FlushOutcome> {
+  return new Promise((resolve) => {
+    if (run.signal.aborted) {
+      resolve({ kind: 'interrupted' })
+      return
+    }
+    let handle: SyncFlushHandle | undefined
+    const flushed = new Set<string>()
+    const downSince = new Map<string, number>()
+    let settled = false
+    /** `exited` = the flush child itself finished; otherwise a running flush is killed. */
+    const settle = (outcome: FlushOutcome, exited = false): void => {
+      if (settled) {return}
+      settled = true
+      clearTimeout(timer)
+      run.signal.removeEventListener('abort', onAbort)
+      unsubscribe()
+      if (!exited) {handle?.kill()}
+      resolve(outcome)
+    }
+    const timer = Number.isFinite(deadline) ? setTimeout(() => settle({ kind: 'timeout' }), Math.max(0, deadline - run.now())) : undefined
+    const onAbort = (): void => settle({ kind: 'interrupted' })
+    run.signal.addEventListener('abort', onAbort, { once: true })
+    let answeredAt = run.now()
+    const unsubscribe = run.poller.subscribe((sessions) => {
+      if (settled) {return}
+      if (sessions === undefined) {
+        // A daemon that stops answering blinds the stall rule; give it twice the grace, then give up.
+        const silent = run.now() - answeredAt
+        if (silent >= run.stallGraceMs * 2) {settle({ kind: 'stalled', detail: `Mutagen daemon not answering for ${seconds(silent)}` })}
+        return
+      }
+      answeredAt = run.now()
+      const mine = sessions.filter((session) => ids.includes(session.id))
+      const lanePhase = machinePhaseOf(applyProgress(run, mine, progress, flushed))
+      if (lanePhase !== undefined) {phase(lanePhase)}
+      const missing = ids.filter((id) => !mine.some((session) => session.id === id))
+      if (missing.length > 0) {
+        settle({ kind: 'error', message: `Mutagen session(s) disappeared mid-sync: ${missing.join(', ')}` })
+        return
+      }
+      const halted = mine.find((session) => isHaltedStatus(session.status))
+      if (halted) {
+        settle({ kind: 'error', message: `${halted.name ?? halted.id} ${halted.status}${halted.lastError ? `: ${halted.lastError}` : ''}` })
+        return
+      }
+      const at = run.now()
+      for (const session of mine) {
+        // A session whose flush already completed is done for this run, connected or not.
+        if (flushed.has(session.id) || !isDisconnected(session)) {downSince.delete(session.id)} else if (!downSince.has(session.id)) {downSince.set(session.id, at)}
+      }
+      const longest = Math.max(0, ...[...downSince.values()].map((since) => at - since))
+      if (downSince.size > 0 && longest >= run.stallGraceMs) {
+        settle({ kind: 'stalled', detail: `no connection for ${seconds(longest)}` })
+        return
+      }
+      if (handle === undefined && downSince.size === 0) {
+        const started = run.mutagen.flush(ids, (id) => flushed.add(id))
+        handle = started
+        void started.done.then((result) => settle(result.ok ? { kind: 'ok' } : { kind: 'error', message: result.message }, true))
+      }
+    })
+  })
+}
+
+/** Recomputes every lane from a poll, emits the lanes that changed, returns each lane's phase. */
+function applyProgress(run: SyncMachineRun, sessions: readonly SyncSessionSnapshot[], progress: Map<string, SyncLaneProgress>, flushed: ReadonlySet<string>): SyncPhase[] {
+  return run.target.machine.lanes.map((lane) => {
+    const members = sessions.filter((session) => lane.sessionIds.includes(session.id))
+    if (members.length === 0) {return progress.get(lane.key)?.phase ?? 'connecting'}
+    const next = laneProgressOf(members, flushed)
+    if (JSON.stringify(next) !== JSON.stringify(progress.get(lane.key))) {
+      progress.set(lane.key, next)
+      run.emit({ type: 'lane-progress', machineKey: run.target.machine.key, laneKey: lane.key, progress: next })
+    }
+    return next.phase
+  })
+}
+
+/** One fresh read after the flush so the outcome carries final file/conflict/problem counts. */
+async function refreshProgress(run: SyncMachineRun, progress: Map<string, SyncLaneProgress>): Promise<void> {
+  try {
+    // Only reached after every flush completed: every lane is synced.
+    applyProgress(run, await run.mutagen.list(), progress, new Set(run.target.machine.lanes.flatMap((lane) => lane.sessionIds)))
+  } catch {
+    // The last polled counts stand.
+  }
+}
+
+function outcomeOf(
+  target: SyncNowTarget,
+  state: SyncMachineOutcome['state'],
+  reason: SyncSkipReason | undefined,
+  detail: string | undefined,
+  elapsedMs: number,
+  warnings: readonly string[],
+  progress: ReadonlyMap<string, SyncLaneProgress>
+): SyncMachineOutcome {
+  const lanes = target.machine.lanes.map((lane) => {
+    const last = progress.get(lane.key)
+    return { laneKey: lane.key, state, conflicts: last?.conflicts ?? 0, problems: last?.problems ?? 0, ...(last?.files === undefined ? {} : { files: last.files }) }
+  })
+  return {
+    machineKey: target.machine.key,
+    state,
+    ...(reason === undefined ? {} : { reason }),
+    ...(detail === undefined || detail.length === 0 ? {} : { detail }),
+    elapsedMs: Math.max(0, elapsedMs),
+    conflicts: lanes.reduce((sum, lane) => sum + lane.conflicts, 0),
+    problems: lanes.reduce((sum, lane) => sum + lane.problems, 0),
+    warnings: [...warnings],
+    lanes
+  }
+}
+
+function seconds(ms: number): string {
+  return ms < 1_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`
+}
+
+export function oneLine(value: unknown): string {
+  const message = value instanceof Error ? value.message : String(value ?? '')
+  return message.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length > 0)?.replace(/\s+/gu, ' ') ?? ''
+}

@@ -315,7 +315,7 @@ one re-login. Transient files `*_code_verifier*.txt`, `*_lock*.json`, `*_debug*.
 the base secret-name exclusions are bypassed; the root's explicit exclusions still
 apply. Excludes are captured at session creation. After changing them (or upgrading
 devbox with new defaults), run `devbox profile credentials enable --profile <id>` and
-then `devbox disable --profile <id> && devbox sync --profile <id>` to recreate the
+then `devbox disable --profile <id> && devbox pair --profile <id>` to recreate the
 session. Credential roaming is disabled until enabled for a profile:
 
 ```bash
@@ -352,8 +352,8 @@ devbox profile paste show    [--profile <id>] [--json]
 trimmed) and `--remote-root` to the same path. Enable also runs a best-effort
 `mkdir -p` + writability check over SSH: when the mirrored path is outside the remote
 user's home (the macOS case) the result carries a copy-paste `sudo mkdir -p ... && sudo
-chown -R <user> ...` line for the remote. Then `devbox sync --profile <id>` (or
-`devbox disable && devbox sync` when a root already existed) creates the session, and
+chown -R <user> ...` line for the remote. Then `devbox pair --profile <id>` (or
+`devbox disable && devbox pair` when a root already existed) creates the session, and
 `read <pasted path>` on the remote works within Mutagen's native-watch latency
 (typically under two seconds). Patterns are plain root-level file globs: no separators,
 no `..`, no leading `!`.
@@ -437,8 +437,10 @@ After an installed restart, the app-private daemon should return within about 45
 Paused sessions resume when the daemon returns. `flush`, `pause`, and `resume` apply to every
 Devbox-owned session of the selected profile. `delete` removes only the LaunchAgent or
 systemd unit and wrapper; sessions and the Mutagen data directory remain. Sync-touching
-commands (`status`, `sync`, `pair`) start the daemon on demand; `devbox mutagen status`
-never does.
+commands (`status`, `pair`) start the daemon on demand and `sync` starts it through the
+keepalive service; `devbox mutagen status` never does. `stop` and `restart` wait for a
+running `devbox sync` to finish (they share its run lock), so a restart never lands
+mid-sync.
 
 The generated wrapper runs `mutagen daemon run` in a loop. If no managed binary is
 available it logs the condition and retries after 300 seconds. If the child exits within
@@ -498,7 +500,7 @@ as the winner. The current CLI does not expose the fallback's conflict listing,
 backup, or resolution calls, so an operator cannot safely resolve a fallback conflict
 from the CLI alone.
 
-`devbox sync` starts or resumes the profile's supervisor; it is not a promise that a
+`devbox pair` starts or resumes the profile's supervisor; it is not a promise that a
 one-shot rsync transfer has just completed. `devbox status` reports `sync: degraded`
 when any session exposes a Mutagen `lastError`, problem, or conflict, and includes the
 actual last error plus per-session conflict/problem counts in human and JSON output.
@@ -646,15 +648,108 @@ devbox shell new agents   # routes to aws with no --profile/--device
 devbox pair [--profile <id>] [--json]
 devbox status [--profile <id>] [--json]
 devbox disable [--profile <id>] [--json]
-devbox sync [--profile <id>] [--json]
 ```
 
-`pair` and `sync` both call the runtime start operation. A standalone-process `status` is
+`pair` calls the runtime start operation. (Releases up to 0.5.3 also accepted `sync` as
+an alias for it; `sync` is now the all-machines
+[sync-now command](#sync-every-machine-now-devbox-sync).) A standalone-process `status` is
 still read-only: it queries the app-private Mutagen namespace by the complete profile
 label set, so it reports live sessions even when this CLI process did not create them.
 `disable` stops app-owned synchronization only after its flush/pause verification,
 terminates every live owned session, verifies that none remain, and stops the
 app-private Mutagen daemon.
+
+### Sync every machine now (`devbox sync`)
+
+```bash
+db sync [--profile <id>] [--device <alias>] [--wake] [--timeout <seconds>] [--plain] [--json]
+```
+
+`db sync` flushes every Devbox-owned Mutagen session on this machine (label
+`devbox-backend=mutagen`) to every machine it is paired with, all machines at once, and
+shows a live board while it works: workspace roots (`portable-*` root classes),
+clipboard-paste images (`paste`), MCP credentials (`credentials`), phi sessions (sessions
+labelled `devbox-profile=phi-sessions`), and any other Devbox-labelled session. With no
+flags it covers **all** machines; the default profile/device and `DEVBOX_PROFILE` never
+narrow it. `--profile <id>` keeps one profile's lanes; `--device <alias>` keeps one
+machine (its alias, its host, or the id of a profile on it). Unknown values fail with the
+list of known ones.
+
+A *machine* is one ssh endpoint (`user@host:port`): profiles that share an endpoint, and
+label-only sessions such as `phi-sessions`, share a machine named by its device alias. A
+*lane* is one local ↔ remote root pair of one profile. Each machine runs independently
+and in parallel:
+
+1. **Check.** A short ssh probe: 3 s to connect, 6 s cap (10 s behind a ProxyCommand).
+   An AWS devbox behind `devbox proxy` (profile ProxyCommand or `~/.ssh/config`) is asked
+   `devbox status` first; a box that is not `running` is skipped unless `--wake`, which
+   lets the proxy start it and waits up to 4 minutes. No session is resumed before its
+   machine answered: Mutagen's own ssh uses the same proxy, so resuming a stopped box's
+   sessions would wake it.
+2. **Sync.** `before` hooks, then the sessions that were paused are resumed; once every
+   endpoint reports connected, every session gets its own `mutagen sync flush`, all at
+   once (one `flush a b c` call makes Mutagen force one session's cycle after another),
+   while a shared `mutagen sync list` poll (every 500 ms) feeds the live view.
+3. **Finish.** Sessions that were paused are paused again (one call per session, up to
+   60 s each: Mutagen pauses a session once its running scan stops), then `after` hooks run.
+
+| Outcome                 | When                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| synced                  | the flush completed                                                      |
+| skipped `unreachable`   | the probe failed (refused, auth, no answer in budget) or resume could not connect |
+| skipped `stopped`       | AWS devbox not running and no `--wake`                                   |
+| skipped `stalled`       | an endpoint stayed disconnected/connecting for 30 s mid-sync, or the Mutagen daemon answered no status poll for 60 s |
+| skipped `timeout`       | the machine exceeded `--timeout` (default 900 s, `0` = no cap)          |
+| skipped `interrupted`   | Ctrl-C or SIGTERM                                                        |
+| failed                  | Mutagen's resume/flush error, or a halted session (`halted-on-root-*`)   |
+
+A machine that is connected and still scanning a large tree is not hung; only the cap
+stops it. A skipped or failed machine is re-paused at once and never holds up the others.
+A pause whose CLI call runs out of time is still in flight in the daemon; the run checks
+`sync list` and warns `still pausing` only for sessions that are not paused yet. Every
+helper process (`devbox status`, `ssh -G`, the probe, hooks) runs under a hard cap in its
+own process group, so a hung grandchild such as a hook's `ssh` cannot hold the run.
+Sessions that were paused before the run are paused again on every exit path (synced,
+skipped, failed, Ctrl-C, error); sessions that were already running stay running. The
+first Ctrl-C stops gracefully (kills the flushes, restores pause state, exit 130); a second
+Ctrl-C exits immediately and leaves the re-pause to a detached `mutagen sync pause`. When the daemon is not answering, `sync` starts it once through
+the keepalive service (as `devbox mutagen start` does) and fails cleanly if it cannot.
+
+**Hooks.** An optional executable `<state root>/hooks/sync/<profile-id>`
+(`~/.local/state/devbox/hooks/sync/<profile-id>` by default) runs as `<hook> before` after
+its machine answered and before the sessions resume, and as `<hook> after` after a
+successful flush. It gets `DEVBOX_SYNC_PHASE`, `DEVBOX_SYNC_PROFILE`, `DEVBOX_SYNC_HOST`,
+and `DEVBOX_SYNC_USER`, has 120 s, and its output is captured. A missing or
+non-executable hook is a no-op; a failing or timed-out hook becomes a warning on that
+machine's result and never fails the sync. Example for the phi transcript lane:
+
+```sh
+#!/bin/sh
+# ~/.local/state/devbox/hooks/sync/phi-sessions   (chmod +x)
+# Stage the newest phi transcripts on both sides before the flush; import them after it.
+set -eu
+"$HOME/.local/bin/phi-session-sync" -q
+ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$DEVBOX_SYNC_USER@$DEVBOX_SYNC_HOST" \
+  '~/.local/bin/phi-session-sync -q'
+```
+
+**Output.** On a terminal the board is redrawn on stderr and the summary stays on stdout;
+`--plain` (or a non-TTY stderr, e.g. launchd/cron) prints timestamped progress lines
+instead. `--json` prints only the final envelope (`.result.machines[]` with `state`,
+`reason`, `detail`, `warnings`, and per-lane counts; `.result.syncedCount`,
+`.result.skippedCount`, `.result.failedCount`, `.result.interrupted`). A lane's sessions
+mirror one root pair, so its file, conflict, and problem counts are the largest session's,
+not their sum. `synced · N files` appears only when a transfer was seen; a quick one can
+fall between two polls, so a bare `synced` does not mean nothing changed.
+
+**Exit codes.** `0` when nothing failed (skips are expected), `1` when a machine failed
+(or the daemon could not be started), `130` when interrupted, `2` for usage errors.
+
+**One run at a time.** `<state root>/sync.lock` records the running `{ pid, startedAt, command }`.
+A second `db sync` waits and says what holds the lock (`another db sync`, `db mutagen
+restart`, ...) and its pid (Ctrl-C leaves the wait); a lock
+whose pid is gone is stale and replaced. `devbox mutagen stop` and `devbox mutagen
+restart` take the same lock and print a note while they wait.
 
 ### Remote execution
 
@@ -731,7 +826,8 @@ validated v0.1.5 `devbox-<profile>-<sanitized-name>` is cleanup-only.
 `db shell rm this` requires inherited `TMUX` and `TMUX_PANE`. It resolves exactly one
 current session through the local tmux client, refuses to continue if it is outside tmux,
 if lookup fails, or if the session is not owned by the selected profile, and only then
-uses the observed private/default socket to remove that exact session. `this` is not an
+uses the observed private/default socket to remove that exact session. Each refusal
+reports its own reason; only a missing `TMUX`/`TMUX_PANE` reports "TMUX is not set". `this` is not an
 MRU selector, a name wildcard, or a request to close more than one session.
 
 `db shell rm --unattached` inventories both the deterministic private socket and the

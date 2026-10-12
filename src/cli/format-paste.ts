@@ -58,8 +58,8 @@ export function renderPasteStage(
   let trailing: string | undefined
   if (command === 'profile paste enable' && enabled) {
     trailing = record.updatedExistingRoot === true
-      ? `Run: devbox disable --profile ${profileId} && devbox sync --profile ${profileId}`
-      : `Run: devbox sync --profile ${profileId}`
+      ? `Run: devbox disable --profile ${profileId} && devbox pair --profile ${profileId}`
+      : `Run: devbox pair --profile ${profileId}`
   }
   return { body, status, ...(trailing === undefined ? {} : { trailing }) }
 }

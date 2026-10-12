@@ -9,6 +9,7 @@ import { DEVBOX_BLOCKED_OPERATIONS, DevboxBlockedError, operationKey } from './o
 import { formatDevboxStage, printDevboxResult } from './format'
 import { createPresentation, type PresentationOptions } from './presentation'
 import { handleShell } from './shell-handler'
+import { handleSyncNow } from './sync-now-handler'
 import { resolveDevboxEnvFilePath } from './profile-preferences'
 import { runWithCancellation } from './run-cancellation'
 import { DEVBOX_PROFILE_CREDENTIAL_HANDLERS } from './profile-credentials-handlers'
@@ -51,11 +52,7 @@ export const DEVBOX_HANDLERS: Record<string, CommandHandler> = {
     const value = await service.disable(profileId)
     printResult('disable', 'disable', value, flags, json)
   },
-  sync: async ({ flags, service, json }) => {
-    const profileId = profile(flags)
-    const value = await service.start(profileId)
-    printResult('sync', 'sync', value, flags, json)
-  },
+  sync: handleSyncNow,
   shell: handleShell,
   phi: async ({ flags, service, json }) => {
     const profileId = profile(flags)

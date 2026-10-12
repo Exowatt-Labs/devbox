@@ -12,6 +12,7 @@ Every release contains exactly these distribution files:
 - `devbox-darwin-arm64.tar.gz`
 - `devbox-darwin-x64.tar.gz`
 - `devbox-linux-x64.tar.gz`
+- `devbox-linux-arm64.tar.gz`
 - `SHA256SUMS`
 - `devbox-install.sh`
 
@@ -19,11 +20,14 @@ Each target archive contains exactly a `devbox` executable and a `README.md`. Mu
 v0.18.1 is an external managed dependency and is never bundled in a Devbox archive.
 The executable is built from the current platform's Node 24 binary with the bundled
 CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unless
-`MAC_SIGN_IDENTITY` is supplied to the build.
+`MAC_SIGN_IDENTITY` is supplied to the build. Build legs: `darwin-arm64` on `macos-14`,
+`darwin-x64` on `macos-15-intel`, `linux-x64` on `ubuntu-24.04`, and `linux-arm64` natively
+on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke-tests
+`--version` on its own architecture). The publish job runs only when every leg succeeds.
 
 ## Cut a release
 
-The next release is Devbox `0.5.3`. The latest published release and tag are `v0.5.2`.
+The next release is Devbox `0.6.0`. The latest published release and tag are `v0.5.3`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -34,10 +38,43 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.5.2`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.5.3`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.5.3`; the package value alone is not enough because the binary's `--version` output
+`0.6.0`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.0 release notes
+
+- **`db sync` syncs every machine now.** `db sync` flushes every Devbox-owned Mutagen
+  session on this machine — workspace roots, clipboard-paste images, MCP credentials, phi
+  sessions, any other Devbox-labelled session — to every paired machine, all machines in
+  parallel, with a live board on a terminal. With no flags it covers all machines (the default
+  device and `DEVBOX_PROFILE` do not narrow it); `--profile <id>` / `--device <alias>` narrow
+  it. Each machine is probed first (3 s connect, 6 s cap, 10 s behind a ProxyCommand) and
+  skipped without blocking the others when `unreachable`, `stopped` (an AWS devbox that is not
+  running; `--wake` starts it and waits up to 4 min), `stalled` (an endpoint disconnected for
+  30 s mid-sync, or the daemon silent for 60 s), or `timeout` (`--timeout <seconds>`, default
+  900, `0` = no cap). `--plain` (or a non-TTY stderr) prints timestamped lines; `--json` prints
+  only the result envelope (`.result.machines[]`, synced/skipped/failed counts). Optional
+  executable hooks at `~/.local/state/devbox/hooks/sync/<profile-id>` run as `before` / `after`
+  (120 s each; a failing hook is a warning). One run at a time: `<state root>/sync.lock` makes a
+  second `db sync`, `db mutagen stop`, and `db mutagen restart` wait. Sessions that were paused
+  before the run are paused again on every exit path, including Ctrl-C. Exit `0` = nothing
+  failed (skips are expected), `1` = a machine failed, `130` = interrupted, `2` = usage error.
+  See [`docs/devbox.md`](devbox.md#sync-every-machine-now-devbox-sync).
+- **`devbox sync` changed meaning.** Up to 0.5.3, `devbox sync` was an alias for
+  `devbox pair` (start/resume one profile's supervisor). Use `devbox pair` for that now; hints
+  and docs that said `devbox sync` say `devbox pair`.
+- **linux-arm64 release.** Releases now ship `devbox-linux-arm64.tar.gz`, built natively on
+  GitHub's `ubuntu-24.04-arm` runner, so `db` runs on arm64 Linux (e.g. inside a `db shell` on
+  an AWS Graviton devbox, where `db shell rm this` now works). `devbox-install.sh` picks it on
+  Linux `aarch64`/`arm64` instead of refusing, and replaces the pre-release stopgap `db`
+  wrapper (a script containing `Stopgap until a linux-arm64 Devbox release exists`); any other
+  non-symlink `db` is still left alone.
+- **`db shell rm this` reports the real reason.** Only a missing `TMUX`/`TMUX_PANE` prints
+  "must run inside a devbox shell (TMUX is not set)"; a session outside the Devbox prefix, a
+  session not owned by Devbox, or an unresolvable current tmux session now surface their own
+  message instead.
 
 ### Devbox 0.5.3 release notes
 

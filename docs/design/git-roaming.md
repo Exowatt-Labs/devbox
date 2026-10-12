@@ -153,7 +153,7 @@ The current standalone repository preserves that boundary. In particular:
   not** terminate the session.
 - `docs/devbox.md` is the current public contract: profile state is under
   `$HOME/.local/state/devbox`, remote durable state is under the remote Devbox state
-  root, `devbox sync` starts/resumes supervision, `devbox disable` flushes and pauses
+  root, `devbox pair` starts/resumes supervision, `devbox disable` flushes and pauses
   before termination, and the current `devbox handoff` name is blocked.
 
 This design fills that explicit gap. It does not reinterpret the extracted shadow or
@@ -431,7 +431,7 @@ Origin fetching is deliberately performed continuously/out of band while the pro
 is running (and again as a bounded preflight immediately before handoff). A handoff
 that needs a cold network fetch may take longer, but it must fail at the 30-second
 refresh deadline rather than silently extending into a seed. Status says `refresh stale`
-and the operator reruns `devbox sync`/the profile refresh path before retrying.
+and the operator reruns `devbox pair`/the profile refresh path before retrying.
 
 ## Decision 4: passive Git refresh
 

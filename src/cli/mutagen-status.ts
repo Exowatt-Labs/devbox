@@ -122,7 +122,7 @@ function buildHints(service: MutagenDaemonServiceState, daemon: MutagenDaemonPro
   else if (!daemon.running && daemon.origin !== 'unknown') {hints.push('The keepalive service is installed but no daemon runs: `devbox mutagen start`, then `devbox mutagen logs`.')}
   else if (daemon.origin === 'on-demand') {hints.push('A devbox command started this daemon; `devbox mutagen setup` hands it over to the service.')}
   if (binaryHint) {hints.push(binaryHint)}
-  if (!list.available) {hints.push(`${list.detail ?? 'Mutagen sessions are unavailable.'} Start the daemon with ` + '`devbox mutagen start` (or `devbox sync`).')}
+  if (!list.available) {hints.push(`${list.detail ?? 'Mutagen sessions are unavailable.'} Start the daemon with ` + '`devbox mutagen start` (or `devbox pair`).')}
   if (violations.length) {hints.push('Devbox never syncs local ↔ local; terminate the offending session with `devbox disable` and re-pair.')}
   if (hub && !hub.reachable) {hints.push(hub.detail ?? 'Hub is unreachable; verify SSH access and run `devbox mutagen setup`.')}
   else if (hub && hub.reachable && !hub.registered) {hints.push('Register this spoke on the hub with `devbox mutagen setup`.')}

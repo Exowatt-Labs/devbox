@@ -11,6 +11,8 @@ import type { MutagenDaemonService, ServiceExec } from './mutagen-service'
 import * as mutagenService from './mutagen-service'
 import { DevboxHubOperations, type DevboxHubOperationsDeps } from './operations-hub'
 import { DevboxService, type DevboxHubServiceAdapter } from './operations'
+import { syncLockPath, tryAcquireSyncLock } from './sync-now-lock'
+import { existsSync } from 'node:fs'
 
 const profile = {
   id: 'workspace',
@@ -162,6 +164,26 @@ describe('DevboxHubOperations', () => {
     const deleted = await runAction('delete', [probe({ running: true, origin: 'service' })])
     expect(deleted.result.via).toBe('systemd-user')
     expect(deleted.result.detail).toBe('Keepalive service removed; sessions untouched. Sync-touching commands (status, sync, pair) start the daemon on demand; `devbox mutagen status` never does.')
+  })
+
+  it('makes mutagen restart wait for a running db sync (run lock) and leaves start unblocked', async () => {
+    const exec: ServiceExec = async () => ({ exitCode: 0, stdout: '', stderr: '' })
+    const waits: string[] = []
+    const deps = await base({ exec, daemonService: service() })
+    const held = tryAcquireSyncLock({ path: syncLockPath(deps.stateRoot), pid: process.pid })
+    if (!('handle' in held)) {throw new Error('lock should be free')}
+    deps.onSyncLockWait = (action, holder) => {
+      waits.push(`${action}:${holder.pid}`)
+      held.handle.release()
+    }
+    deps.probe = sequence([probe({ running: true, origin: 'service' })])
+    const operations = new DevboxHubOperations(deps)
+    await operations.mutagenServiceAction('start')
+    expect(waits).toEqual([])
+    const restarted = await operations.mutagenServiceAction('restart')
+    expect(restarted.action).toBe('restart')
+    expect(waits).toEqual([`restart:${process.pid}`])
+    expect(existsSync(syncLockPath(deps.stateRoot))).toBe(false)
   })
 
   it('passes the default executor through the production service wiring', async () => {

@@ -16,7 +16,7 @@ invariant: spokes ↔ hub only; never spoke ↔ spoke
 | **C.** This machine already has a Devbox profile (upgrade from ≤0.2.17) | Run `db mutagen setup --profile <id>` in §6. |
 | **D.** A brand-new remote box is needed | Do §3 first, then follow **A**. |
 ## 2. Local prerequisites and install
-The local control machine must be macOS arm64/x64 or Linux x64 with the OpenSSH
+The local control machine must be macOS arm64/x64 or Linux x64/arm64 with the OpenSSH
 client (`ssh`, `ssh-keyscan`, `ssh-keygen`). Authenticate the private release first:
 ```sh
 gh auth login
@@ -347,7 +347,8 @@ canonical state-root wrapper, so remove the old wrapper only after checking its 
 db shell                                  # attach/create persistent remote tmux shell
 db shell new <name>                       # create a named shell
 db status                                 # workspace and sync health
-db sync                                   # resume/reconcile Devbox-owned sessions
+db sync                                   # sync every machine now (live view; skips unreachable ones)
+db pair                                   # start/resume this profile's sessions
 db run -- <command>                       # detached remote job
 db jobs log --job-id <id>                 # bounded job-log tail
 db ports open --remote-port <port>        # foreground SSH port forward

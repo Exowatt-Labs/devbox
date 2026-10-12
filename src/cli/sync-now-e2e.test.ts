@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HOME, PROFILES, REAL_SESSIONS } from './__fixtures__/sync-now-fixture'
+import { FakeMutagen } from './__fixtures__/sync-now-fake-mutagen'
+import type { HandlerContext } from './handlers'
+import type { DevboxServiceLike } from './operations'
+import { profileSshEndpoint } from './profile-ssh'
+import { runSyncNow, type SyncNowDeps } from './sync-now'
+import { createSyncNowHandler } from './sync-now-handler'
+import { createSyncHooks } from './sync-now-hooks'
+import { createSyncNowRenderer } from './sync-now-render'
+
+/**
+ * Hang drills end to end: real handler, engine, and plain renderer over a fake Mutagen
+ * daemon. One machine hangs mid-flush with its link down, one never finishes scanning;
+ * the command must skip both, sync the third, and return promptly with exit 0.
+ */
+afterEach(() => {
+  process.exitCode = undefined
+})
+
+function drill(mutagen: FakeMutagen, flags: Record<string, string | boolean>) {
+  const stdout: string[] = []
+  const stderr: string[] = []
+  const deps: SyncNowDeps = {
+    mutagen,
+    profiles: () => PROFILES,
+    endpointFor: (profile) => profileSshEndpoint(profile),
+    isLocal: () => false,
+    home: HOME,
+    reach: async () => ({ ok: true }),
+    hooks: createSyncHooks({ stateRoot: '/nonexistent-devbox-state', env: process.env }),
+    acquireLock: async () => ({ release: () => undefined }),
+    startDaemon: async () => undefined
+  }
+  const service = {
+    syncNow: (options, listener, signal) => runSyncNow({ ...options, stallGraceMs: 60, pollIntervalMs: 5 }, deps, listener, signal)
+  } as Pick<DevboxServiceLike, 'syncNow'> as DevboxServiceLike
+  const handler = createSyncNowHandler({
+    stdout: { write: (text: string) => stdout.push(text) },
+    stderr: { write: (text: string) => stderr.push(text), isTTY: false },
+    onInterrupt: () => () => undefined,
+    hardExit: vi.fn(),
+    createRenderer: createSyncNowRenderer
+  })
+  const context: HandlerContext = { flags: new Map(Object.entries(flags)), service, cwd: '/', json: false, presentation: { env: {}, isTTY: false, columns: 100 } }
+  return { run: () => handler(context), stdout, stderr }
+}
+
+describe('db sync hang drills (handler → engine → renderer, fake Mutagen)', () => {
+  it('skips a machine whose link dies mid-flush and one that outlives --timeout, syncs the rest, exits 0', async () => {
+    const mutagen = new FakeMutagen(REAL_SESSIONS)
+    // exodell: the flush hangs and its credentials endpoint drops (a box that froze mid-sync).
+    // aws: connected but its flush never returns (scanning forever) -> only the cap ends it.
+    mutagen.flushBehaviour = (ids) => ids.includes('sync_exowatt_decl') || ids.includes('sync_devbox_decl') ? 'hang' : { ok: true }
+    mutagen.onList = (fake) => {
+      if (fake.log.some((entry) => entry.startsWith('flush:sync_exowatt')) && !fake.paused('sync_roam_creds')) {fake.set('sync_roam_creds', { status: 'connecting-beta', connected: false })}
+    }
+    mutagen.resumedState = (id) => id.startsWith('sync_devbox') ? { status: 'scanning', connected: true } : { status: 'watching', connected: true }
+    const { run, stdout, stderr } = drill(mutagen, { timeout: '1' })
+    const started = Date.now()
+    await run()
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(process.exitCode).toBe(0)
+    const summary = stdout.join('')
+    expect(summary).toMatch(/○ exodell .*skipped · stalled \(no connection for \d+ ms\)/u)
+    // Too long for the row at 100 columns: the reason keeps the row, the detail gets the next line.
+    expect(summary).toMatch(/○ aws .*skipped · timeout +1\.0 s\n {4}still syncing at the 1 s --timeout cap\n/u)
+    expect(summary).toMatch(/✓ macmini .*synced/u)
+    expect(summary).toContain('1 synced · 2 skipped')
+    expect(stderr.join('')).toContain('exodell  skipped: stalled')
+    for (const id of ['sync_exowatt_decl', 'sync_roam_creds', 'sync_devbox_decl', 'sync_phi']) {expect(mutagen.paused(id)).toBe(true)}
+  })
+
+  it('skips every watched machine when the Mutagen daemon goes silent instead of waiting for the cap', async () => {
+    const mutagen = new FakeMutagen(REAL_SESSIONS)
+    mutagen.flushBehaviour = () => {
+      mutagen.listFailures = 1_000_000
+      return 'hang'
+    }
+    const { run, stdout } = drill(mutagen, { timeout: '0' })
+    const started = Date.now()
+    await run()
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(stdout.join('')).toContain('3 skipped')
+    expect(stdout.join('')).toMatch(/skipped · stalled +\d\.\d s\n {4}Mutagen daemon not answering for \d+ ms\n/u)
+    expect(process.exitCode).toBe(0)
+  })
+})

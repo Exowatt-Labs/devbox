@@ -2,6 +2,7 @@ import type { CommandSpec } from './args'
 import { HUB_COMMAND_SPECS } from './specs-hub'
 import { SHELL_COMMAND_SPEC } from './specs-shell'
 import { DEVICE_COMMAND_SPECS } from './specs-device'
+import { SYNC_COMMAND_SPEC } from './specs-sync'
 
 const COMMON = ['profile', 'device', 'operation-key']
 const JSON = ['profile', 'device', 'operation-key']
@@ -26,12 +27,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     usage: 'devbox disable [--profile <id>] [--json]',
     allowedFlags: JSON
   },
-  {
-    path: ['sync'],
-    summary: 'Start or resume synchronization for a Devbox profile',
-    usage: 'devbox sync [--profile <id>] [--json]',
-    allowedFlags: JSON
-  },
+  SYNC_COMMAND_SPEC,
   ...HUB_COMMAND_SPECS,
   SHELL_COMMAND_SPEC,
   {

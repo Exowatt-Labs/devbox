@@ -149,7 +149,7 @@ describe('profile paste mirroring', () => {
     expect(enabled).toContain('patterns terminal-paste-*')
     expect(enabled).toContain('unwritable')
     expect(enabled).toContain('sudo mkdir -p X')
-    expect(enabled).toMatch(/Run: devbox sync --profile p1$/u)
+    expect(enabled).toMatch(/Run: devbox pair --profile p1$/u)
 
     const updated = formatDevboxStage({
       profileId: 'p1',
@@ -158,7 +158,7 @@ describe('profile paste mirroring', () => {
       roots: [{ id: 'clipboard', localRoot: macTemp, remoteRoot: macTemp, patterns: ['terminal-paste-*'] }],
       remoteRoot: { root: macTemp, status: 'ready' }
     }, 'paste-key', 'profile paste enable', plain)
-    expect(updated).toMatch(/Run: devbox disable --profile p1 && devbox sync --profile p1$/u)
+    expect(updated).toMatch(/Run: devbox disable --profile p1 && devbox pair --profile p1$/u)
 
     const disabled = formatDevboxStage({ profileId: 'p1', enabled: false, roots: [] }, 'paste-key', 'profile paste show', plain)
     expect(disabled).toContain('Paste mirroring is disabled.')

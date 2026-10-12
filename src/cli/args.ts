@@ -41,7 +41,9 @@ export const BOOLEAN_FLAGS = new Set([
   'no-pair',
   'no-remote',
   'adopt-remote',
-  'allow-non-empty-local'
+  'allow-non-empty-local',
+  'wake',
+  'plain'
 ])
 
 const GLOBAL_VALUE_FLAGS = new Set<string>()

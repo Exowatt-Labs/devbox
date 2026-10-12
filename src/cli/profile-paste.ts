@@ -77,7 +77,7 @@ export function showDevboxProfilePaste(
  * Mutagen will not create missing parents of a replica root, and the mirrored macOS
  * path (`/var/folders/...`) lives outside the remote user's home, so try to create it
  * now and turn a permission failure into a copy-paste `sudo` line instead of a failed
- * `devbox sync` later.
+ * `devbox pair` later.
  */
 async function prepareRemoteRoot(
   profileRoot: string,

@@ -122,6 +122,9 @@ describe('devbox device --default', () => {
     expect(resolveCommandProfile(['shell'], new Map(), env, ['new', 'agents'])).toMatchObject({ profileId: 'exowatt', source: 'configured' })
     setDevboxDefaultDevice(service, 'aws', {})
     expect(resolveCommandProfile(['mutagen', 'status'], new Map(), env)).toMatchObject({ profileId: 'devbox', source: 'configured' })
+    // `sync` spans every machine: the default never narrows it, nor do --profile/--device resolve a single profile.
+    expect(resolveCommandProfile(['sync'], new Map(), env)).toBeUndefined()
+    expect(resolveCommandProfile(['sync'], new Map([['device', 'exodell']]), env)).toBeUndefined()
   })
 })
 

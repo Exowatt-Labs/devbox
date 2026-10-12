@@ -16,8 +16,8 @@ gh release download --repo Exowatt-Labs/devbox --pattern devbox-install.sh --out
 ```
 
 Or download a target archive (`devbox-darwin-arm64.tar.gz`,
-`devbox-darwin-x64.tar.gz`, `devbox-linux-x64.tar.gz`) and verify against
-`SHA256SUMS`. The installer also creates or updates the `db` symlink beside
+`devbox-darwin-x64.tar.gz`, `devbox-linux-x64.tar.gz`, `devbox-linux-arm64.tar.gz`) and
+verify against `SHA256SUMS`. The installer also creates or updates the `db` symlink beside
 `devbox`; it leaves a regular file or unrelated symlink at that path untouched. When
 `devbox` there is another tool (the AWS devboxes CLI), it installs a real `db` file
 instead and leaves `devbox` alone. AWS devboxes (`ssh devbox`): see
@@ -89,6 +89,30 @@ clears it. `DEVBOX_PROFILE` and an explicit `--profile`/`--device` still win per
 db device --default aws
 db shell new agents      # opens on aws, no --device needed
 ```
+
+### Sync every machine now
+
+`db sync` pushes everything Mutagen is hooked up to — the workspace, clipboard-paste
+images, MCP credentials, phi sessions — to **all** machines at once, with a live view.
+No flags means every machine (the default device does not narrow it); `--profile <id>`
+or `--device <alias>` narrow it.
+
+```sh
+db sync                    # every machine, live board
+db sync --device macmini   # one machine
+db sync --wake             # also start a stopped AWS devbox
+db sync --plain            # line log (cron/launchd); --json for the result envelope
+```
+
+A machine that does not answer a short ssh probe is skipped (`unreachable`), a stopped AWS
+devbox is skipped unless `--wake`, a machine whose connection drops for 30 s mid-sync is
+skipped (`stalled`), and `--timeout <seconds>` caps each machine (default 900, `0` = none).
+Skips never block the other machines or fail the command. Sessions that were paused stay
+paused afterwards (also on Ctrl-C; a second Ctrl-C exits at once and leaves the pause to Mutagen). Optional per-profile
+hooks live at `~/.local/state/devbox/hooks/sync/<profile-id>` (`<hook> before|after`).
+Exit `0` = nothing failed, `1` = a machine failed, `130` = interrupted. One run at a time:
+a second `db sync`, `db mutagen stop`, and `db mutagen restart` wait for the lock. Details:
+[`docs/devbox.md`](docs/devbox.md#sync-every-machine-now-devbox-sync).
 
 For the literal agent runbook, defaults, fingerprints, JSON acceptance checks, multi-machine
 rules, and recovery, read [`AGENT-SETUP.md`](AGENT-SETUP.md). The longer operator reference

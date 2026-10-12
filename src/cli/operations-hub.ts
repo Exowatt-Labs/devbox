@@ -14,6 +14,7 @@ import { hubIdForRoot, loadOrCreateSpokeIdentity, recordSpokeRoot } from './spok
 import { registerHubAndSpoke, readHub, type HubRegistryTarget, type SpokeFacts } from './hub-registry'
 import { runWorkspaceBootstrap, type WorkspaceBootstrapDeps } from './workspace-bootstrap'
 import type { ScannedKey } from './profile-create'
+import { acquireSyncLock, syncLockPath, type SyncLockHolder } from './sync-now-lock'
 
 
 export type DevboxHubOperationsDeps = {
@@ -42,6 +43,8 @@ export type DevboxHubOperationsDeps = {
   setProfileShellDir: (id: string, path: string) => Promise<unknown>
   readHub?: typeof readHub
   registerHubAndSpoke?: typeof registerHubAndSpoke
+  /** `mutagen stop|restart` is waiting for a running `db sync` (default: a stderr note). */
+  onSyncLockWait?: (action: MutagenServiceAction, holder: SyncLockHolder) => void
 }
 
 export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
@@ -115,7 +118,14 @@ export class DevboxHubOperations implements Required<DevboxHubServiceLike> {
     return { profileId: profileId ?? null, service: { ...service, action: setupAction }, daemon, hub, legacyWrapper, hints }
   }
 
+  /** stop/restart take the `db sync` run lock so a daemon restart never lands mid-sync. */
   async mutagenServiceAction(action: MutagenServiceAction): Promise<MutagenServiceActionResult> {
+    if (action !== 'stop' && action !== 'restart') {return this.serviceAction(action)}
+    const lock = await acquireSyncLock({ path: syncLockPath(this.deps.stateRoot), command: `db mutagen ${action}`, onWait: (holder) => (this.deps.onSyncLockWait ?? noteSyncLockWait)(action, holder) })
+    try { return await this.serviceAction(action) } finally { lock?.release() }
+  }
+
+  private async serviceAction(action: MutagenServiceAction): Promise<MutagenServiceActionResult> {
     const startedAt = Date.now()
     const binaryPath = action === 'delete' ? null : await (this.deps.resolveBinary ?? (() => resolveMutagenBinary({ env: this.deps.env, home: this.home, platform: this.platform })))()
     const current = await this.daemonService.describe()
@@ -217,6 +227,11 @@ async function readHubSafely(target: HubRegistryTarget, spokeId: string, reader:
       detail: errorMessage(error)
     }
   }
+}
+
+function noteSyncLockWait(action: MutagenServiceAction, holder: SyncLockHolder): void {
+  const what = holder.command === undefined || holder.command === 'db sync' ? 'the running sync' : holder.command
+  process.stderr.write(`devbox: waiting for ${what} (pid ${holder.pid}) to finish before the Mutagen daemon ${action}...\n`)
 }
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'message' in error ? String((error as { message: unknown }).message) : String(error) }

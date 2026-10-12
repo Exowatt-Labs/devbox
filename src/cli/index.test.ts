@@ -41,6 +41,24 @@ describe('standalone CLI entry', () => {
     expect(process.exitCode).toBe(2)
   })
 
+  it('runs `sync` across every machine: no default-profile narrowing, boolean --wake/--plain, --device kept', async () => {
+    process.env.DEVBOX_PROFILE = 'no-such-profile'
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const syncNow = vi.fn(async () => ({ ok: true, startedAt: 0, elapsedMs: 0, machines: [], syncedCount: 0, skippedCount: 0, failedCount: 0, interrupted: false }))
+    const makeService = () => ({ syncNow }) as never
+    await main(['sync', '--json'], '/tmp', makeService, { exitGuard: () => undefined })
+    await main(['sync', '--device', 'aws', '--wake', '--plain', '--timeout', '30', '--json'], '/tmp', makeService, { exitGuard: () => undefined })
+    expect(syncNow.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      { selection: {}, wake: false, timeoutMs: 900_000 },
+      { selection: { device: 'aws' }, wake: true, timeoutMs: 30_000 }
+    ])
+    expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ command: 'sync', ok: true })
+    expect(process.exitCode).toBe(0)
+    log.mockClear()
+    await main(['help', 'sync'], '/tmp', () => undefined as never, { presentation: { env: {}, isTTY: false, columns: 200 } })
+    expect(stripAnsi(log.mock.calls.flat().map(String).join('\n'))).toContain('Sync every machine now (live view; skips unreachable or hung machines)')
+  })
+
   it('renders wide generic help as a bounded command table', async () => {
     const output = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     await main(['--help'], '/tmp', () => undefined as never, {

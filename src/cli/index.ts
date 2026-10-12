@@ -120,6 +120,7 @@ const EVERYDAY_COMMANDS = [
   'devbox init --host <h> --user <u> --local-root <abs> --yes',
   'devbox mutagen status',
   'devbox pair',
+  'devbox sync                       # every machine now, live view',
   "devbox run -- /bin/sh -c 'echo hello'",
   'devbox device --default <alias>   # then shell/run/mutagen use that device',
   'devbox shell',

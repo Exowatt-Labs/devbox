@@ -47,7 +47,7 @@ Verify the release checksum before using a manually downloaded binary.
 
 Installing the binary is the only opt-in. The CLI needs zero required environment
 variables; it resolves its approved Mutagen binary and uses the default state paths.
-If the CLI says the runtime is unavailable, retry `devbox pair` or `devbox sync`; there
+If the CLI says the runtime is unavailable, retry `devbox pair`; there
 is no `devbox open` command in 0.3.0. Identify the profile ID from local Devbox state.
 Start with a read-only status
 check:
@@ -76,7 +76,7 @@ and prints `...+N more...`; only the JSON template exposes the complete `conflic
 `alpha.scanProblems`, and `beta.scanProblems` fields, plus the session configuration
 (`maxEntryCount`, `maxStagingFileSize`, `ignore.paths`).
 
-If a command returns `offline`, retry `devbox pair` or `devbox sync` after SSH reachability is
+If a command returns `offline`, retry `devbox pair` after SSH reachability is
 restored, then repeat `status`. If it returns `ssh_identity_mismatch`, do not retry
 mutating commands: re-verify the exact SSH endpoint and host key in Devbox first.
 
@@ -100,7 +100,7 @@ mutating commands: re-verify the exact SSH endpoint and host key in Devbox first
 
 ### `journal_corrupt` recovery
 
-If `devbox status` or `devbox sync` reports `journal_corrupt`, do not hand-edit or
+If `devbox status` or `devbox pair` reports `journal_corrupt`, do not hand-edit or
 delete either journal file. Quarantine `operations.jsonl` and its `.checkpoint`
 sibling (currently `operations.jsonl.checkpoint`) by moving them, never deleting
 them, so the profile can be replayed from a clean journal:
@@ -116,7 +116,7 @@ if [ -e "$STATE/profiles/$PROFILE/operations.jsonl.checkpoint" ]; then
   mv "$STATE/profiles/$PROFILE/operations.jsonl.checkpoint" "$QUARANTINE/"
 fi
 devbox status --profile "$PROFILE" --json
-devbox sync --profile "$PROFILE" --json
+devbox pair --profile "$PROFILE" --json
 ```
 
 Leave `$STATE/profiles/<id>.json`, `$STATE/profiles/<id>/known_hosts`, and
@@ -168,7 +168,7 @@ behavior.
 
 ### 1. Mutagen daemon or sync daemon is dead
 
-**Why it happens:** Without a keepalive service, `sync` and `pair` can start Devbox's
+**Why it happens:** Without a keepalive service, `pair` can start Devbox's
 app-private daemon on demand, but reboot or logout kills it. Status probes deliberately
 do not start it (`MUTAGEN_DISABLE_AUTOSTART=1` is used while listing sessions).
 `shell`, `run`, `jobs`, and `ports` do not start it. An `on-demand` origin is therefore
@@ -261,7 +261,7 @@ is not proof that the interrupted operation committed. A job status of `running`
 **Recover:** first resume the profile if necessary:
 
 ```bash
-devbox sync --profile <profile-id> --json
+devbox pair --profile <profile-id> --json
 ```
 
 Then retry the workload with `--consistent`:
@@ -319,7 +319,7 @@ A remote job's status and bounded log tail are separate from the mirror's freshn
 **Recover:** when SSH and the Devbox runtime are reachable again:
 
 ```bash
-devbox sync --profile <profile-id> --json
+devbox pair --profile <profile-id> --json
 devbox status --profile <profile-id> --json
 ```
 
@@ -548,11 +548,11 @@ artifacts out of a sync root with ignore patterns; do not reintroduce a size cap
 
 | Incident                    | Safe current action                                             | Current result                                                                      |
 | --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Mutagen/daemon interruption | `sync`, then `status`                                           | Reconnect/recreate only when the approved backend is configured; no install command |
+| Mutagen/daemon interruption | `pair`, then `status`                                           | Reconnect/recreate only when the approved backend is configured; no install command |
 | Daemon dead after reboot    | `db mutagen setup`, then `db mutagen status`               | Service owns the daemon; use `start`/`logs` for diagnosis                                  |
 | Staging cap loop (<= 0.2.16) | Upgrade to `>= 0.2.17`, `disable`, then `pair`                 | Sessions are recreated without a cap; no in-place session reconfiguration           |
-| App kill during generation  | `sync`, then the same consistent run/job ID                     | Generation recovery is triggered by the next run; no standalone verify command      |
-| Network partition           | Wait for reachability, `sync`, then `status`                    | Authority is preserved; mirror freshness must be rescanned                          |
+| App kill during generation  | `pair`, then the same consistent run/job ID                     | Generation recovery is triggered by the next run; no standalone verify command      |
+| Network partition           | Wait for reachability, `pair`, then `status`                    | Authority is preserved; mirror freshness must be rescanned                          |
 | Spoke ↔ spoke / chained sync attempted | Refused by `db init`/`db connect` (`hub-is-local` before any step; `hub-root-is-a-spoke` in `remote`); use the hub | Spokes sync only local root → the remote hub; no local ↔ local path is valid |
 | Working-file conflict       | `status`, then `disable`                                        | New writes stop; no CLI conflict backup/list/resolve                                |
 | Declarative or host drift   | `status`, then `disable` if needed                              | No CLI doctor/repair surface                                                        |

@@ -38,7 +38,7 @@ export function formatDevboxStage(
   let status = resultStatus(record, command)
   let trailing: string | undefined
 
-  if (['pair', 'status', 'disable', 'sync'].includes(command)) {
+  if (['pair', 'status', 'disable'].includes(command)) {
     title = command === 'status' ? 'Devbox profile status' : `Devbox ${command}`
     body.push(keyValue(presentation, 'Profile', {
       profile: stringValue(record.profileId),
@@ -213,8 +213,8 @@ export function formatDevboxStage(
     status = { kind: enabled ? 'success' : 'muted', message: enabled ? 'Credential roaming enabled' : 'Credential roaming disabled' }
     if (command === 'profile credentials enable' && enabled) {
       trailing = record.updatedExistingRoot === true
-        ? `Run: devbox disable --profile ${stringValue(record.profileId)} && devbox sync --profile ${stringValue(record.profileId)}`
-        : `Run: devbox sync --profile ${stringValue(record.profileId)}`
+        ? `Run: devbox disable --profile ${stringValue(record.profileId)} && devbox pair --profile ${stringValue(record.profileId)}`
+        : `Run: devbox pair --profile ${stringValue(record.profileId)}`
     }
   } else if (command.startsWith('profile paste')) {
     const rendered = renderPasteStage(presentation, command, record)

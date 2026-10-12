@@ -6,7 +6,8 @@ import { resolveDevboxStateRoot } from './operations'
 import { resolveDevboxProfile, type DevboxProfileSelection } from './profile-resolution'
 
 export function profileScopedCommand(path: readonly string[]): boolean {
-  if (path[0] === 'init' || path[0] === 'connect' || path[0] === 'device') {
+  // `sync` spans every machine; --profile/--device only narrow it (no default-profile fallback).
+  if (path[0] === 'init' || path[0] === 'connect' || path[0] === 'device' || path[0] === 'sync') {
     return false
   }
   if (path[0] === 'mutagen' && ['start', 'stop', 'restart', 'delete', 'uninstall', 'logs'].includes(path[1] ?? '')) {

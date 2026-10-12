@@ -210,6 +210,10 @@ db init --host devbox --user <user> --port 22 \
 - The installer never clobbers the devboxes CLI: when `~/.local/bin/devbox` is a script
   (the devboxes CLI), it installs this release as a real `~/.local/bin/db` file and leaves
   `devbox` alone, so use `db` on those machines.
+- On the AWS box itself (Linux arm64) run the same installer to get `db` there too
+  (`devbox-linux-arm64.tar.gz`), e.g. so `db shell rm this` works inside a `db shell`. It
+  replaces the pre-release stopgap `~/.local/bin/db` wrapper (recognised by its
+  `Stopgap until a linux-arm64 Devbox release exists` marker).
 - Profiles without `proxyCommand` behave exactly as before.
 
 ## Manual profile creation (advanced)
@@ -284,11 +288,12 @@ devbox status --profile "$PROFILE" --json
 Preflight must report `status: "ready"` with no blockers. It checks the exact endpoint
 and host key, Ubuntu 22.04/24.04 on amd64 or arm64, reviewed sudo access, a running user systemd
 manager, user linger, required tools, capacity, and path safety. Pairing returns a
-`ready` profile and starts the app-owned sync supervisor. Leave it paired; use `sync`
-to resume the supervisor after a reconnect:
+`ready` profile and starts the app-owned sync supervisor. Leave it paired; rerun `pair`
+to resume the supervisor after a reconnect, and `db sync` to push every machine now
+(see [`db sync`](devbox.md#sync-every-machine-now-devbox-sync)):
 
 ```sh
-devbox sync --json
+devbox pair --json
 devbox status --json
 ```
 
@@ -334,7 +339,7 @@ reports the sync state as `degraded` instead of claiming readiness.
 app-private daemon. It registers the spoke only when a profile is selected and
 `--no-remote` is not passed; with no profile or `--no-remote`, remote registry work is
 skipped. `db init` and `db connect` run that setup automatically unless `--no-service`
-is supplied. `pair` and `sync` may start the daemon on demand when no service is
+is supplied. `pair` may start the daemon on demand when no service is
 installed; status probes do not start it (`MUTAGEN_DISABLE_AUTOSTART=1` is
 used while listing sessions). `shell`, `run`, `jobs`, and `ports` do not start it. Use
 `db mutagen status` to inspect the service, daemon origin, sessions, topology, and hub
