@@ -9,9 +9,11 @@ import type { SyncNowTarget } from './sync-now-plan'
  * ProxyCommand, so a session must never be resumed until this passed: resuming
  * a stopped AWS devbox's sessions would wake it.
  */
-export const SYNC_DIRECT_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 3_000, capMs: 6_000, wakeCapMs: 6_000 }
+// Why: a loaded Mac (load average 100+) can take several seconds just to spawn ssh, so a tight
+// budget faked outages of healthy machines; a dead host still fails at the connect timeout.
+export const SYNC_DIRECT_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 8_000, capMs: 10_000, wakeCapMs: 10_000 }
 /** A running box behind a ProxyCommand: one API round trip more, and no waking extension. */
-export const SYNC_PROXIED_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 10_000, capMs: 10_000, wakeCapMs: 10_000 }
+export const SYNC_PROXIED_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 20_000, capMs: 20_000, wakeCapMs: 20_000 }
 /** `--wake`: the proxy starts a stopped box and the probe waits for it to boot. */
 export const SYNC_WAKE_BUDGET: DevboxShellProbeBudget = { connectTimeoutMs: 240_000, capMs: 240_000, wakeCapMs: 240_000 }
 
@@ -71,7 +73,7 @@ export function devboxesCliOf(proxyCommand: string, home: string): string | unde
 
 /** `<devboxes> status` → `state: running|stopped|...` (read-only; it never starts the box). */
 export async function devboxesState(exec: ServiceExec, binary: string): Promise<{ state?: string; detail: string }> {
-  const result = await exec(binary, ['status'], { timeoutMs: 8_000 })
+  const result = await exec(binary, ['status'], { timeoutMs: 15_000 })
   const state = /^state:\s*(\S+)/mu.exec(result.stdout)?.[1]
   if (result.exitCode === 0 && state !== undefined) {return { state, detail: `state: ${state}` }}
   const reason = oneLine(result.stderr) || oneLine(result.stdout) || `exit ${result.exitCode}`
@@ -84,7 +86,7 @@ export async function devboxesState(exec: ServiceExec, binary: string): Promise<
  */
 async function sshConfigProxyCommand(exec: ServiceExec, target: SyncNowTarget): Promise<string | undefined> {
   const { username, host, port } = target.endpoint
-  const result = await exec('ssh', ['-G', '-p', String(port), `${username}@${host}`], { timeoutMs: 5_000 })
+  const result = await exec('ssh', ['-G', '-p', String(port), `${username}@${host}`], { timeoutMs: 15_000 })
   if (result.exitCode !== 0) {return undefined}
   const value = /^proxycommand\s+(.+)$/imu.exec(result.stdout)?.[1]?.trim()
   return value === undefined || value.toLowerCase() === 'none' ? undefined : value

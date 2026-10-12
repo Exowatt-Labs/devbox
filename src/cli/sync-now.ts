@@ -3,7 +3,7 @@ import type { SshEndpoint } from '../shared/ssh-runner-types'
 import type { SyncHooks } from './sync-now-hooks'
 import type { SyncLockHandle, SyncLockHolder } from './sync-now-lock'
 import { abortableSleep } from './sync-now-lock'
-import { oneLine, runSyncMachine, type SyncPauses, type SyncPoller } from './sync-now-machine'
+import { oneLine, runSyncMachine, SYNC_BUSY_NOTE_MS, type SyncPauses, type SyncPoller } from './sync-now-machine'
 import { SyncMutagenError, type SyncNowMutagen } from './sync-now-mutagen'
 import { planSyncNow, type SyncNowSelection } from './sync-now-plan'
 import type { SyncReach } from './sync-now-reach'
@@ -24,6 +24,8 @@ export type SyncNowOptions = {
   stallGraceMs?: number
   /** `sync list` cadence (default 500 ms). */
   pollIntervalMs?: number
+  /** Failing status polls in a row this long show the `Mutagen busy` note (default 10 s). */
+  busyNoteMs?: number
 }
 
 export type SyncNowDeps = {
@@ -79,6 +81,7 @@ export async function runSyncNow(
       wake: options.wake,
       timeoutMs: options.timeoutMs,
       stallGraceMs: options.stallGraceMs ?? SYNC_NOW_STALL_GRACE_MS,
+      busyNoteMs: options.busyNoteMs ?? SYNC_BUSY_NOTE_MS,
       mutagen: deps.mutagen,
       reach: deps.reach,
       hooks: deps.hooks,

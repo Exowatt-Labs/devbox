@@ -18,7 +18,7 @@ afterEach(() => {
   process.exitCode = undefined
 })
 
-function drill(mutagen: FakeMutagen, flags: Record<string, string | boolean>) {
+function drill(mutagen: FakeMutagen, flags: Record<string, string | boolean>, engine: { busyNoteMs?: number } = {}) {
   const stdout: string[] = []
   const stderr: string[] = []
   const deps: SyncNowDeps = {
@@ -33,7 +33,7 @@ function drill(mutagen: FakeMutagen, flags: Record<string, string | boolean>) {
     startDaemon: async () => undefined
   }
   const service = {
-    syncNow: (options, listener, signal) => runSyncNow({ ...options, stallGraceMs: 60, pollIntervalMs: 5 }, deps, listener, signal)
+    syncNow: (options, listener, signal) => runSyncNow({ ...options, stallGraceMs: 60, pollIntervalMs: 5, ...engine }, deps, listener, signal)
   } as Pick<DevboxServiceLike, 'syncNow'> as DevboxServiceLike
   const handler = createSyncNowHandler({
     stdout: { write: (text: string) => stdout.push(text) },
@@ -71,18 +71,22 @@ describe('db sync hang drills (handler → engine → renderer, fake Mutagen)', 
     for (const id of ['sync_exowatt_decl', 'sync_roam_creds', 'sync_devbox_decl', 'sync_phi']) {expect(mutagen.paused(id)).toBe(true)}
   })
 
-  it('skips every watched machine when the Mutagen daemon goes silent instead of waiting for the cap', async () => {
+  it('keeps every machine waiting through a silent Mutagen daemon and skips it only at the --timeout cap', async () => {
     const mutagen = new FakeMutagen(REAL_SESSIONS)
     mutagen.flushBehaviour = () => {
       mutagen.listFailures = 1_000_000
       return 'hang'
     }
-    const { run, stdout } = drill(mutagen, { timeout: '0' })
+    const { run, stdout, stderr } = drill(mutagen, { timeout: '1' }, { busyNoteMs: 50 })
     const started = Date.now()
     await run()
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_000)
     expect(Date.now() - started).toBeLessThan(5_000)
-    expect(stdout.join('')).toContain('3 skipped')
-    expect(stdout.join('')).toMatch(/skipped · stalled +\d\.\d s\n {4}Mutagen daemon not answering for \d+ ms\n/u)
+    const out = stdout.join('')
+    expect(out).toContain('3 skipped')
+    expect(stderr.join('')).toContain('Mutagen busy · no status for')
+    expect(out).toMatch(/skipped · timeout/u)
+    expect(out).not.toContain('stalled')
     expect(process.exitCode).toBe(0)
   })
 })

@@ -107,6 +107,8 @@ db sync --plain            # line log (cron/launchd); --json for the result enve
 A machine that does not answer a short ssh probe is skipped (`unreachable`), a stopped AWS
 devbox is skipped unless `--wake`, a machine whose connection drops for 30 s mid-sync is
 skipped (`stalled`), and `--timeout <seconds>` caps each machine (default 900, `0` = none).
+A busy Mutagen daemon or a loaded Mac never skips a machine: it keeps waiting (`Mutagen busy`)
+until the flush ends or the cap.
 Skips never block the other machines or fail the command. Sessions that were paused stay
 paused afterwards (also on Ctrl-C; a second Ctrl-C exits at once and leaves the pause to Mutagen). Optional per-profile
 hooks live at `~/.local/state/devbox/hooks/sync/<profile-id>` (`<hook> before|after`).

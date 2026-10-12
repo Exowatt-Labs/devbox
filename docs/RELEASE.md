@@ -52,6 +52,15 @@ reads `DEVBOX_VERSION`.
   `1`. They are now valid when their local and remote roots match a root in the profile's
   `pasteSync` / `credentialSync` config on the same hub host and user; a different root or
   endpoint is still a violation, as is local ↔ local.
+- **A busy daemon or a loaded Mac never skips a healthy machine in `db sync`.** Under a load
+  average of 130+, `mutagen sync list` polls could not answer within 15 s and the run skipped
+  a machine that was legitimately scanning as `stalled (Mutagen daemon not answering)`, and
+  the 3 s / 6 s ssh probe skipped a healthy AWS box as `unreachable`. Failed status polls now
+  only show a muted `Mutagen busy · no status for 1:20` note (after 10 s) while the machine
+  keeps waiting, bounded by `--timeout`; silence never counts toward the 30 s stall rule,
+  which applies only to an endpoint the daemon reports disconnected/connecting. The probe
+  budgets are now 8 s connect / 10 s cap direct, 20 s behind a ProxyCommand, and 15 s for
+  `devbox status` (and `ssh -G`).
 
 ### Devbox 0.6.1 release notes
 

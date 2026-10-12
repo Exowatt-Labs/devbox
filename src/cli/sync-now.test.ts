@@ -317,19 +317,42 @@ describe('db sync engine', () => {
     expect(process.listenerCount('exit')).toBe(before)
   })
 
-  it('gives up on a machine when the daemon stops answering status polls mid-flush, instead of waiting for the cap', async () => {
-    const { mutagen, run } = harness()
+  it('keeps waiting through a silent daemon (busy, not hung): a muted note, then the cap ends it as a timeout', async () => {
+    const { mutagen, events, run } = harness()
     mutagen.flushBehaviour = () => {
       mutagen.listFailures = 1_000_000
       return 'hang'
     }
-    const result = await run({ stallGraceMs: 20 })
+    const result = await run({ stallGraceMs: 20, busyNoteMs: 30, timeoutMs: 400 })
     for (const machine of result.machines) {
-      expect(machine).toMatchObject({ state: 'skipped', reason: 'stalled' })
-      expect(machine.detail).toMatch(/^Mutagen daemon not answering for \d+ m?s$/u)
+      expect(machine).toMatchObject({ state: 'skipped', reason: 'timeout' })
+      expect(machine.elapsedMs).toBeGreaterThanOrEqual(400)
     }
+    const notes = events.flatMap((event) => event.type === 'machine-phase' && event.detail !== undefined ? [event.detail] : [])
+    expect(notes.some((detail) => /^Mutagen busy · no status for \d/u.test(detail))).toBe(true)
     expect(mutagen.log.filter((entry) => entry.startsWith('kill:'))).toHaveLength(3)
     expect([...EXODELL, ...AWS].every((id) => mutagen.paused(id))).toBe(true)
+  })
+
+  it('does not count daemon silence toward the stall rule; the note clears once polls answer again', async () => {
+    const { mutagen, events, run } = harness()
+    mutagen.resumedState = () => ({ status: 'connecting-beta', connected: false })
+    let stage = 0
+    mutagen.onList = (fake) => {
+      if (!fake.log.some((entry) => entry.startsWith('resume:'))) {return}
+      stage += 1
+      // 1st answer: endpoints connecting; then ~200 failed polls (>= 400 ms of silence, far past
+      // the 100 ms grace); 2nd answer: still connecting; 3rd answer: connected.
+      if (stage === 1) {fake.listFailures = 200}
+      if (stage === 3) {for (const id of [...EXODELL, ...AWS]) {fake.set(id, { status: 'watching', connected: true })}}
+    }
+    const result = await run({ stallGraceMs: 100, busyNoteMs: 20, timeoutMs: 10_000 })
+    expect(result).toMatchObject({ syncedCount: 3, skippedCount: 0 })
+    const aws = result.machines.find((machine) => machine.machineKey.includes('devbox'))?.machineKey ?? result.machines[0]!.machineKey
+    const details = events.flatMap((event) => event.type === 'machine-phase' && event.machineKey === aws ? [event.detail] : [])
+    const lastNote = details.findLastIndex((detail) => detail?.startsWith('Mutagen busy · no status for') === true)
+    expect(lastNote).toBeGreaterThanOrEqual(0)
+    expect(details.slice(lastNote + 1)).toContain(undefined)
   })
 
   it('warns about failing status polls only once they persist, and hands every failure to listeners', async () => {

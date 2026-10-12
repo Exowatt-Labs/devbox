@@ -2,6 +2,7 @@ import type { SyncHookPhase, SyncHooks } from './sync-now-hooks'
 import { SyncMutagenError, type SyncFlushHandle, type SyncNowMutagen } from './sync-now-mutagen'
 import type { SyncNowTarget } from './sync-now-plan'
 import type { SyncReach } from './sync-now-reach'
+import { formatDuration } from './sync-now-render-format'
 import { isDisconnected, isHaltedStatus, laneProgressOf, machinePhaseOf, type SyncSessionSnapshot } from './sync-now-session'
 import type { SyncLaneProgress, SyncMachineOutcome, SyncNowListener, SyncPhase, SyncSkipReason } from './sync-now-types'
 
@@ -23,6 +24,8 @@ export type SyncMachineRun = {
   /** 0 = no cap. */
   timeoutMs: number
   stallGraceMs: number
+  /** Failing status polls in a row this long show the muted `Mutagen busy` note. */
+  busyNoteMs: number
   mutagen: SyncNowMutagen
   reach: SyncReach
   hooks: SyncHooks
@@ -51,9 +54,11 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
   const progress = new Map<string, SyncLaneProgress>()
   const warnings: string[] = []
   let current: SyncPhase | undefined
+  let currentDetail: string | undefined
   const phase = (next: SyncPhase, detail?: string): void => {
-    if (next === current && detail === undefined) {return}
+    if (next === current && detail === currentDetail) {return}
     current = next
+    currentDetail = detail
     emit({ type: 'machine-phase', machineKey: machine.key, phase: next, ...(detail === undefined ? {} : { detail }) })
   }
   const warn = (message: string | undefined): void => {
@@ -101,7 +106,7 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
         return await (/unable to connect/iu.test(message) ? done('skipped', 'unreachable', message) : done('failed', undefined, message))
       }
     }
-    const flushed = await watchFlush(run, sessionIds, deadline, progress, phase)
+    const flushed = await watchFlush(run, sessionIds, deadline, progress, phase, (detail) => { if (current !== undefined) {phase(current, detail)} })
     // Ctrl-C reaches the flush child too; its exit must not read as a Mutagen failure.
     if (flushed.kind === 'interrupted' || (flushed.kind !== 'ok' && run.signal.aborted)) {return await done('skipped', 'interrupted', 'interrupted')}
     if (flushed.kind === 'error') {return await done('failed', undefined, flushed.message)}
@@ -127,7 +132,8 @@ function watchFlush(
   ids: readonly string[],
   deadline: number,
   progress: Map<string, SyncLaneProgress>,
-  phase: (next: SyncPhase) => void
+  phase: (next: SyncPhase) => void,
+  note: (detail: string | undefined) => void
 ): Promise<FlushOutcome> {
   return new Promise((resolve) => {
     if (run.signal.aborted) {
@@ -157,15 +163,26 @@ function watchFlush(
     const onAbort = (): void => settle({ kind: 'interrupted' })
     run.signal.addEventListener('abort', onAbort, { once: true })
     let answeredAt = run.now()
+    let silent = false
     const unsubscribe = run.poller.subscribe((sessions) => {
       if (settled) {return}
       if (sessions === undefined) {
-        // A daemon that stops answering blinds the stall rule; give it twice the grace, then give up.
-        const silent = run.now() - answeredAt
-        if (silent >= run.stallGraceMs * 2) {settle({ kind: 'stalled', detail: `Mutagen daemon not answering for ${seconds(silent)}` })}
+        // A busy daemon (or a loaded Mac) is not a hung machine: keep waiting, bounded only by
+        // the --timeout cap and the flush child itself, and say why the board is quiet.
+        silent = true
+        const quiet = run.now() - answeredAt
+        if (quiet >= run.busyNoteMs) {note(`Mutagen busy · no status for ${formatDuration(coarse(quiet))}`)}
         return
       }
-      answeredAt = run.now()
+      const answered = run.now()
+      if (silent) {
+        // The stall rule counts only time the daemon REPORTED an endpoint down, not its silence.
+        const gap = answered - answeredAt
+        for (const [id, since] of downSince) {downSince.set(id, since + gap)}
+        silent = false
+        note(undefined)
+      }
+      answeredAt = answered
       const mine = sessions.filter((session) => ids.includes(session.id))
       const lanePhase = machinePhaseOf(applyProgress(run, mine, progress, flushed))
       if (lanePhase !== undefined) {phase(lanePhase)}
@@ -196,6 +213,15 @@ function watchFlush(
       }
     })
   })
+}
+
+/** Status polls failing in a row this long earn the muted `Mutagen busy` note. */
+export const SYNC_BUSY_NOTE_MS = 10_000
+
+/** The busy clock ticks in 10 s steps for the first minute, then per minute, so plain output stays short. */
+function coarse(ms: number): number {
+  const step = ms < 60_000 ? 10_000 : 60_000
+  return Math.floor(ms / step) * step
 }
 
 /** Recomputes every lane from a poll, emits the lanes that changed, returns each lane's phase. */

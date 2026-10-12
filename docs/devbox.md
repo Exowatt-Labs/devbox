@@ -680,7 +680,9 @@ label-only sessions such as `phi-sessions`, share a machine named by its device 
 *lane* is one local ↔ remote root pair of one profile. Each machine runs independently
 and in parallel:
 
-1. **Check.** A short ssh probe: 3 s to connect, 6 s cap (10 s behind a ProxyCommand).
+1. **Check.** A short ssh probe: 8 s to connect, 10 s cap (20 s behind a ProxyCommand;
+   `devbox status` gets 15 s). The budgets leave room for a heavily loaded Mac, where just
+   spawning ssh can take seconds; a refused or unroutable host still fails at once.
    An AWS devbox behind `devbox proxy` (profile ProxyCommand or `~/.ssh/config`) is asked
    `devbox status` first; a box that is not `running` is skipped unless `--wake`, which
    lets the proxy start it and waits up to 4 minutes. No session is resumed before its
@@ -698,13 +700,16 @@ and in parallel:
 | synced                  | the flush completed                                                      |
 | skipped `unreachable`   | the probe failed (refused, auth, no answer in budget) or resume could not connect |
 | skipped `stopped`       | AWS devbox not running and no `--wake`                                   |
-| skipped `stalled`       | an endpoint stayed disconnected/connecting for 30 s mid-sync, or the Mutagen daemon answered no status poll for 60 s |
+| skipped `stalled`       | the daemon reported an endpoint disconnected/connecting for 30 s mid-sync |
 | skipped `timeout`       | the machine exceeded `--timeout` (default 900 s, `0` = no cap)          |
 | skipped `interrupted`   | Ctrl-C or SIGTERM                                                        |
 | failed                  | Mutagen's resume/flush error, or a halted session (`halted-on-root-*`)   |
 
 A machine that is connected and still scanning a large tree is not hung; only the cap
-stops it. A skipped or failed machine is re-paused at once and never holds up the others.
+stops it. Neither is a busy Mutagen daemon (or a loaded Mac) whose `sync list` polls time
+out: after 10 s without a status answer the machine shows a muted `Mutagen busy · no status
+for 0:20` note and keeps waiting for its flush, bounded only by `--timeout`. Time without a
+status answer never counts toward the 30 s `stalled` rule. A skipped or failed machine is re-paused at once and never holds up the others.
 A pause whose CLI call runs out of time is still in flight in the daemon; the run checks
 `sync list` and warns `still pausing` only for sessions that are not paused yet. Every
 helper process (`devbox status`, `ssh -G`, the probe, hooks) runs under a hard cap in its
