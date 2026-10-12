@@ -107,6 +107,40 @@ describe('mutagen session discovery', () => {
     expect(macminiSessions[0]).toMatchObject({ topology: 'spoke-to-hub' })
   })
 
+  it('accepts paste and credential sessions on their configured roots, flags them elsewhere', () => {
+    const paste = '/var/folders/54/abc/T'
+    const auxHub = {
+      ...hub,
+      auxiliaryRoots: [
+        { rootClass: 'paste' as const, localRoot: paste, remoteRoot: paste },
+        { rootClass: 'credentials' as const, localRoot: '/Users/felipe/.mcp-auth', remoteRoot: '/home/felipe/.mcp-auth' }
+      ]
+    }
+    const labels = (rootClass: string) => ({ 'devbox-backend': 'mutagen', 'devbox-profile': 'portable', 'devbox-root-class': rootClass })
+    const input = JSON.stringify([
+      session('paste', { labels: labels('paste'), alpha: { ...endpoint, path: `${paste}/` }, beta: { ...ssh, path: paste } }),
+      session('creds', { labels: labels('credentials'), alpha: { ...endpoint, path: '/Users/felipe/.mcp-auth' }, beta: { ...ssh, path: '/home/felipe/.mcp-auth' } }),
+      session('paste-wrong-root', { labels: labels('paste'), alpha: { ...endpoint, path: '/tmp/elsewhere' }, beta: { ...ssh, path: paste } }),
+      session('creds-wrong-host', { labels: labels('credentials'), alpha: { ...endpoint, path: '/Users/felipe/.mcp-auth' }, beta: { ...ssh, host: '10.0.0.9', path: '/home/felipe/.mcp-auth' } }),
+      session('paste-as-creds', { labels: labels('credentials'), alpha: { ...endpoint, path: paste }, beta: { ...ssh, path: paste } }),
+      session('paste-local-local', { labels: labels('paste'), alpha: { ...endpoint, path: paste }, beta: { ...endpoint, path: paste } }),
+      session('working-on-paste-root', { labels: labels('portable-working'), alpha: { ...endpoint, path: paste }, beta: { ...ssh, path: paste } })
+    ])
+
+    const byId = Object.fromEntries(parseMutagenSessionViews(input, { profileId: 'portable', hub: auxHub }).map((view) => [view.identifier, view]))
+
+    expect(byId.paste).toMatchObject({ rootClass: 'paste', topology: 'spoke-to-hub' })
+    expect(byId.creds).toMatchObject({ rootClass: 'credentials', topology: 'spoke-to-hub' })
+    expect(byId['paste-wrong-root']?.topologyDetail).toContain('match no configured paste root')
+    expect(byId['creds-wrong-host']?.topologyDetail).toContain('hub host 10.0.0.9 != 100.115.247.85')
+    expect(byId['paste-as-creds']?.topology).toBe('violation')
+    expect(byId['paste-local-local']?.topologyDetail).toContain('local ↔ local')
+    expect(byId['working-on-paste-root']?.topologyDetail).toContain(`local root ${paste} != /Users/felipe/exowatt`)
+
+    // Without configured auxiliary roots a paste session cannot be vouched for.
+    expect(parseMutagenSessionViews(input, { profileId: 'portable', hub })[0]?.topology).toBe('violation')
+  })
+
   it('omits the selector without a profile and reports non-zero exits as unavailable', async () => {
     let args: readonly string[] = []
     const exec: ServiceExec = async (_command, receivedArgs) => {

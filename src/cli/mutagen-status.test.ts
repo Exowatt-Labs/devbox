@@ -116,6 +116,25 @@ describe('assembleMutagenStatus', () => {
     expect(conflicts.hints.join(' ')).toContain('docs/devbox-recovery.md §4')
   })
 
+  it('hands the profile paste/credential roots to the session topology check', async () => {
+    const listSessions = vi.fn(async () => ({ available: true, sessions: [] }))
+    const withAux = {
+      ...profile,
+      pasteSync: { enabled: true, roots: [{ id: 'clipboard', localRoot: '/tmp/T', remoteRoot: '/tmp/T', patterns: ['terminal-paste-*'] }] },
+      credentialSync: { enabled: true, roots: [{ id: 'mcp-auth', localRoot: '/tmp/home/.mcp-auth', remoteRoot: '/home/devbox/.mcp-auth', excludes: [] }] }
+    } as unknown as DevboxProfileV1
+    await assembleMutagenStatus(await deps({ loadProfile: () => withAux, listSessions }), 'workspace', { remote: false })
+    expect(listSessions).toHaveBeenCalledWith(expect.objectContaining({
+      hub: {
+        host: '100.115.247.85', user: 'devbox', ...roots,
+        auxiliaryRoots: [
+          { rootClass: 'paste', localRoot: '/tmp/T', remoteRoot: '/tmp/T' },
+          { rootClass: 'credentials', localRoot: '/tmp/home/.mcp-auth', remoteRoot: '/home/devbox/.mcp-auth' }
+        ]
+      }
+    }))
+  })
+
   it('never touches the hub registry for no-remote or an absent profile', async () => {
     const touchSpoke = vi.fn(async () => hub())
     const readHub = vi.fn(async () => hub())

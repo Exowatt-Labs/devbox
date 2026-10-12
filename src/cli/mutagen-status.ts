@@ -5,7 +5,7 @@ import type { DevboxProfileSshTarget } from './profile-ssh'
 import type { HubView, MutagenDaemonProbe, MutagenDaemonServiceState, MutagenStatusResult } from './hub-types'
 import { hubIdForRoot, loadOrCreateSpokeIdentity } from './spoke-identity'
 import { readHub, touchSpoke, type HubRegistryTarget, type SpokeFacts } from './hub-registry'
-import { listMutagenSessionViews, type ListMutagenSessionViewsResult } from './mutagen-sessions'
+import { listMutagenSessionViews, type AuxiliarySessionRoot, type ListMutagenSessionViewsResult } from './mutagen-sessions'
 import { probeMutagenDaemon } from './mutagen-daemon-probe'
 import type { MutagenDaemonService, ServiceExec } from './mutagen-service'
 
@@ -47,7 +47,7 @@ export async function assembleMutagenStatus(deps: MutagenStatusDeps, profileId: 
   const hubFacts = profile && profileId ? targetFacts(deps, profileId, profile) : undefined
   const hubTarget = options.remote && profileId && deps.sshTarget ? deps.sshTarget(profileId) : undefined
   const list = binaryPath
-    ? await (deps.listSessions ?? listMutagenSessionViews)({ binaryPath, dataDirectory, profileId, env: deps.env, exec: deps.exec, ...(hubFacts ? { hub: hubFacts } : {}) })
+    ? await (deps.listSessions ?? listMutagenSessionViews)({ binaryPath, dataDirectory, profileId, env: deps.env, exec: deps.exec, ...(hubFacts && profile ? { hub: sessionHub(hubFacts, profile) } : {}) })
     : { available: false, sessions: [], detail: binaryHint ?? 'Mutagen binary is unavailable.' }
   const violations = list.sessions.filter((session) => session.topology === 'violation').map((session) => `${session.name ?? session.identifier}: ${session.topologyDetail ?? 'invalid topology'}`)
   const hub = options.remote && profileId && hubFacts && hubTarget
@@ -110,6 +110,15 @@ function targetFacts(deps: MutagenStatusDeps, profileId: string, profile: Devbox
     profileId,
     devboxVersion: deps.devboxVersion ?? '0.3.0'
   }
+}
+
+/** The session topology check also accepts Devbox's own paste/credential roots on the same hub endpoint. */
+function sessionHub(target: StatusTarget, profile: DevboxProfileV1): StatusTarget & { auxiliaryRoots: AuxiliarySessionRoot[] } {
+  const auxiliaryRoots: AuxiliarySessionRoot[] = [
+    ...(profile.pasteSync?.roots ?? []).map((root) => ({ rootClass: 'paste' as const, localRoot: root.localRoot, remoteRoot: root.remoteRoot })),
+    ...(profile.credentialSync?.roots ?? []).map((root) => ({ rootClass: 'credentials' as const, localRoot: root.localRoot, remoteRoot: root.remoteRoot }))
+  ]
+  return { host: target.host, user: target.user, remoteRoot: target.remoteRoot, localRoot: target.localRoot, auxiliaryRoots }
 }
 
 function factsHost(target: DevboxProfileSshTarget): string { return target.profile.sshTarget.identity.host }

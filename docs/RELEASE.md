@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.1`. The latest published release and tag are `v0.6.0`.
+The next release is Devbox `0.6.2`. The latest published release and tag are `v0.6.1`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,20 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.0`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.1`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.1`; the package value alone is not enough because the binary's `--version` output
+`0.6.2`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.2 release notes
+
+- **`db mutagen status` no longer flags Devbox's own paste and credential sessions.** The
+  clipboard-paste session (`devbox-root-class=paste`) and the credential session
+  (`devbox-root-class=credentials`) sync their own roots, not the profile's root pair, so the
+  topology check reported them as `session does not point at the configured hub` and exited
+  `1`. They are now valid when their local and remote roots match a root in the profile's
+  `pasteSync` / `credentialSync` config on the same hub host and user; a different root or
+  endpoint is still a violation, as is local ↔ local.
 
 ### Devbox 0.6.1 release notes
 

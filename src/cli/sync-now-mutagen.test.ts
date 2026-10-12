@@ -67,7 +67,8 @@ describe('db sync Mutagen adapter', () => {
     const pause = await createSyncNowMutagen({ ...base, spawn, pauseTimeoutMs: 30 }).pause(['a']).catch((caught: unknown) => caught)
     expect(pause).toMatchObject({ timedOut: true, message: 'mutagen sync pause gave no answer within 30 ms' })
     const mixed = fakeSpawn((args) => args[2] === 'a' ? { hang: true } : { stderr: 'Error: unable to connect to beta: refused\n', code: 1 })
-    const both = await createSyncNowMutagen({ ...base, spawn: mixed.spawn, timeoutMs: 20 }).resume(['a', 'b']).catch((caught: unknown) => caught)
+    // Generous cap: the erroring child must answer before its own cap even on a loaded runner.
+    const both = await createSyncNowMutagen({ ...base, spawn: mixed.spawn, timeoutMs: 500 }).resume(['a', 'b']).catch((caught: unknown) => caught)
     expect(both).toMatchObject({ timedOut: false, message: 'unable to connect to beta: refused' })
   })
 

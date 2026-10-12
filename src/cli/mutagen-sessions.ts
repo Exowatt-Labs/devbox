@@ -1,10 +1,13 @@
 import type { MutagenSessionEndpoint, MutagenSessionView } from './hub-types'
 import type { ServiceExec } from './mutagen-service'
-import { DEVBOX_SYNC_BACKEND_LABEL, DEVBOX_SYNC_PROFILE_LABEL } from '../sync/devbox-sync-backend'
+import { DEVBOX_SYNC_BACKEND_LABEL, DEVBOX_SYNC_PROFILE_LABEL, DEVBOX_SYNC_ROOT_CLASS_LABEL } from '../sync/devbox-sync-backend'
+
+/** A Devbox-owned auxiliary root (paste or credentials) that syncs outside the profile's main root pair. */
+export type AuxiliarySessionRoot = { rootClass: 'paste' | 'credentials'; localRoot: string; remoteRoot: string }
 
 type SessionFilter = {
   profileId?: string
-  hub?: { host: string; user: string; remoteRoot: string; localRoot: string }
+  hub?: { host: string; user: string; remoteRoot: string; localRoot: string; auxiliaryRoots?: readonly AuxiliarySessionRoot[] }
 }
 
 export type ListMutagenSessionViewsOptions = {
@@ -82,7 +85,7 @@ function toView(value: unknown, filter: SessionFilter): MutagenSessionView[] {
   if (labels[DEVBOX_SYNC_BACKEND_LABEL] !== 'mutagen' || profileId === null || (filter.profileId && profileId !== filter.profileId)) {return []}
   const alpha = endpoint(value.alpha)
   const beta = endpoint(value.beta)
-  const topology = topologyOf(alpha, beta, filter.hub)
+  const topology = topologyOf(alpha, beta, filter.hub, labels[DEVBOX_SYNC_ROOT_CLASS_LABEL])
   const problems = [problemArray(value.alpha, 'scanProblems'), problemArray(value.alpha, 'transitionProblems'), problemArray(value.beta, 'scanProblems'), problemArray(value.beta, 'transitionProblems')]
   const conflicts = Array.isArray(value.conflicts) ? value.conflicts : []
   return [{
@@ -90,7 +93,7 @@ function toView(value: unknown, filter: SessionFilter): MutagenSessionView[] {
     name: text(value.name),
     labels,
     profileId,
-    rootClass: labels['devbox-root-class'] ?? null,
+    rootClass: labels[DEVBOX_SYNC_ROOT_CLASS_LABEL] ?? null,
     status: text(value.status) ?? 'unknown',
     paused: value.paused === true,
     successfulCycles: number(value.successfulCycles),
@@ -109,19 +112,32 @@ function endpoint(value: unknown): MutagenSessionEndpoint {
   return { protocol: text(input.protocol) ?? 'unknown', host: text(input.host), user: text(input.user), port: numberOrNull(input.port), path: text(input.path), connected: typeof input.connected === 'boolean' ? input.connected : null }
 }
 
-function topologyOf(alpha: MutagenSessionEndpoint, beta: MutagenSessionEndpoint, hub?: SessionFilter['hub']): { kind: MutagenSessionView['topology']; detail?: string } {
+function topologyOf(alpha: MutagenSessionEndpoint, beta: MutagenSessionEndpoint, hub?: SessionFilter['hub'], rootClass?: string): { kind: MutagenSessionView['topology']; detail?: string } {
   if (alpha.protocol !== 'local') {return { kind: 'violation', detail: `alpha protocol is ${alpha.protocol}, expected local` }}
   if (beta.protocol === 'local') {return { kind: 'violation', detail: 'both endpoints local: local ↔ local is never allowed' }}
   if (beta.protocol !== 'ssh') {return { kind: 'violation', detail: `beta protocol is ${beta.protocol}, expected ssh` }}
   if (!hub) {return { kind: 'spoke-to-hub' }}
   const mismatches: string[] = []
-  if (alpha.path !== hub.localRoot) {mismatches.push(`local root ${alpha.path ?? 'unknown'} != ${hub.localRoot}`)}
+  const auxiliary = rootClass === 'paste' || rootClass === 'credentials'
+  if (!auxiliary && alpha.path !== hub.localRoot) {mismatches.push(`local root ${alpha.path ?? 'unknown'} != ${hub.localRoot}`)}
   if (beta.host !== hub.host) {mismatches.push(`hub host ${beta.host ?? 'unknown'} != ${hub.host}`)}
   if (beta.user !== hub.user) {mismatches.push(`hub user ${beta.user ?? 'unknown'} != ${hub.user}`)}
-  if (beta.path !== hub.remoteRoot) {mismatches.push(`hub root ${beta.path ?? 'unknown'} != ${hub.remoteRoot}`)}
+  if (!auxiliary && beta.path !== hub.remoteRoot) {mismatches.push(`hub root ${beta.path ?? 'unknown'} != ${hub.remoteRoot}`)}
+  if (auxiliary) {
+    // Paste/credential sessions mirror their own configured roots, not the profile's root pair.
+    const configured = (hub.auxiliaryRoots ?? []).filter((root) => root.rootClass === rootClass)
+    if (!configured.some((root) => samePath(alpha.path, root.localRoot) && samePath(beta.path, root.remoteRoot))) {
+      mismatches.push(`${rootClass ?? 'auxiliary'} roots ${alpha.path ?? 'unknown'} -> ${beta.path ?? 'unknown'} match no configured ${rootClass ?? 'auxiliary'} root`)
+    }
+  }
   return mismatches.length === 0
     ? { kind: 'spoke-to-hub' }
     : { kind: 'violation', detail: `session does not point at the configured hub: ${mismatches.join('; ')}` }
+}
+
+function samePath(actual: string | null, expected: string): boolean {
+  const trim = (path: string) => (path.length > 1 ? path.replace(/\/+$/u, '') : path)
+  return actual !== null && trim(actual) === trim(expected)
 }
 
 function problemArray(value: unknown, key: string): number {
