@@ -2,6 +2,7 @@ import { CliArgumentError } from './args'
 import { formatDevboxStage, printDevboxResult } from './format'
 import { operationKey } from './operations'
 import { parseDevboxShellCommand } from './shell-command'
+import { DevboxShellNotInTmuxError } from './shell-current'
 import type { HandlerContext } from './handlers'
 import { createShellLsLiveRenderer } from './shell-ls-live'
 import { createPresentation } from './presentation'
@@ -45,8 +46,13 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
       let value
       try {
         value = await service.shellKillCurrent(profileId)
-      } catch {
-        throw new Error('devbox shell rm this must run inside a devbox shell (TMUX is not set)')
+      } catch (error) {
+        // Only a missing TMUX/TMUX_PANE means "not inside a shell"; every other
+        // failure (foreign session, unresolvable pane, kill error) is surfaced as is.
+        if (error instanceof DevboxShellNotInTmuxError) {
+          throw new Error('devbox shell rm this must run inside a devbox shell (TMUX is not set)', { cause: error })
+        }
+        throw error
       }
       printShellResult('shell rm', 'shell.kill', value, flags, json)
       return

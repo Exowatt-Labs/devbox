@@ -28,6 +28,14 @@ type UnattachedShellOperations = {
   assertSessionName: (profileId: string, sessionName: string) => void
 }
 
+/** Thrown when `rm this` runs without inherited TMUX/TMUX_PANE (i.e. outside tmux). */
+export class DevboxShellNotInTmuxError extends Error {
+  constructor() {
+    super('Devbox shell rm this requires inherited TMUX and TMUX_PANE.')
+    this.name = 'DevboxShellNotInTmuxError'
+  }
+}
+
 /**
  * Resolve the session for the shell that invoked the CLI.
  *
@@ -42,7 +50,7 @@ export function resolveCurrentDevboxShellTarget(
   const tmux = env.TMUX?.trim()
   const pane = env.TMUX_PANE?.trim()
   if (!tmux || !pane) {
-    throw new Error('Devbox shell rm this requires inherited TMUX and TMUX_PANE.')
+    throw new DevboxShellNotInTmuxError()
   }
 
   let output: string
