@@ -695,10 +695,21 @@ and in parallel:
 3. **Finish.** Sessions that were paused are paused again (one call per session, up to
    60 s each: Mutagen pauses a session once its running scan stops), then `after` hooks run.
 
+A resume that fails with a connection error (ssh timed out, refused, reset, `exit status
+255`, host-key or handshake trouble) is not a failure: Mutagen keeps the session unpaused
+and retries the connection itself, so the machine stays `connecting` and the 30 s stall
+rule decides. If it never connects it is skipped as `unreachable` with the ssh error as the
+detail; any other resume error fails the machine.
+
+Lanes finish independently: a lane whose own sessions finished flushing counts as `synced`
+in the result even when another lane on the same machine later stalls, fails, or hits
+`--timeout`. The machine still reports the skip or failure, its lane list shows which lanes
+synced, and the `after` hook runs for every profile whose lanes all synced.
+
 | Outcome                 | When                                                                     |
 | ----------------------- | ------------------------------------------------------------------------ |
 | synced                  | the flush completed                                                      |
-| skipped `unreachable`   | the probe failed (refused, auth, no answer in budget) or resume could not connect |
+| skipped `unreachable`   | the probe failed (refused, auth, no answer in budget), or resume could not connect and the endpoint stayed down for 30 s |
 | skipped `stopped`       | AWS devbox not running and no `--wake`                                   |
 | skipped `stalled`       | the daemon reported an endpoint disconnected/connecting for 30 s mid-sync |
 | skipped `timeout`       | the machine exceeded `--timeout` (default 900 s, `0` = no cap)          |
@@ -722,8 +733,8 @@ the keepalive service (as `devbox mutagen start` does) and fails cleanly if it c
 
 **Hooks.** An optional executable `<state root>/hooks/sync/<profile-id>`
 (`~/.local/state/devbox/hooks/sync/<profile-id>` by default) runs as `<hook> before` after
-its machine answered and before the sessions resume, and as `<hook> after` after a
-successful flush. It gets `DEVBOX_SYNC_PHASE`, `DEVBOX_SYNC_PROFILE`, `DEVBOX_SYNC_HOST`,
+its machine answered and before the sessions resume, and as `<hook> after` once every
+lane of that profile flushed (even if another profile on the machine was skipped). It gets `DEVBOX_SYNC_PHASE`, `DEVBOX_SYNC_PROFILE`, `DEVBOX_SYNC_HOST`,
 and `DEVBOX_SYNC_USER`, has 120 s, and its output is captured. A missing or
 non-executable hook is a no-op; a failing or timed-out hook becomes a warning on that
 machine's result and never fails the sync. Example for the phi transcript lane:

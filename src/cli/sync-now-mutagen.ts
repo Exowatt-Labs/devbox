@@ -4,10 +4,24 @@ import { parseSyncSessions, type SyncSessionSnapshot } from './sync-now-session'
 
 /** A Mutagen CLI call failed; `timedOut` when it was killed at its cap rather than erroring. */
 export class SyncMutagenError extends Error {
-  constructor(message: string, readonly timedOut: boolean) {
+  /** `output` = the call's whole stderr (the message is only its last line). */
+  constructor(message: string, readonly timedOut: boolean, readonly output?: string) {
     super(message)
     this.name = 'SyncMutagenError'
   }
+}
+
+/**
+ * What Mutagen and ssh print when an endpoint cannot be reached or the link drops while
+ * connecting (`unable to connect to beta: ...`, ssh's `Connection to UNKNOWN port 65535
+ * timed out` behind a ProxyCommand, `exit status 255`, handshake/host-key trouble).
+ */
+const CONNECTION_ERROR = /unable to connect|unable to dial|timed out|connection (?:refused|reset|closed|lost)|closed by remote host|connection to \S+ port \d+|no route to host|network is (?:unreachable|down)|host is down|could not resolve hostname|exit status 255|host key verification failed|kex_exchange_identification|handshake|broken pipe|ssh: connect to host/iu
+
+/** True when a Mutagen call failed because an endpoint could not be (re)connected, not because the session is broken. */
+export function isConnectionError(error: unknown): boolean {
+  if (error instanceof SyncMutagenError) {return CONNECTION_ERROR.test(`${error.message}\n${error.output ?? ''}`)}
+  return error instanceof Error && CONNECTION_ERROR.test(error.message)
 }
 
 export type SyncFlushResult = { ok: true } | { ok: false; message: string }
@@ -137,7 +151,7 @@ function runCapped(spawnImpl: SyncSpawn, binary: string, args: readonly string[]
     child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
     child.stderr?.on('data', (chunk: Buffer) => { stderr = keepTail(stderr + chunk.toString('utf8')) })
     child.once('error', (error) => settle(new SyncMutagenError(`could not start mutagen: ${error.message}`, false)))
-    child.once('close', (code) => settle(code === 0 ? null : new SyncMutagenError(mutagenMessage(stderr) || `mutagen exited with status ${code ?? 'signal'}`, false)))
+    child.once('close', (code) => settle(code === 0 ? null : new SyncMutagenError(mutagenMessage(stderr) || `mutagen exited with status ${code ?? 'signal'}`, false, stderr.replace(ANSI_ESCAPE, ''))))
   })
 }
 
@@ -177,7 +191,13 @@ export function mutagenMessage(stderr: string): string {
     .split(/\r?\n|\r/u)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-  return (lines.at(-1) ?? '').replace(/^Error:\s*/u, '')
+  const last = (lines.at(-1) ?? '').replace(/^Error:\s*/u, '')
+  // Mutagen wraps ssh's output in `(...)`; the last line alone keeps only the closing paren.
+  return last.endsWith(')') && count(last, '(') < count(last, ')') ? last.slice(0, -1).trimEnd() : last
+}
+
+function count(text: string, char: string): number {
+  return text.split(char).length - 1
 }
 
 function keepTail(text: string): string {

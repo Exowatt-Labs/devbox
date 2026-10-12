@@ -5,6 +5,7 @@ import type { HandlerContext } from './handlers'
 import type { DevboxServiceLike } from './operations'
 import { profileSshEndpoint } from './profile-ssh'
 import { runSyncNow, type SyncNowDeps } from './sync-now'
+import { SyncMutagenError } from './sync-now-mutagen'
 import { createSyncNowHandler } from './sync-now-handler'
 import { createSyncHooks } from './sync-now-hooks'
 import { createSyncNowRenderer } from './sync-now-render'
@@ -88,5 +89,34 @@ describe('db sync hang drills (handler → engine → renderer, fake Mutagen)', 
     expect(out).toMatch(/skipped · timeout/u)
     expect(out).not.toContain('stalled')
     expect(process.exitCode).toBe(0)
+  })
+
+  it('skips (never fails) a machine whose resume hit an ssh connection timeout and never connects, exits 0', async () => {
+    const mutagen = new FakeMutagen(REAL_SESSIONS)
+    const stderrText = 'Error: unable to resume session: unable to connect to beta: unable to dial agent endpoint: (\nConnection to UNKNOWN port 65535 timed out)\n'
+    mutagen.resumeError = (ids) => ids.includes('sync_phi') ? new SyncMutagenError('Connection to UNKNOWN port 65535 timed out', false, stderrText) : undefined
+    mutagen.resumedState = (id) => id === 'sync_phi' || id.startsWith('sync_devbox') ? { status: 'connecting-beta', connected: false } : { status: 'watching', connected: true }
+    const { run, stdout, stderr } = drill(mutagen, { device: 'aws', plain: true })
+    await run()
+    expect(process.exitCode).toBe(0)
+    const summary = stdout.join('')
+    expect(summary).toMatch(/○ aws .*skipped · unreachable/u)
+    expect(summary).toContain('Connection to UNKNOWN port 65535 timed out')
+    expect(summary).not.toContain('failed')
+    expect(stderr.join('')).toMatch(/aws +skipped: unreachable \(Connection to UNKNOWN port 65535 timed out\)/u)
+    for (const id of ['sync_devbox_decl', 'sync_devbox_work', 'sync_phi']) {expect(mutagen.paused(id)).toBe(true)}
+  })
+
+  it('shows a small lane that finished its own flush as synced when the big lane on the same machine hits the cap', async () => {
+    const mutagen = new FakeMutagen(REAL_SESSIONS)
+    mutagen.flushDelayFor = (id) => id.startsWith('sync_devbox') ? 5_000 : 5
+    const { run, stdout } = drill(mutagen, { device: 'aws', plain: true, timeout: '1' })
+    await run()
+    expect(process.exitCode).toBe(0)
+    const summary = stdout.join('')
+    expect(summary).toMatch(/○ aws .*skipped · timeout/u)
+    expect(summary).toMatch(/ {4}workspace +~\/exowatt +skipped\n/u)
+    expect(summary).toMatch(/ {4}phi sessions +~\/.* +synced/u)
+    for (const id of ['sync_devbox_decl', 'sync_devbox_work', 'sync_phi']) {expect(mutagen.paused(id)).toBe(true)}
   })
 })

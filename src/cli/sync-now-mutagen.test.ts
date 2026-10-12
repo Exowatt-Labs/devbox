@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { REAL_SESSIONS } from './__fixtures__/sync-now-fixture'
-import { createSyncNowMutagen, mutagenMessage, SyncMutagenError, type SyncSpawn } from './sync-now-mutagen'
+import { createSyncNowMutagen, isConnectionError, mutagenMessage, SyncMutagenError, type SyncSpawn } from './sync-now-mutagen'
 
 type Script = { stdout?: string; stderr?: string; code?: number; hang?: boolean }
 
@@ -94,5 +94,22 @@ describe('db sync Mutagen adapter', () => {
   it('extracts the last Mutagen error line without escapes', () => {
     expect(mutagenMessage('\u001B[2KConnecting...\r\nError: unable to connect to beta: timed out\n')).toBe('unable to connect to beta: timed out')
     expect(mutagenMessage('')).toBe('')
+    expect(mutagenMessage('Error: unable to dial agent endpoint: (\nConnection to UNKNOWN port 65535 timed out)\n')).toBe('Connection to UNKNOWN port 65535 timed out')
+    expect(mutagenMessage('unable to resume: bad state (code 3)')).toBe('unable to resume: bad state (code 3)')
+  })
+
+  it('tells connection trouble from real session errors, reading the whole stderr', () => {
+    for (const text of [
+      'Connection to UNKNOWN port 65535 timed out',
+      'unable to connect to beta: ssh: connect to host devbox port 22: Connection refused',
+      'kex_exchange_identification: read: Connection reset by peer',
+      'unable to dial agent endpoint: exit status 255',
+      'Host key verification failed.',
+      'ssh: Could not resolve hostname devbox: nodename nor servname provided',
+      'connect to host 10.0.0.1 port 22: No route to host'
+    ]) {expect(isConnectionError(new SyncMutagenError(text, false)), text).toBe(true)}
+    expect(isConnectionError(new SyncMutagenError('last line only', false, 'Error: unable to connect to beta: (\nlast line only)'))).toBe(true)
+    expect(isConnectionError(new SyncMutagenError('unable to resume sessions: session is halted', false))).toBe(false)
+    expect(isConnectionError(new SyncMutagenError('unable to locate requested sessions', false))).toBe(false)
   })
 })

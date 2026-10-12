@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.2`. The latest published release and tag are `v0.6.1`.
+The next release is Devbox `0.6.3`. The latest published release and tag are `v0.6.2`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,25 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.1`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.2`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.2`; the package value alone is not enough because the binary's `--version` output
+`0.6.3`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.3 release notes
+
+- **A connection hiccup on resume no longer fails a machine in `db sync`.** Under heavy load
+  the AWS box passed its probe, then `mutagen sync resume` returned ssh's `Connection to
+  UNKNOWN port 65535 timed out` and the machine ended `failed` (exit 1). Connection-type
+  resume errors (timed out, refused/reset/closed, `exit status 255`, host-key/handshake
+  trouble) now leave the machine `connecting`: Mutagen keeps the session unpaused and
+  retries itself, and the 30 s stall rule skips it as `unreachable` (detail = the ssh
+  error) only if it never connects. Other resume errors still fail.
+- **Lanes complete independently.** Every lane of a machine inherited the machine's final
+  state, so a tiny phi-sessions or paste lane that had synced read `skipped` when the big
+  workspace lane on the same machine hit `--timeout`. A lane whose own sessions finished
+  flushing is now `synced` in the result and the summary, and the `after` hook runs for each
+  profile whose lanes all synced even when another profile on the machine was skipped.
 
 ### Devbox 0.6.2 release notes
 

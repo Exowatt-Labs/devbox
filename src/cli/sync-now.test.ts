@@ -198,15 +198,54 @@ describe('db sync engine', () => {
     expect(mutagen.log).toContain(`kill:${ids(EXODELL)}`)
   })
 
-  it('treats a resume connect failure as unreachable and any other resume error as a failure', async () => {
+  it('lets a resume connect failure keep connecting: unreachable only if it never connects; other resume errors fail', async () => {
     const { mutagen, run } = harness()
+    const ssh = 'unable to resume sessions: unable to connect to beta: ssh: connect to host 100.115.247.85 port 22: Operation timed out'
+    mutagen.resumedState = (id) => EXODELL.includes(id) ? { status: 'connecting-beta', connected: false } : { status: 'watching', connected: true }
     mutagen.resumeError = (resumed) => resumed.includes('sync_exowatt_decl')
-      ? new SyncMutagenError('unable to resume sessions: unable to connect to beta: ssh: connect to host 100.115.247.85 port 22: Operation timed out', false)
+      ? new SyncMutagenError(ssh, false)
       : resumed.includes('sync_phi') ? new SyncMutagenError('unable to resume sessions: session is halted', false) : undefined
     const result = await run()
-    expect(outcome(result, MACHINE_KEYS.exodell)).toMatchObject({ state: 'skipped', reason: 'unreachable' })
+    expect(outcome(result, MACHINE_KEYS.exodell)).toMatchObject({ state: 'skipped', reason: 'unreachable', detail: ssh })
+    expect(mutagen.log.some((entry) => entry.startsWith('flush:sync_exowatt'))).toBe(false)
     expect(outcome(result, MACHINE_KEYS.aws)).toMatchObject({ state: 'failed', detail: 'unable to resume sessions: session is halted' })
+    expect(result.failedCount).toBe(1)
     expect([...EXODELL, ...AWS].every((id) => mutagen.paused(id))).toBe(true)
+  })
+
+  it('syncs a machine whose resume hit a connection hiccup once Mutagen reconnects on its own', async () => {
+    const { mutagen, run } = harness()
+    // ProxyCommand ssh under load: Mutagen wraps ssh's output; only the last line is the message.
+    mutagen.resumeError = (resumed) => resumed.includes('sync_phi')
+      ? new SyncMutagenError('Connection to UNKNOWN port 65535 timed out', false, 'Error: unable to resume session: unable to connect to beta: unable to dial agent endpoint: (\nConnection to UNKNOWN port 65535 timed out)\n')
+      : undefined
+    mutagen.resumedState = (id) => AWS.includes(id) ? { status: 'connecting-beta', connected: false } : { status: 'watching', connected: true }
+    let polls = 0
+    mutagen.onList = (fake) => {
+      polls += 1
+      if (polls === 3) {for (const id of AWS) {fake.set(id, { status: 'watching', connected: true })}}
+    }
+    const result = await run({ stallGraceMs: 2_000 })
+    expect(outcome(result, MACHINE_KEYS.aws).state).toBe('synced')
+    expect(result).toMatchObject({ ok: true, failedCount: 0 })
+    expect(AWS.every((id) => mutagen.paused(id))).toBe(true)
+  })
+
+  it('counts a lane that finished its own flush as synced (and runs its after hook) when another lane hits the cap', async () => {
+    const calls: string[] = []
+    const hooks: SyncHooks = {
+      find: (profileId) => ['phi-sessions', 'devbox'].includes(profileId) ? `/hooks/${profileId}` : undefined,
+      run: async (path, phase) => { calls.push(`${path}:${phase}`); return undefined }
+    }
+    const { mutagen, run } = harness({ hooks })
+    mutagen.flushBehaviour = () => ({ ok: true })
+    mutagen.flushDelayFor = (id) => id.startsWith('sync_devbox') ? 5_000 : 5
+    const result = await run({ selection: { device: 'aws' }, timeoutMs: 300 })
+    const aws = outcome(result, MACHINE_KEYS.aws)
+    expect(aws).toMatchObject({ state: 'skipped', reason: 'timeout' })
+    expect(Object.fromEntries(aws.lanes.map((lane) => [lane.laneKey, lane.state]))).toEqual({ 'devbox:workspace': 'skipped', 'phi-sessions:phi-sessions': 'synced' })
+    expect(calls.toSorted()).toEqual(['/hooks/devbox:before', '/hooks/phi-sessions:after', '/hooks/phi-sessions:before'])
+    expect(AWS.every((id) => mutagen.paused(id))).toBe(true)
   })
 
   it('keeps going when resume merely timed out (the daemon is still connecting)', async () => {

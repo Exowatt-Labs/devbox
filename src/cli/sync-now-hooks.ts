@@ -5,7 +5,8 @@ import { formatMs, runBounded } from './sync-now-exec'
 /**
  * Optional per-profile sync hooks: `<state root>/hooks/sync/<profileId>`, run as
  * `<hook> before` (after the machine answered, before its sessions resume) and
- * `<hook> after` (after a successful flush). Missing or non-executable = no-op;
+ * `<hook> after` (once every lane of that profile flushed, even if another profile on the
+ * machine stalled or hit the cap). Missing or non-executable = no-op;
  * a failing hook never fails the sync, it becomes a warning.
  */
 export type SyncHookPhase = 'before' | 'after'

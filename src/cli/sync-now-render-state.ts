@@ -151,6 +151,8 @@ function applyOutcome(view: RunView, outcome: SyncMachineOutcome, now: number): 
   for (const result of outcome.lanes) {
     const lane = entry.lanes.find((candidate) => candidate.lane.key === result.laneKey)
     if (lane === undefined) {continue}
+    // A lane's final state starts its own clock: a skipped lane must not show the run's age.
+    if (lane.phase !== result.state) {lane.phaseSince = now}
     lane.phase = result.state
     lane.progress = {
       ...lane.progress,
