@@ -148,7 +148,12 @@ function watchFlush(
       if (!exited) {handle?.kill()}
       resolve(outcome)
     }
-    const timer = Number.isFinite(deadline) ? setTimeout(() => settle({ kind: 'timeout' }), Math.max(0, deadline - run.now())) : undefined
+    // Why: a timer can fire a millisecond before Date.now() reaches the deadline (a 1 s cap
+    // then reports 0.9 s); re-arm for the remainder so the cap is never cut short.
+    const armDeadline = (): ReturnType<typeof setTimeout> | undefined => Number.isFinite(deadline)
+      ? setTimeout(() => { if (run.now() < deadline) {timer = armDeadline()} else {settle({ kind: 'timeout' })} }, Math.max(0, deadline - run.now()))
+      : undefined
+    let timer = armDeadline()
     const onAbort = (): void => settle({ kind: 'interrupted' })
     run.signal.addEventListener('abort', onAbort, { once: true })
     let answeredAt = run.now()
