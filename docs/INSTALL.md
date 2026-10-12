@@ -42,7 +42,9 @@ symlink pointing at a different target; those cases emit a warning and leave `db
 untouched. Exception: when `$INSTALL_DIR/devbox` is another tool (a script, e.g. the
 devboxes.apps.exowatt.com CLI that serves `ssh devbox`), the installer leaves it alone
 and installs this binary as a real `$INSTALL_DIR/db` file instead (replacing a stale
-`db -> devbox` symlink), printing a note.
+`db -> devbox` symlink), printing a note. A `db` left by the pre-release arm64 stopgap
+(a wrapper script containing `Stopgap until a linux-arm64 Devbox release exists`) is
+recognised by that exact marker and replaced; any other regular `db` file is still kept.
 
 ## Upgrade
 
@@ -91,7 +93,7 @@ Download the archive and checksum manifest for your target from the private rele
 then verify before extraction:
 
 ```sh
-TARGET=darwin-arm64 # darwin-arm64, darwin-x64, or linux-x64
+TARGET=darwin-arm64 # darwin-arm64, darwin-x64, linux-x64, or linux-arm64
 TAG=v0.2.17 # latest published tag; the next cut is v0.3.0
 mkdir -p /tmp/devbox-install
 cd /tmp/devbox-install

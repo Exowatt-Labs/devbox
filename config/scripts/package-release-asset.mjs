@@ -6,7 +6,7 @@ import process from 'node:process'
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..')
 const releaseRoot = path.join(repoRoot, 'dist', 'release')
-const allowedTargets = new Set(['darwin-arm64', 'darwin-x64', 'linux-x64'])
+const allowedTargets = new Set(['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'])
 
 function run(command, args) {
   const result = spawnSync(command, args, {

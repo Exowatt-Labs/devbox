@@ -18,28 +18,23 @@ if ! command -v tar >/dev/null 2>&1; then
   exit 1
 fi
 
+# Map `uname -s` / `uname -m` to a release target (printed on stdout).
+devbox_target() {
+  case "$1:$2" in
+    Darwin:arm64|Darwin:aarch64) echo darwin-arm64 ;;
+    Darwin:x86_64|Darwin:amd64) echo darwin-x64 ;;
+    Linux:x86_64|Linux:amd64) echo linux-x64 ;;
+    Linux:arm64|Linux:aarch64) echo linux-arm64 ;;
+    *) return 1 ;;
+  esac
+}
+
 os=$(uname -s)
 arch=$(uname -m)
-case "$os:$arch" in
-  Darwin:arm64|Darwin:aarch64)
-    target=darwin-arm64
-    ;;
-  Darwin:x86_64|Darwin:amd64)
-    target=darwin-x64
-    ;;
-  Linux:x86_64|Linux:amd64)
-    target=linux-x64
-    ;;
-  Linux:arm64|Linux:aarch64)
-    echo "devbox-install: no Linux arm64 build is published (targets: darwin-arm64, darwin-x64, linux-x64)." >&2
-    echo "devbox-install: run db on your Mac or a Linux x64 machine; an arm64 Ubuntu box (e.g. AWS Graviton) can still be the hub." >&2
-    exit 1
-    ;;
-  *)
-    echo "devbox-install: unsupported platform ${os} ${arch}" >&2
-    exit 1
-    ;;
-esac
+if ! target=$(devbox_target "$os" "$arch"); then
+  echo "devbox-install: unsupported platform ${os} ${arch} (targets: darwin-arm64, darwin-x64, linux-x64, linux-arm64)" >&2
+  exit 1
+fi
 
 repo="Exowatt-Labs/devbox"
 if [ -n "${DEVBOX_VERSION:-}" ]; then
@@ -138,6 +133,13 @@ is_foreign_devbox() {
   grep -q 'devboxes.apps.exowatt.com' "$1" 2>/dev/null
 }
 
+# The pre-release stopgap wrapper (`exec node …/db.mjs`) left on arm64 boxes before
+# a linux-arm64 release existed. Recognise exactly its marker so it is replaced.
+stopgap_marker='Stopgap until a linux-arm64 Devbox release exists'
+is_stopgap_db() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -qF "$stopgap_marker" "$1" 2>/dev/null
+}
+
 # Atomic replace: copy beside the target, then rename over it.
 install_file() {
   cp "$tmp_dir/devbox" "$1.devbox-install.$$"
@@ -148,7 +150,7 @@ install_file() {
 db_path="$install_dir/db"
 if is_foreign_devbox "$install_dir/devbox"; then
   # A db symlink (an older Devbox install's `db -> devbox`) is replaced by the real file.
-  if [ ! -L "$db_path" ] && is_foreign_devbox "$db_path"; then
+  if [ ! -L "$db_path" ] && ! is_stopgap_db "$db_path" && is_foreign_devbox "$db_path"; then
     echo "devbox-install: both $install_dir/devbox and $db_path belong to another tool; not installing" >&2
     exit 1
   fi
@@ -170,6 +172,10 @@ else
         echo "devbox-install: warning: leaving existing db at $db_path (not a devbox symlink)" >&2
         ;;
     esac
+  elif is_stopgap_db "$db_path"; then
+    rm -f "$db_path"
+    ln -s devbox "$db_path"
+    echo "devbox-install: replaced the stopgap db wrapper at $db_path with a db -> devbox symlink" >&2
   else
     echo "devbox-install: warning: leaving existing db at $db_path (not a symlink)" >&2
   fi

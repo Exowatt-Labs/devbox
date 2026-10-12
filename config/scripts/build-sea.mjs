@@ -37,9 +37,6 @@ function platformTarget() {
   if (process.arch !== 'arm64' && process.arch !== 'x64') {
     fail(`unsupported architecture ${process.arch}; expected arm64 or x64`)
   }
-  if (process.platform === 'linux' && process.arch !== 'x64') {
-    fail('linux SEA releases currently support x64 only')
-  }
   return `${process.platform}-${process.arch}`
 }
 
