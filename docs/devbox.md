@@ -174,7 +174,12 @@ Git-roaming profiles:
 devbox profile ignore add '**/.venv/' --root-class portable-working --profile <profile-id>
 devbox profile ignore list --profile <profile-id>
 devbox profile ignore rm '**/.venv/' --profile <profile-id>
+devbox profile ignore add '/.data/' --profile <profile-id>   # only the top-level .data
 ```
+
+Patterns use Mutagen's ignore syntax. A pattern with no `/` except a trailing one
+(`.data/`) matches that name at any depth; one leading `/` anchors it to the sync root
+(`/.data/` matches only `<root>/.data`), which rsync's filter rules read the same way.
 
 Profile creation also accepts repeatable `--ignore <pattern>` flags. `sync.excludes` is
 the canonical exclude store for every profile; legacy `gitRoaming.ignorePatterns` is

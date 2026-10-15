@@ -44,8 +44,8 @@ const relative = (value: unknown): value is string => {
   const normalized = value.trim().replaceAll('\\', '/').replace(/\/+$/u, '')
   return normalized.length > 0 && !normalized.split('/').some((part) => part === '..' || part.length === 0) && !normalized.startsWith('/') && !/^[A-Za-z]:[\\\\/]/.test(normalized)
 }
-const absolutePath = (value: unknown): value is string =>
-  text(value) && isAbsolute(value.trim()) && !value.includes('\u0000')
+const excludePattern = (value: unknown): value is string => text(value) && relative(value.trim().replace(/^\//u, '')) // one leading `/` anchors to the sync root (Mutagen and rsync agree)
+const absolutePath = (value: unknown): value is string => text(value) && isAbsolute(value.trim()) && !value.includes('\u0000')
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const noSecrets = (value: unknown): boolean =>
   !/(?:"|')?(?:secret|token|password|private)(?:"|')?\s*:/i.test(JSON.stringify(value))
@@ -76,7 +76,7 @@ function validGitRoaming(value: unknown): value is DevboxGitRoamingConfig {
     value.requirePublishedHead === true &&
     value.excludeWorktrees === true &&
     Array.isArray(value.ignorePatterns) &&
-    value.ignorePatterns.every((item) => object(item) && relative(item.pattern) && (item.rootClass === 'all' || safeId(item.rootClass)))
+    value.ignorePatterns.every((item) => object(item) && excludePattern(item.pattern) && (item.rootClass === 'all' || safeId(item.rootClass)))
   )
 }
 
@@ -101,7 +101,7 @@ function validSyncClass(value: unknown): value is DevboxSyncClassConfig {
     object(value) &&
     safeId(value.id) &&
     Array.isArray(value.excludes) &&
-    value.excludes.every(relative) &&
+    value.excludes.every(excludePattern) &&
     syncPairs.has(`${String(value.kind)}:${String(value.backend)}:${String(value.mode)}`)
   )
 }
@@ -181,7 +181,7 @@ export function normalizeDevboxProfile(input: unknown): ProfileValidationResult 
     safeId(sync.defaultClassId) &&
     (sync.maxEntryCount === undefined || (integer(sync.maxEntryCount) && sync.maxEntryCount > 0)) && (sync.watchPollingIntervalSeconds === undefined || (integer(sync.watchPollingIntervalSeconds) && sync.watchPollingIntervalSeconds > 0)) &&
     Array.isArray(sync.excludes) &&
-    sync.excludes.every(relative) &&
+    sync.excludes.every(excludePattern) &&
     classes.every(validSyncClass) &&
     classes.some((candidate) => object(candidate) && candidate.id === sync.defaultClassId)
   const valid =

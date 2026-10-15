@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.5`. The latest published release and tag are `v0.6.4`.
+The next release is Devbox `0.6.6`. The latest published release and tag are `v0.6.5`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,19 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.4`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.5`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.5`; the package value alone is not enough because the binary's `--version` output
+`0.6.6`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.6 release notes
+
+- **Root-anchored excludes.** A profile exclude may start with one `/` to anchor it to the
+  sync root: `devbox profile ignore add /.data/ --profile <id>` skips only `<root>/.data`,
+  where `.data/` skips every `.data` directory at any depth. Mutagen's ignore syntax and
+  rsync's filter rules both read a leading `/` that way. The profile store and
+  `profile ignore` / `profile create --ignore` used to reject it (a hand-edited profile
+  with one failed to load). `/`, `//x`, and `..` segments are still rejected.
 
 ### Devbox 0.6.5 release notes
 

@@ -10,9 +10,11 @@ export type DevboxProfileIgnoreResult = {
   message: string
 }
 
+/** A leading `/` anchors the pattern to the sync root (`/.data/` = only the top-level `.data`). */
 export function validateIgnorePattern(pattern: string): string {
   const value = pattern.trim().replaceAll('\\', '/')
-  if (!value || value.includes('\u0000') || value.startsWith('/') || value.split('/').some((part) => part === '..')) {
+  const body = value.startsWith('/') ? value.slice(1) : value
+  if (!body || body.startsWith('/') || value.includes('\u0000') || value.split('/').some((part) => part === '..')) {
     throw createDevboxError('operation_conflict', { message: `Invalid ignore pattern: ${pattern}`, context: { field: 'ignore-pattern' } })
   }
   return value
