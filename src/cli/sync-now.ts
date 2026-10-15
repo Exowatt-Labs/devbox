@@ -13,7 +13,7 @@ import type { SyncMachineOutcome, SyncNowEvent, SyncNowListener, SyncNowResult }
 /**
  * `db sync` engine: take the run lock, plan every Devbox-owned Mutagen session by
  * machine, sync all machines concurrently (each skipping itself when unreachable,
- * stalled, or over its cap), and always put paused sessions back to sleep.
+ * stalled, or over its cap), and always end with every session of the run paused.
  */
 export type SyncNowOptions = {
   selection: SyncNowSelection
@@ -71,6 +71,7 @@ export async function runSyncNow(
   process.on('exit', onExit)
   const poller = createSyncPoller(deps.mutagen, options.pollIntervalMs ?? 500, deps.sleep ?? abortableSleep, (error, forMs) => emit({ type: 'warning', message: `Mutagen daemon not answering status polls for ${Math.round(forMs / 1000)} s: ${oneLine(error)}` }), now)
   let result: SyncNowResult
+  let restored = false
   try {
     const sessions = await listWithDaemon(deps)
     const targets = planSyncNow({ sessions, profiles: deps.profiles(), home: deps.home, ...(deps.tmpDir === undefined ? {} : { tmpDir: deps.tmpDir }), selection: options.selection, endpointFor: deps.endpointFor, isLocal: deps.isLocal })
@@ -92,11 +93,12 @@ export async function runSyncNow(
       now
     })))
     const leftover = await pauses.restoreAll()
+    restored = true
     if (leftover !== undefined) {emit({ type: 'warning', message: leftover })}
     result = summarize(startedAt, now(), outcomes, signal.aborted)
   } finally {
     poller.stop()
-    await pauses.restoreAll()
+    if (!restored) {await pauses.restoreAll()}
     process.off('exit', onExit)
     lock.release()
   }
@@ -152,16 +154,20 @@ export function createPauseTracker(mutagen: Pick<SyncNowMutagen, 'pause' | 'list
     } catch (error) {
       failure = error
     }
-    // A pause that outlived its CLI call usually still lands (Mutagen pauses once the running
-    // scan stops), so only sessions the daemon still reports running are worth a warning.
-    // A timed-out pause is still in flight in the daemon: asking again would only wait again.
-    const inFlight = failure instanceof SyncMutagenError && failure.timedOut
-    const running = failure === undefined ? [] : await stillRunning(mutagen, pending)
-    for (const id of pending) {if (inFlight || !running.includes(id)) {resumed.delete(id)}}
+    if (failure === undefined) {
+      for (const id of pending) {resumed.delete(id)}
+      return undefined
+    }
+    // Only sessions the daemon confirms paused leave the tracker. One still running (a
+    // timed-out pause, a hung daemon) stays tracked so the end of the run asks again, and
+    // the next `db sync` pauses whatever it finds running: a lost pause never leaves a
+    // session live-syncing.
+    const running = await stillRunning(mutagen, pending)
+    for (const id of pending) {if (!running.includes(id)) {resumed.delete(id)}}
     if (running.length === 0) {return undefined}
-    return inFlight
-      ? `${running.length} session(s) still pausing (Mutagen finishes the running scan first); check \`devbox mutagen status\``
-      : `could not pause ${running.length} session(s) again (${oneLine(failure)}); run \`devbox mutagen pause\` for the profile`
+    return failure instanceof SyncMutagenError && failure.timedOut
+      ? `${running.length} session(s) still pausing (Mutagen finishes the running scan first); the next \`db sync\` pauses them if they are still running`
+      : `could not pause ${running.length} session(s) again (${oneLine(failure)}); the next \`db sync\` pauses them, or run \`devbox mutagen pause\` for the profile`
   }
   return {
     markResumed: (ids) => { for (const id of ids) {resumed.add(id)} },

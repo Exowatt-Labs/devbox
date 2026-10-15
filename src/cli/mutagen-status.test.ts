@@ -116,6 +116,16 @@ describe('assembleMutagenStatus', () => {
     expect(conflicts.hints.join(' ')).toContain('docs/devbox-recovery.md §4')
   })
 
+  it('warns about a Devbox session running outside db sync, but not while a db sync holds the lock', async () => {
+    const sessions = async () => ({ available: true, sessions: [session(), session({ identifier: 'paused', paused: true })] })
+    const stray = await assembleMutagenStatus(await deps({ listSessions: sessions }), undefined, { remote: false })
+    expect(stray.hints.join(' ')).toContain('1 Devbox session(s) running outside `db sync`')
+    const syncing = await assembleMutagenStatus(await deps({ listSessions: sessions, syncRunning: () => true }), undefined, { remote: false })
+    expect(syncing.hints.join(' ')).not.toContain('running outside')
+    const allPaused = await assembleMutagenStatus(await deps({ listSessions: async () => ({ available: true, sessions: [session({ paused: true })] }) }), undefined, { remote: false })
+    expect(allPaused.hints.join(' ')).not.toContain('running outside')
+  })
+
   it('hands the profile paste/credential roots to the session topology check', async () => {
     const listSessions = vi.fn(async () => ({ available: true, sessions: [] }))
     const withAux = {

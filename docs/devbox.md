@@ -225,7 +225,10 @@ an interval to verify; disable the profile and pair it again to recreate those s
 
 Pairing means loading a saved profile into the running Devbox runtime. `devbox pair`
 starts the profile, replays its operation journal, creates or restores the app-owned
-sync supervisor, and returns status. It is not a second SSH client: the CLI calls
+sync supervisor, and returns status. Sessions are created **paused**: Devbox never runs a
+continuous (watching) sync. Files move only when `db sync` runs (on demand, or from a
+scheduled job such as a 10-minute launchd timer), which resumes, flushes, and pauses
+every session again. It is not a second SSH client: the CLI calls
 Devbox's runtime bridge, and the runtime owns the SSH and sync work.
 
 With a configured default (or exactly one saved profile), pairing is bare:
@@ -302,8 +305,13 @@ replica:
 | Stateful services          | rsync fallback, host-local                               |
 | Unsupported data           | rsync fallback, excluded                                 |
 
-Only `portable-working` and `portable-declarative` classes are turned into hot sync
-requests by default. `.git`, active Phi sessions, credentials, OAuth state, databases,
+Only `portable-working` and `portable-declarative` classes are turned into Mutagen sync
+requests, and only a class that the profile's `pathMap` (or `sync.defaultClassId`) routes
+to gets a session. Every portable session spans the whole root pair, so the
+`portable-declarative` class that `profile create` writes, which no path-map entry uses,
+gets no session; profiles paired before 0.6.5 have a duplicate `portable-declarative`
+session over the same roots that `devbox disable --profile <id> && devbox pair --profile
+<id>` removes. `.git`, active Phi sessions, credentials, OAuth state, databases,
 sockets, package stores, virtual environments, and generated/build outputs remain
 excluded from the generic working-file channel. Credential roaming is an explicit opt-in
 exception: `~/.mcp-auth` is the MCP OAuth token cache shared by phi's native MCP OAuth
@@ -353,9 +361,9 @@ trimmed) and `--remote-root` to the same path. Enable also runs a best-effort
 `mkdir -p` + writability check over SSH: when the mirrored path is outside the remote
 user's home (the macOS case) the result carries a copy-paste `sudo mkdir -p ... && sudo
 chown -R <user> ...` line for the remote. Then `devbox pair --profile <id>` (or
-`devbox disable && devbox pair` when a root already existed) creates the session, and
-`read <pasted path>` on the remote works within Mutagen's native-watch latency
-(typically under two seconds). Patterns are plain root-level file globs: no separators,
+`devbox disable && devbox pair` when a root already existed) creates the session (paused,
+like every Devbox session), and `read <pasted path>` on the remote works after the next
+`db sync`. Patterns are plain root-level file globs: no separators,
 no `..`, no leading `!`.
 
 ### Mutagen daemon service and hub registry
@@ -428,9 +436,9 @@ devbox mutagen start [--json]
 devbox mutagen stop [--json]
 devbox mutagen restart [--json]
 devbox mutagen delete [--json]       # alias: uninstall
-devbox mutagen flush [--profile <id>] [--json]
 devbox mutagen pause [--profile <id>] [--json]
-devbox mutagen resume [--profile <id>] [--json]
+devbox mutagen resume [--profile <id>] [--wake] [--timeout <s>] [--plain] [--json]   # = db sync --profile <id>
+devbox mutagen flush  [--profile <id>] [--wake] [--timeout <s>] [--plain] [--json]   # = db sync --profile <id>
 ```
 
 When installed, start/stop/restart use `launchctl bootstrap`/`bootout`/`kickstart` on
@@ -440,8 +448,12 @@ then asks the service manager to stop/restart; the wrapper forwards SIGTERM to i
 child daemon. Without a service, `start` and `stop` call `mutagen daemon start|stop`
 directly, while `restart` calls `mutagen daemon stop` followed by `mutagen daemon start`.
 After an installed restart, the app-private daemon should return within about 45 seconds.
-Paused sessions resume when the daemon returns. `flush`, `pause`, and `resume` apply to every
-Devbox-owned session of the selected profile. `delete` removes only the LaunchAgent or
+Sessions keep their paused state across a daemon restart, and every Devbox session is
+paused outside `db sync`. `pause` pauses every Devbox-owned session of the selected
+profile. Devbox never leaves a session live-syncing, so `resume` and `flush` do not start
+a continuous sync: both run one `db sync --profile <id>` (resume, flush, pause again).
+`devbox mutagen status` adds a hint when a Devbox session is running while no `db sync`
+holds the run lock (a lost pause); the next `db sync` pauses it. `delete` removes only the LaunchAgent or
 systemd unit and wrapper; sessions and the Mutagen data directory remain. Sync-touching
 commands (`status`, `pair`) start the daemon on demand and `sync` starts it through the
 keepalive service; `devbox mutagen status` never does. `stop` and `restart` wait for a
@@ -506,7 +518,7 @@ as the winner. The current CLI does not expose the fallback's conflict listing,
 backup, or resolution calls, so an operator cannot safely resolve a fallback conflict
 from the CLI alone.
 
-`devbox pair` starts or resumes the profile's supervisor; it is not a promise that a
+`devbox pair` starts the profile's supervisor and creates any missing session paused; it is not a promise that a
 one-shot rsync transfer has just completed. `devbox status` reports `sync: degraded`
 when any session exposes a Mutagen `lastError`, problem, or conflict, and includes the
 actual last error plus per-session conflict/problem counts in human and JSON output.
@@ -698,8 +710,9 @@ and in parallel:
    endpoint reports connected, every session gets its own `mutagen sync flush`, all at
    once (one `flush a b c` call makes Mutagen force one session's cycle after another),
    while a shared `mutagen sync list` poll (every 500 ms) feeds the live view.
-3. **Finish.** Sessions that were paused are paused again (one call per session, up to
-   60 s each: Mutagen pauses a session once its running scan stops), then `after` hooks run.
+3. **Finish.** Every session of the machine is paused (one call per session, up to
+   60 s each: Mutagen pauses a session once its running scan stops), including any the run
+   found already running, then `after` hooks run. Devbox never leaves a session running.
 
 A resume that fails with a connection error (ssh timed out, refused, reset, `exit status
 255`, host-key or handshake trouble) is not a failure: Mutagen keeps the session unpaused
@@ -728,11 +741,14 @@ out: after 10 s without a status answer the machine shows a muted `Mutagen busy 
 for 0:20` note and keeps waiting for its flush, bounded only by `--timeout`. Time without a
 status answer never counts toward the 30 s `stalled` rule. A skipped or failed machine is re-paused at once and never holds up the others.
 A pause whose CLI call runs out of time is still in flight in the daemon; the run checks
-`sync list` and warns `still pausing` only for sessions that are not paused yet. Every
+`sync list`, warns `still pausing` only for sessions that are not paused yet, asks again
+once at the end of the run, and the next `db sync` pauses whatever it finds running, so a
+lost pause heals on the next round. Every
 helper process (`devbox status`, `ssh -G`, the probe, hooks) runs under a hard cap in its
 own process group, so a hung grandchild such as a hook's `ssh` cannot hold the run.
-Sessions that were paused before the run are paused again on every exit path (synced,
-skipped, failed, Ctrl-C, error); sessions that were already running stay running. The
+Every session in the run's scope is paused on every exit path (synced, skipped, failed,
+Ctrl-C, error), including sessions that were already running when it started (they are
+flushed but never resumed by the run). The
 first Ctrl-C stops gracefully (kills the flushes, restores pause state, exit 130); a second
 Ctrl-C exits immediately and leaves the re-pause to a detached `mutagen sync pause`. When the daemon is not answering, `sync` starts it once through
 the keepalive service (as `devbox mutagen start` does) and fails cleanly if it cannot.

@@ -176,7 +176,8 @@ export type MutagenLogsResult = {
   lines: readonly string[]
 }
 
-export type MutagenSessionAction = 'flush' | 'pause' | 'resume'
+/** `flush`/`resume` are one-shot `db sync --profile` runs now; only pause acts on sessions directly. */
+export type MutagenSessionAction = 'pause'
 
 export type MutagenSessionActionResult = {
   profileId: string

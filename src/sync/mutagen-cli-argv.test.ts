@@ -100,6 +100,7 @@ describe('Mutagen CLI argv', () => {
     expect(args).toEqual([
       'sync',
       'create',
+      '--paused',
       '--no-global-configuration',
       '--mode=two-way-resolved',
       '--name=session-one',

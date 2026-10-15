@@ -9,7 +9,7 @@ export const SYNC_COMMAND_SPEC: CommandSpec = {
   notes: [
     'Flushes every Devbox-owned Mutagen session (workspace, paste images, credentials, phi sessions) to every machine in parallel; no flags = all machines, --profile/--device narrow it.',
     'A machine that does not answer its ssh probe is skipped (unreachable); a stopped AWS devbox is skipped unless --wake starts it; an endpoint disconnected for 30 s mid-sync is skipped (stalled); --timeout caps each machine (default 900 s, 0 = none).',
-    'Paused sessions are resumed only after their machine answered and are paused again on every exit path, Ctrl-C included (a second Ctrl-C exits at once).',
+    'Sessions are resumed only after their machine answered. Every session of the run ends paused on every exit path, Ctrl-C included (a second Ctrl-C exits at once), including any it found running: Devbox never leaves a session live-syncing.',
     'Hooks: an executable <state root>/hooks/sync/<profile> runs as `<hook> before` and `<hook> after`; failures become warnings.',
     'Exit 0 when nothing failed (skips are expected), 1 when a machine failed, 130 when interrupted. One run at a time: a second run, `mutagen stop`, and `mutagen restart` wait for the lock.'
   ],

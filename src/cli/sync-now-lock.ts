@@ -123,6 +123,13 @@ export function processStartedAt(pid: number, now: number = Date.now()): number 
   }
 }
 
+/** The live process holding the run lock, if any; never takes or changes the lock. */
+export function readSyncLockHolder(path: string, isAlive: (pid: number) => boolean = processAlive): SyncLockHolder | undefined {
+  const raw = readText(path)
+  const holder = raw === undefined ? undefined : parseHolder(raw)
+  return holder !== undefined && isAlive(holder.pid) ? holder : undefined
+}
+
 export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0)

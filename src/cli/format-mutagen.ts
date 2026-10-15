@@ -33,7 +33,7 @@ export function renderMutagenStage(
   if (command === 'mutagen setup') {return renderSetup(presentation, record)}
   if (command === 'mutagen logs') {return renderLogs(presentation, record)}
   if (command === 'mutagen spokes') {return renderSpokes(presentation, record)}
-  if (['mutagen flush', 'mutagen pause', 'mutagen resume'].includes(command)) {
+  if (command === 'mutagen pause') {
     return renderSessionAction(presentation, command, record)
   }
   return renderServiceAction(presentation, command, record)

@@ -11,10 +11,10 @@ export type SyncPoller = {
   subscribe(listener: (sessions: readonly SyncSessionSnapshot[] | undefined) => void): () => void
 }
 
-/** Remembers which sessions this run resumed so exactly those are paused again. */
+/** Remembers which sessions this run must pause: every one it resumed or found running. */
 export type SyncPauses = {
   markResumed(ids: readonly string[]): void
-  /** Pauses the given ids that this run resumed; resolves a warning on failure. */
+  /** Pauses the given ids that are tracked as running; resolves a warning on failure. */
   repause(ids: readonly string[]): Promise<string | undefined>
 }
 
@@ -51,6 +51,9 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
   const deadline = run.timeoutMs > 0 ? started + run.timeoutMs : Number.POSITIVE_INFINITY
   const sessionIds = machine.lanes.flatMap((lane) => lane.sessionIds)
   const pausedIds = machine.lanes.flatMap((lane) => lane.pausedBefore)
+  // Devbox never leaves a session running: one found running (a pause an earlier run lost,
+  // a stray `mutagen sync resume`) is paused at the end like the ones this run resumes.
+  run.pauses.markResumed(sessionIds.filter((id) => !pausedIds.includes(id)))
   const progress = new Map<string, SyncLaneProgress>()
   /** Sessions whose own flush completed: their lanes are synced whatever the rest of the machine does. */
   const flushed = new Set<string>()
@@ -69,7 +72,7 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
     emit({ type: 'warning', machineKey: machine.key, message })
   }
   const done = async (state: SyncMachineOutcome['state'], reason?: SyncSkipReason, detail?: string): Promise<SyncMachineOutcome> => {
-    warn(await run.pauses.repause(pausedIds))
+    warn(await run.pauses.repause(sessionIds))
     const outcome = outcomeOf(target, state, reason, detail, now() - started, warnings, progress, flushed)
     emit({ type: 'machine-done', outcome })
     return outcome
@@ -117,7 +120,7 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
     if (result.kind === 'interrupted' || (result.kind !== 'ok' && run.signal.aborted)) {return await done('skipped', 'interrupted', 'interrupted')}
     if (result.kind !== 'ok') {
       // Lanes that finished their own flush count as synced; their profiles still get `after`.
-      warn(await run.pauses.repause(pausedIds))
+      warn(await run.pauses.repause(sessionIds))
       const synced = target.profileIds.filter((profileId) => {
         const lanes = machine.lanes.filter((lane) => lane.profileId === profileId)
         return lanes.length > 0 && lanes.every((lane) => laneFlushed(lane.sessionIds, flushed))
@@ -130,7 +133,7 @@ export async function runSyncMachine(run: SyncMachineRun): Promise<SyncMachineOu
     }
     phase('finishing')
     await refreshProgress(run, progress)
-    warn(await run.pauses.repause(pausedIds))
+    warn(await run.pauses.repause(sessionIds))
     await hooks('after')
     return await done('synced')
   } catch (error) {

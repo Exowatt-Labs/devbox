@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.4`. The latest published release and tag are `v0.6.3`.
+The next release is Devbox `0.6.5`. The latest published release and tag are `v0.6.4`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,39 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.3`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.4`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.4`; the package value alone is not enough because the binary's `--version` output
+`0.6.5`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.5 release notes
+
+- **Devbox never leaves a Mutagen session running.** Sync happens only inside `db sync`
+  (on demand or from a timer); there is no continuous sync. On 2026-10-13 a `db sync`
+  re-pause timed out against a hung daemon, the run stopped tracking those sessions, and
+  every later run treated them as user-live and left them running, so two sessions
+  live-watched all of `~/exowatt` for two days. Now:
+  - `db sync` ends by pausing **every** session in its scope, including any it found
+    already running (flushed, never resumed by the run) and those on a skipped machine. A
+    pause that times out stays tracked and is asked again at the end of the run; the next
+    run pauses anything still running, so a lost pause heals on the next round.
+  - New sessions are created with `mutagen sync create --paused` (`pair`, `init`,
+    `connect`, credential and paste roots), so pairing never starts a live sync.
+  - `devbox mutagen resume` and `devbox mutagen flush` are now one-shot syncs, the same as
+    `db sync --profile <id>` (they accept `--wake`, `--timeout`, `--plain`).
+    `devbox mutagen pause` is unchanged.
+  - In-process resume paths (git-roaming handoff and recovery, consistent-run generation
+    snapshots and recovery) now run one resume → flush → pause cycle; conflict resolution
+    leaves the session paused for the next `db sync`.
+  - `devbox mutagen status` hints when a Devbox session is running while no `db sync`
+    holds the run lock.
+- **No duplicate workspace session.** `profile create` writes a `portable-declarative`
+  class that no path-map entry uses, yet pairing created a second Mutagen session for it
+  over the same root pair with the same ignores, doubling every scan and flush. Pairing
+  now creates sessions only for portable classes the path map (or `sync.defaultClassId`)
+  routes to. Existing pairs keep the old session until
+  `devbox disable --profile <id> && devbox pair --profile <id>`; disable terminates
+  sessions only and never deletes local or remote files.
 
 ### Devbox 0.6.4 release notes
 

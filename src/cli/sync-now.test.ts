@@ -51,15 +51,16 @@ function outcome(result: SyncNowResult, key: string): SyncMachineOutcome {
 }
 
 describe('db sync engine', () => {
-  it('syncs every machine, resumes and re-pauses exactly the paused sessions, leaves running ones running', async () => {
+  it('syncs every machine, resumes only the paused sessions, and ends with every session paused (running ones too)', async () => {
     const { mutagen, events, release, run } = harness()
     const result = await run()
     expect(result).toMatchObject({ ok: true, syncedCount: 3, skippedCount: 0, failedCount: 0, interrupted: false })
     expect(mutagen.log).toEqual(expect.arrayContaining([`resume:${ids(EXODELL)}`, `resume:${ids(AWS)}`, `flush:${ids(EXODELL)}`, `flush:${ids(AWS)}`, `flush:${ids(MACMINI)}`, `pause:${ids(EXODELL)}`, `pause:${ids(AWS)}`]))
     expect(mutagen.log.filter((entry) => entry.startsWith('flush:'))).toHaveLength(3)
-    expect(mutagen.log.some((entry) => entry.includes('sync_macmini') && !entry.startsWith('flush:'))).toBe(false)
-    expect([...EXODELL, ...AWS].every((id) => mutagen.paused(id))).toBe(true)
-    expect(MACMINI.some((id) => mutagen.paused(id))).toBe(false)
+    // The Mac mini's sessions were found running (a lost pause): never resumed, but paused at the end.
+    expect(mutagen.log.some((entry) => entry.startsWith('resume:') && entry.includes('sync_macmini'))).toBe(false)
+    expect(mutagen.log).toContain(`pause:${ids(MACMINI)}`)
+    expect([...EXODELL, ...AWS, ...MACMINI].every((id) => mutagen.paused(id))).toBe(true)
     expect(events[0]!.type).toBe('plan')
     expect(events.at(-1)).toEqual({ type: 'finished', result })
     expect(events.some((event) => event.type === 'lane-progress' && event.laneKey === 'roam:images')).toBe(true)
@@ -143,7 +144,7 @@ describe('db sync engine', () => {
     expect(outcome(result, MACHINE_KEYS.aws).state).toBe('synced')
   })
 
-  it('waits for a running-but-disconnected session to reconnect before flushing it, never pausing it', async () => {
+  it('waits for a running-but-disconnected session to reconnect before flushing it, then pauses it', async () => {
     const { mutagen, run } = harness()
     for (const id of MACMINI) {mutagen.set(id, { status: 'disconnected', connected: false })}
     let polls = 0
@@ -154,7 +155,7 @@ describe('db sync engine', () => {
     const result = await run()
     expect(outcome(result, MACHINE_KEYS.macmini).state).toBe('synced')
     expect(mutagen.log).toContain(`flush:${ids(MACMINI)}`)
-    expect(mutagen.log.some((entry) => entry.includes('sync_macmini') && !entry.startsWith('flush:'))).toBe(false)
+    expect(mutagen.log.filter((entry) => entry.includes('sync_macmini'))).toEqual([`flush:${ids(MACMINI)}`, `pause:${ids(MACMINI)}`])
   })
 
   it('does not treat a connected machine that keeps scanning as hung', async () => {
@@ -266,8 +267,7 @@ describe('db sync engine', () => {
     expect(result).toMatchObject({ ok: false, interrupted: true, skippedCount: 3 })
     expect(result.machines.every((machine) => machine.reason === 'interrupted')).toBe(true)
     expect(mutagen.log.filter((entry) => entry.startsWith('kill:'))).toHaveLength(3)
-    expect([...EXODELL, ...AWS].every((id) => mutagen.paused(id))).toBe(true)
-    expect(MACMINI.some((id) => mutagen.paused(id))).toBe(false)
+    expect([...EXODELL, ...AWS, ...MACMINI].every((id) => mutagen.paused(id))).toBe(true)
   })
 
   it('leaves the lock wait on interrupt without planning anything', async () => {
@@ -339,8 +339,33 @@ describe('db sync engine', () => {
     const stuck = harness()
     stuck.mutagen.pauseError = (paused) => paused.includes('sync_phi') ? { error: new SyncMutagenError('mutagen sync pause gave no answer within 60 s', true), lands: false } : undefined
     const warned = await stuck.run()
-    expect(outcome(warned, MACHINE_KEYS.aws).warnings).toEqual(['3 session(s) still pausing (Mutagen finishes the running scan first); check `devbox mutagen status`'])
+    expect(outcome(warned, MACHINE_KEYS.aws).warnings).toEqual(['3 session(s) still pausing (Mutagen finishes the running scan first); the next `db sync` pauses them if they are still running'])
     expect(outcome(warned, MACHINE_KEYS.exodell).warnings).toEqual([])
+  })
+
+  it('keeps a session whose pause was lost tracked, asks again at the end, and the next run pauses it', async () => {
+    // 2026-10-13: a hung daemon timed out the re-pause; the run forgot those sessions and every
+    // later run treated them as user-live, so they live-synced ~/exowatt for two days.
+    const { mutagen, events, run } = harness()
+    mutagen.pauseError = (paused) => paused.includes('sync_phi') ? { error: new SyncMutagenError('mutagen sync pause gave no answer within 60 s', true), lands: false } : undefined
+    await run()
+    expect(mutagen.log.filter((entry) => entry === `pause:${ids(AWS)}`).length).toBeGreaterThanOrEqual(2)
+    expect(AWS.some((id) => mutagen.paused(id))).toBe(false)
+    expect(events.some((event) => event.type === 'warning' && event.machineKey === undefined && /still pausing/u.test(event.message))).toBe(true)
+
+    mutagen.pauseError = () => undefined
+    mutagen.log.length = 0
+    const next = await run()
+    expect(next.ok).toBe(true)
+    expect([...EXODELL, ...AWS, ...MACMINI].every((id) => mutagen.paused(id))).toBe(true)
+  })
+
+  it('pauses sessions found running on a machine it skips (unreachable), without resuming anything there', async () => {
+    const { mutagen, run } = harness({ reachable: { macmini: { ok: false, reason: 'unreachable', detail: 'no answer' } } })
+    const result = await run()
+    expect(outcome(result, MACHINE_KEYS.macmini)).toMatchObject({ state: 'skipped', reason: 'unreachable' })
+    expect(mutagen.log.filter((entry) => entry.includes('sync_macmini'))).toEqual([`pause:${ids(MACMINI)}`])
+    expect(MACMINI.every((id) => mutagen.paused(id))).toBe(true)
   })
 
   it('hands still-resumed sessions to a detached pause on a hard exit, and leaves no exit hook behind', async () => {

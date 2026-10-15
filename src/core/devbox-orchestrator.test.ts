@@ -80,6 +80,15 @@ function fakeSupervisor(counters: {
 }
 
 describe('DevboxOrchestrator', () => {
+  it('creates sessions only for portable classes the path map or default class routes to', () => {
+    const declarative = { id: 'portable-declarative', kind: 'portable-declarative' as const, backend: 'mutagen' as const, mode: 'two-way-safe' as const, excludes: [] }
+    const twoClasses = { ...profile, sync: { ...profile.sync, classes: [...profile.sync.classes, declarative] } }
+    // Both classes span the same root pair: an unrouted declarative class would be a duplicate session.
+    expect(devboxSyncRequests(twoClasses).map((request) => request.rootClassId)).toEqual(['working'])
+    const routed = { ...twoClasses, pathMap: [{ id: 'docs', localRelativePath: 'docs', remoteRelativePath: 'docs', syncClassId: 'portable-declarative' }] }
+    expect(devboxSyncRequests(routed).map((request) => request.rootClassId)).toEqual(['working', 'portable-declarative'])
+  })
+
   it('appends credential requests after unchanged portable requests', () => {
     const portableRequests = devboxSyncRequests(profile)
     const requests = devboxSyncRequests({

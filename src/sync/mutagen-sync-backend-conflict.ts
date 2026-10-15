@@ -134,13 +134,13 @@ export async function resolveConflict(
   await state.cli.pause(current.identifier)
   try {
     await state.resolveConflictOperation({ session: current, conflict, winner: request.winner })
-    await state.cli.resume(current.identifier)
+    // The session stays paused (Devbox never leaves one running); the next `db sync` carries the resolution.
     state.conflictStore.remove(conflict.conflictId)
     const resolvedAt = state.now()
     state.lastChangeAt = resolvedAt
     state.lastSynchronizedAt = resolvedAt
-    state.paused = false
-    state.phase = 'watching-polling'
+    state.paused = true
+    state.phase = 'paused'
     return {
       conflictId: conflict.conflictId,
       winner: request.winner,

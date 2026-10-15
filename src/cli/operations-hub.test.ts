@@ -237,14 +237,14 @@ describe('DevboxHubOperations', () => {
   })
 
   it('collects one result per session when an action fails', async () => {
-    const flush = vi.fn(async (id: string) => { if (id === 'bad') {throw new Error('failed')} })
-    const cli = { listSessions: async () => [{ identifier: 'ok', name: 'ok' }, { identifier: 'bad', name: 'bad' }], flush } as unknown as MutagenCli
+    const pause = vi.fn(async (id: string) => { if (id === 'bad') {throw new Error('failed')} })
+    const cli = { listSessions: async () => [{ identifier: 'ok', name: 'ok' }, { identifier: 'bad', name: 'bad' }], pause } as unknown as MutagenCli
     const deps = await base({ createMutagen: async () => cli })
 
-    const result = await new DevboxHubOperations(deps).mutagenSessionAction('workspace', 'flush')
+    const result = await new DevboxHubOperations(deps).mutagenSessionAction('workspace', 'pause')
 
     expect(result.sessions).toEqual([{ identifier: 'ok', name: 'ok', ok: true }, { identifier: 'bad', name: 'bad', ok: false, error: 'failed' }])
-    expect(flush).toHaveBeenCalledTimes(2)
+    expect(pause).toHaveBeenCalledTimes(2)
   })
 
   it('constructs lazily and delegates every hub method through the test seam', async () => {
@@ -265,7 +265,7 @@ describe('DevboxHubOperations', () => {
     await service.mutagenSetup('p', { remote: false, service: true })
     await service.mutagenServiceAction('start')
     await service.mutagenLogs(10)
-    await service.mutagenSessionAction('p', 'flush')
+    await service.mutagenSessionAction('p', 'pause')
     await service.mutagenSpokes('p')
     await service.initWorkspace({} as InitWorkspaceInput)
     await service.connectWorkspace({} as ConnectWorkspaceInput)
@@ -275,7 +275,7 @@ describe('DevboxHubOperations', () => {
     expect(mutagenSetup).toHaveBeenCalledWith('p', { remote: false, service: true })
     expect(mutagenServiceAction).toHaveBeenCalledWith('start')
     expect(mutagenLogs).toHaveBeenCalledWith(10)
-    expect(mutagenSessionAction).toHaveBeenCalledWith('p', 'flush')
+    expect(mutagenSessionAction).toHaveBeenCalledWith('p', 'pause')
     expect(mutagenSpokes).toHaveBeenCalledWith('p')
     expect(initWorkspace).toHaveBeenCalled()
     expect(connectWorkspace).toHaveBeenCalled()

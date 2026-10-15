@@ -288,9 +288,10 @@ devbox status --profile "$PROFILE" --json
 Preflight must report `status: "ready"` with no blockers. It checks the exact endpoint
 and host key, Ubuntu 22.04/24.04 on amd64 or arm64, reviewed sudo access, a running user systemd
 manager, user linger, required tools, capacity, and path safety. Pairing returns a
-`ready` profile and starts the app-owned sync supervisor. Leave it paired; rerun `pair`
-to resume the supervisor after a reconnect, and `db sync` to push every machine now
-(see [`db sync`](devbox.md#sync-every-machine-now-devbox-sync)):
+`ready` profile and creates the app-owned sync sessions **paused**: Devbox never syncs
+continuously. Run `db sync` to sync every machine now, on demand or from a timer (see
+[`db sync`](devbox.md#sync-every-machine-now-devbox-sync)); it resumes, flushes, and
+pauses the sessions again:
 
 ```sh
 devbox pair --json
@@ -299,8 +300,9 @@ devbox status --json
 
 ## Sync behavior and safety
 
-The hot backend is Mutagen v0.18.1 in `two-way-safe` mode for the
-`portable-working` and `portable-declarative` classes. Both roots may receive ordinary
+The backend is Mutagen v0.18.1 in `two-way-safe` mode for the portable class the
+profile's path map routes to (`portable-working` by default; one session per root pair).
+Sessions stay paused and sync only during `db sync`. Both roots may receive ordinary
 portable-file edits. Mutagen preserves modify/modify, delete/modify, type, permission,
 case, and Unicode conflicts for review; it does not silently choose a last writer.
 `devbox-backend=mutagen` sessions are private to the profile and are labeled with the

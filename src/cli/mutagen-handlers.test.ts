@@ -64,6 +64,21 @@ describe('Mutagen CLI handlers', () => {
     expect(service.mutagenServiceAction).toHaveBeenCalledWith('delete')
   })
 
+  it('runs mutagen resume and flush as a one-shot db sync of the profile, never a live resume', async () => {
+    const result = { ok: true, startedAt: 0, elapsedMs: 0, machines: [], syncedCount: 0, skippedCount: 0, failedCount: 0, interrupted: false }
+    const syncNow = vi.fn(async () => result)
+    const mutagenSessionAction = vi.fn()
+    const service = { syncNow, mutagenSessionAction } as unknown as DevboxServiceLike
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    for (const verb of ['resume', 'flush']) {
+      await DEVBOX_MUTAGEN_HANDLERS[`mutagen ${verb}`]!(context(service, { profile: 'devbox', device: 'devbox' }))
+    }
+    expect(syncNow).toHaveBeenCalledTimes(2)
+    for (const call of syncNow.mock.calls as unknown as [{ selection: unknown }][]) {expect(call[0].selection).toEqual({ profile: 'devbox' })}
+    expect(mutagenSessionAction).not.toHaveBeenCalled()
+    expect(process.exitCode).toBe(0)
+  })
+
   it('defaults logs to 80 and rejects zero', async () => {
     const service = { mutagenLogs: vi.fn(async () => ({ logPath: '/tmp/log', exists: false, lines: [] })) } as unknown as DevboxServiceLike
     vi.spyOn(console, 'log').mockImplementation(() => undefined)

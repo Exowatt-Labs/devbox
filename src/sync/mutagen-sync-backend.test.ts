@@ -147,14 +147,19 @@ class FakeMutagenClient implements MutagenSessionClient {
     }
   }
 
+  readonly calls: string[] = []
+
   async resume(identifier: string): Promise<void> {
+    this.calls.push(`resume:${identifier}`)
     const session = this.sessions.find((candidate) => candidate.identifier === identifier)
     if (session) {
       session.paused = false
     }
   }
 
-  async flush(_identifier: string): Promise<void> {}
+  async flush(identifier: string): Promise<void> {
+    this.calls.push(`flush:${identifier}`)
+  }
 
   async terminate(identifier: string): Promise<void> {
     this.terminated.push(identifier)
@@ -436,6 +441,19 @@ describe('MutagenSyncBackend', () => {
     expect(cli.sessions).toEqual([foreign])
   })
 
+  it('never leaves a session running: resume and flush are one resume → flush → pause cycle', async () => {
+    const cli = new FakeMutagenClient([rawSession({ paused: true })])
+    const backend = makeBackend(cli)
+    await backend.create(request)
+    await backend.resume()
+    await backend.flush()
+    const id = cli.sessions[0]!.identifier
+    expect(cli.calls).toEqual([`resume:${id}`, `flush:${id}`, `resume:${id}`, `flush:${id}`])
+    expect(cli.paused).toEqual([id, id])
+    expect(cli.sessions[0]!.paused).toBe(true)
+    await expect(backend.status()).resolves.toMatchObject({ phase: 'paused' })
+  })
+
   it('maps conflicts and requires exact hashes plus a backup before resolution', async () => {
     const cli = new FakeMutagenClient([rawSession({ conflicts: [conflict] })])
     const backupStore = new MemoryBackupStore()
@@ -479,6 +497,9 @@ describe('MutagenSyncBackend', () => {
       })
     ).resolves.toMatchObject({ winner: 'local' })
     expect(resolveConflict).toHaveBeenCalledTimes(1)
+    // Resolution leaves the session paused; the next `db sync` carries it.
+    expect(cli.calls.some((call) => call.startsWith('resume:'))).toBe(false)
+    expect(cli.sessions[0]!.paused).toBe(true)
   })
 
   it('pauses when the resolved endpoint or approved fingerprint changes', async () => {

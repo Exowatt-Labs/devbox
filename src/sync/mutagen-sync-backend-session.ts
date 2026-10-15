@@ -133,27 +133,32 @@ export async function pause(state: MutagenSyncBackendState): Promise<void> {
   state.phase = 'paused'
 }
 
+/**
+ * Devbox never leaves a Mutagen session running: "resume" and "flush" are both one sync
+ * cycle (resume, flush, pause again). Only `db sync` and these one-shot cycles ever unpause.
+ */
 export async function resume(state: MutagenSyncBackendState): Promise<void> {
-  if (!(await ensureTransport(state, false))) {
-    throw identityRejected()
-  }
-  const current = await requireCurrent(state)
-  await state.cli.resume(current.identifier)
-  state.paused = false
-  state.phase = phaseFor(current, watchMode(current))
+  await syncOnce(state)
 }
 
 export async function flush(state: MutagenSyncBackendState): Promise<void> {
+  await syncOnce(state)
+}
+
+async function syncOnce(state: MutagenSyncBackendState): Promise<void> {
   if (!(await ensureTransport(state, false))) {
     throw identityRejected()
   }
-  if (state.paused) {
-    throw operationRejected(state.profileId, 'paused')
-  }
   const current = await requireCurrent(state)
-  await state.cli.flush(current.identifier)
-  recordObservation(state, current, true)
-  state.phase = phaseFor(current, watchMode(current))
+  try {
+    await state.cli.resume(current.identifier)
+    await state.cli.flush(current.identifier)
+    recordObservation(state, current, true)
+  } finally {
+    await state.cli.pause(current.identifier)
+    state.paused = true
+    state.phase = 'paused'
+  }
 }
 
 export async function terminate(state: MutagenSyncBackendState, sessionId?: string): Promise<void> {

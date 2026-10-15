@@ -23,9 +23,9 @@ export type SyncLane = {
   /** Local root with $HOME shown as `~`. */
   localPath: string
   remotePath: string
-  /** Mutagen session identifiers in this lane (portable-declarative + portable-working share roots). */
+  /** Mutagen session identifiers in this lane (older pairs also have a portable-declarative twin on the same roots). */
   sessionIds: string[]
-  /** Session ids that were paused before the run; they are paused again when the run ends. */
+  /** Session ids that were paused before the run (the ones it resumes). Every session is paused when the run ends. */
   pausedBefore: string[]
 }
 

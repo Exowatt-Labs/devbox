@@ -8,6 +8,7 @@ import { readHub, touchSpoke, type HubRegistryTarget, type SpokeFacts } from './
 import { listMutagenSessionViews, type AuxiliarySessionRoot, type ListMutagenSessionViewsResult } from './mutagen-sessions'
 import { probeMutagenDaemon } from './mutagen-daemon-probe'
 import type { MutagenDaemonService, ServiceExec } from './mutagen-service'
+import { readSyncLockHolder, syncLockPath } from './sync-now-lock'
 
 type StatusTarget = { host: string; user: string; remoteRoot: string; localRoot: string }
 
@@ -29,6 +30,8 @@ export type MutagenStatusDeps = {
   readHub?: typeof readHub
   touchSpoke?: typeof touchSpoke
   now?: () => Date
+  /** True while a `db sync` (or daemon restart) holds the run lock. */
+  syncRunning?: () => boolean
 }
 
 export async function assembleMutagenStatus(deps: MutagenStatusDeps, profileId: string | undefined, options: { remote: boolean }): Promise<MutagenStatusResult> {
@@ -54,6 +57,11 @@ export async function assembleMutagenStatus(deps: MutagenStatusDeps, profileId: 
     ? await readRemoteHub(hubTarget, hubFacts, deps)
     : null
   const hints = buildHints(service, daemon, list, violations, hub, binaryHint)
+  // Devbox never leaves a session live: one running while no `db sync` holds the lock is a lost pause.
+  const running = list.sessions.filter((session) => !session.paused).length
+  if (running > 0 && !(deps.syncRunning ?? (() => readSyncLockHolder(syncLockPath(deps.stateRoot)) !== undefined))()) {
+    hints.push(`${running} Devbox session(s) running outside \`db sync\` (Devbox only syncs on demand and every 10 min); \`db sync\` or \`devbox mutagen pause --profile <id>\` pauses them.`)
+  }
   return {
     profileId: profileId ?? null,
     binary: { path: binaryPath, version: daemon.version, dataDirectory },

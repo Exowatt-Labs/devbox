@@ -72,11 +72,18 @@ export const HUB_COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: ['operation-key', 'lines'],
     notes: ['The default is 80 lines; --lines must be a positive integer.']
   },
-  ...(['flush', 'pause', 'resume'] as const).map((verb): CommandSpec => ({
-    path: ['mutagen', verb],
-    summary: `${verb[0]!.toUpperCase()}${verb.slice(1)} every Devbox-owned Mutagen session of a profile`,
-    usage: `devbox mutagen ${verb} [--profile <id>] [--json]`,
+  {
+    path: ['mutagen', 'pause'],
+    summary: 'Pause every Devbox-owned Mutagen session of a profile',
+    usage: 'devbox mutagen pause [--profile <id>] [--json]',
     allowedFlags: [...HUB_COMMON]
+  },
+  ...(['flush', 'resume'] as const).map((verb): CommandSpec => ({
+    path: ['mutagen', verb],
+    summary: 'Sync a profile once now (same as devbox sync --profile <id>)',
+    usage: `devbox mutagen ${verb} [--profile <id>] [--wake] [--timeout <seconds>] [--plain] [--json]`,
+    allowedFlags: [...HUB_COMMON, 'wake', 'timeout', 'plain'],
+    notes: ['Devbox never leaves a Mutagen session running: this resumes the profile\'s sessions, flushes them, and pauses them again, exactly like `devbox sync --profile <id>`. There is no continuous sync.']
   })),
   {
     path: ['mutagen', 'spokes'],

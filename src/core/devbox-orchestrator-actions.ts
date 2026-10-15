@@ -20,9 +20,16 @@ import type {
   DevboxTerminalAdapter
 } from './devbox-orchestrator-types'
 
+/**
+ * One Mutagen session per portable class the path map (or the default class) routes to. Every portable
+ * session spans the whole root pair, so a class no path-map entry uses (the
+ * `portable-declarative` class profiles are created with) would only be a second session
+ * over the same files with the same ignores, doubling every scan and flush.
+ */
 export function devboxSyncRequests(profile: DevboxProfileV1): DevboxSyncCreateRequest[] {
+  const mapped = new Set([profile.sync.defaultClassId, ...profile.pathMap.map((entry) => entry.syncClassId)])
   const existingRequests: DevboxSyncCreateRequest[] = profile.sync.classes
-    .filter((item) => item.kind === 'portable-working' || item.kind === 'portable-declarative')
+    .filter((item) => (item.kind === 'portable-working' || item.kind === 'portable-declarative') && mapped.has(item.id))
     .map((item) => ({
       profileId: profile.id,
       sessionId: `${profile.id}-${item.id}`,

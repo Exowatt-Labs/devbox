@@ -4,6 +4,7 @@ import { formatDevboxStage, printDevboxResult } from './format'
 import { operationKey, type DevboxServiceLike } from './operations'
 import type { CommandHandler } from './handlers'
 import type { MutagenServiceAction, MutagenSessionAction } from './hub-types'
+import { handleSyncNow } from './sync-now-handler'
 
 export const DEVBOX_MUTAGEN_HANDLERS: Record<string, CommandHandler> = {
   'mutagen status': async (ctx) => {
@@ -35,9 +36,9 @@ export const DEVBOX_MUTAGEN_HANDLERS: Record<string, CommandHandler> = {
     const value = await service(lines)
     printResult('mutagen logs', 'mutagen.logs', value, ctx)
   },
-  'mutagen flush': (ctx) => runSessionAction('flush', ctx),
+  'mutagen flush': (ctx) => runOneShotSync(ctx),
   'mutagen pause': (ctx) => runSessionAction('pause', ctx),
-  'mutagen resume': (ctx) => runSessionAction('resume', ctx),
+  'mutagen resume': (ctx) => runOneShotSync(ctx),
   'mutagen spokes': async (ctx) => {
     const service = requireMethod(ctx.service, 'mutagenSpokes', 'mutagen spokes')
     const profileId = getRequiredStringFlag(ctx.flags, 'profile')
@@ -58,6 +59,17 @@ function runServiceAction(
       process.exitCode = 0
     }
   })
+}
+
+/**
+ * `mutagen flush|resume` = `db sync --profile <id>`: one resume → flush → pause cycle.
+ * Devbox never leaves a session live-syncing, so there is no "resume and keep watching".
+ */
+function runOneShotSync(ctx: Parameters<CommandHandler>[0]): Promise<void> {
+  const flags = new Map(ctx.flags)
+  flags.delete('device')
+  flags.set('profile', getRequiredStringFlag(ctx.flags, 'profile'))
+  return handleSyncNow({ ...ctx, flags, positionalArgs: [], rawArgs: [] })
 }
 
 async function runSessionAction(

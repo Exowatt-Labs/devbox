@@ -90,6 +90,9 @@ export function buildMutagenCreateArgs(
   const args: string[] = [
     'sync',
     'create',
+    // Devbox never leaves a session live: it is born paused and only `db sync` resumes,
+    // flushes, and pauses it again.
+    '--paused',
     '--no-global-configuration',
     `--mode=${mutagenModeFor(request.mode)}`,
     `--name=${options.name}`,
