@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.7`. The latest published release and tag are `v0.6.6`.
+The next release is Devbox `0.6.8`. The latest published release and tag are `v0.6.7`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,20 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.6`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.7`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.7`; the package value alone is not enough because the binary's `--version` output
+`0.6.8`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.8 release notes
+
+- **`shell new --run <command>`.** Types `<command>` into the fresh shell once, as if
+  typed and followed by Enter (aliases resolve; the shell survives the program's exit),
+  then attaches as usual. A tmux session marker makes it idempotent across automatic
+  reconnects. One line, at most 4096 bytes, `new` only. Used by phi's
+  `/transfer-to-devbox` (`db shell new <name> --cwd <dir> --run "opus --session <id>"`).
+- **phi `/transfer-to-devbox` extension source** lives in `integrations/phi/transfer-to-devbox/`
+  (published as the phi hub bundle `farce/transfer-to-devbox`; `node --test test/` there).
 
 ### Devbox 0.6.7 release notes
 

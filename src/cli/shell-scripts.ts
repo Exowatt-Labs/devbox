@@ -14,7 +14,8 @@ export function buildDevboxShellAttachCommand(
   remoteCwd: string,
   profileId?: string,
   socketName?: string,
-  relay?: { watcherScript: string }
+  relay?: { watcherScript: string },
+  initialInput?: string
 ): string {
   const source = profileId === undefined ? '' : ` ${shellEscape(buildDevboxShellSourceCommand(profileId))}`
   const tmux = buildDevboxTmuxInvocation(socketName, true)
@@ -25,9 +26,26 @@ export function buildDevboxShellAttachCommand(
     `session=${shellEscape(sessionName)}`,
     `cwd=${shellEscape(remoteCwd)}`,
     ...buildDevboxSessionEnsureScript(tmux, create, 'cwd', socketName),
+    ...(initialInput === undefined ? [] : buildDevboxShellInitialInputScript(tmux, initialInput)),
     ...(relay === undefined ? [] : [`(bash -c ${shellEscape(relay.watcherScript)}) </dev/null >/dev/null 2>&1 &`]),
     `exec ${tmux} attach-session -t "$session"`
   ].join('\n')
+}
+
+/**
+ * Type `input` into the session's shell exactly once, then press Enter (`shell new --run`).
+ * The session option marker is set BEFORE the keys are sent, so the attach script being
+ * re-run by the reconnect loop (or racing itself) never types the command twice.
+ */
+export function buildDevboxShellInitialInputScript(tmux: string, input: string): string[] {
+  return [
+    `run=${shellEscape(input)}`,
+    `if [ -z "$(${tmux} show-options -qv -t "$session" @devbox-run-sent 2>/dev/null)" ]; then`,
+    `  ${tmux} set-option -q -t "$session" @devbox-run-sent 1`,
+    `  ${tmux} send-keys -t "$session" -l -- "$run"`,
+    `  ${tmux} send-keys -t "$session" Enter`,
+    'fi'
+  ]
 }
 
 export function buildDevboxShellCredentialPrepareScript(

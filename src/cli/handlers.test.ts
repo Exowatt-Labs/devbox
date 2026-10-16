@@ -13,7 +13,7 @@ function fixture() {
     syncNow: vi.fn(async (options) => { calls.push(`sync-now:${JSON.stringify(options.selection)}`); return { ok: true, startedAt: 0, elapsedMs: 0, machines: [], syncedCount: 0, skippedCount: 0, failedCount: 0, interrupted: false } }),
     launchTerminal: vi.fn(async (...args) => { calls.push(`terminal:${args[2]}`); return { handle: 'terminal' } }),
     shellAttach: vi.fn(async (id, target) => { calls.push(`shell:${id}:${target}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', ...(target === undefined ? {} : { name: target }), exitCode: 0 } }),
-    shellNew: vi.fn(async (id, name, cwd) => { calls.push(`shell-new:${id}:${name}:${cwd}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
+    shellNew: vi.fn(async (id, name, cwd, _markers, _reconnect, _relay, run) => { calls.push(`shell-new:${id}:${name}:${cwd}${run === undefined ? '' : `:${run}`}`); return { profileId: id, id: 2, sessionName: 'devbox-p1-2', ...(name === undefined ? {} : { name }), exitCode: 0 } }),
     shellResume: vi.fn(async (id) => { calls.push(`shell-resume:${id}`); return { profileId: id, id: 1, sessionName: 'devbox-p1-1', exitCode: 0 } }),
     shellReconnectAll: vi.fn(async (id) => { calls.push(`shell-reconnect-all:${id}`); return { profileId: id, dryRun: true, rows: [] } }),
     shellList: vi.fn(async (id) => { calls.push(`shell-list:${id}`); return { profileId: id, mostRecentId: null, sessions: [] } }),
@@ -93,7 +93,7 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS.disable(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.sync(context(service, { profile: 'p1' }))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }))
-    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', cwd: '/home/felipe' }, [], undefined, ['new', 'worker']))
+    await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1', cwd: '/home/felipe', run: 'opus --session abc' }, [], undefined, ['new', 'worker']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['worker']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['ls']))
     await DEVBOX_HANDLERS.shell(context(service, { profile: 'p1' }, [], undefined, ['rm', 'worker']))
@@ -111,7 +111,7 @@ describe('standalone Devbox handlers', () => {
     await DEVBOX_HANDLERS['ports open'](context(service, { profile: 'p1', 'remote-port': '3000' }))
     expect(calls).toEqual([
       'start:p1', 'status:p1', 'disable:p1', 'sync-now:{"profile":"p1"}',
-      'shell:p1:undefined', 'shell-new:p1:worker:/home/felipe', 'shell:p1:worker',
+      'shell:p1:undefined', 'shell-new:p1:worker:/home/felipe:opus --session abc', 'shell:p1:worker',
       'shell-list:p1', 'shell-kill:p1:worker', 'shell-kill-current:p1', 'shell-kill:p1:2', 'shell-kill-unattached:p1', 'shell-kill-all:p1',
       'shell:p1:worker', 'shell-list:p1', 'shell-kill:p1:worker',
       'terminal:terminal'

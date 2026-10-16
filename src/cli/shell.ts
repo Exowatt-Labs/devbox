@@ -76,6 +76,8 @@ export type DevboxShellAttachOptions = {
   history?: DevboxShellAttachHistory
   loginRelay?: DevboxShellLoginRelayFactory
   deviceLabel?: string
+  /** `shell new --run <command>`: typed into the fresh shell once. Only newDevboxShell honours it. */
+  initialInput?: string
   local?: boolean
   interactive?: (remoteCommand: string, options?: { remoteForwards?: readonly string[] }) => Promise<number>
 }
@@ -167,7 +169,7 @@ export async function newDevboxShell(
     )
   }
   const markerInput = buildShellAttachMarkerInput(profileId, identity, endpoint, socketName, false, remoteCwd)
-  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel, local: options.local, interactive: options.interactive })
+  const outcome = await runDevboxShellWithLoginRelay({ profileId, identity, remoteCwd, socketName, endpoint, runner, markerInput, terminalMarkers, reconnect: options.reconnect !== false, loginRelay: options.loginRelay, deviceLabel: options.deviceLabel, local: options.local, interactive: options.interactive, initialInput: options.initialInput })
   return {
     ...identity,
     profileId,

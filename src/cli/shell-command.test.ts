@@ -57,6 +57,25 @@ describe('devbox shell verb parser', () => {
     expect(command(['shell', '--no-reconnect'])).toEqual({ verb: 'attach', noReconnect: true, noLoginRelay: false })
   })
 
+  it('parses --run only with new and rejects empty, NUL, multi-line, and oversized commands', () => {
+    expect(command(['shell', 'new', 'review', '--cwd', '/srv', '--run', 'opus --session abc'])).toEqual({ verb: 'new', name: 'review', cwd: '/srv', run: 'opus --session abc', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'new', '--run=--weird'])).toEqual({ verb: 'new', run: '--weird', noReconnect: false, noLoginRelay: false })
+    expect(command(['shell', 'new', '--run', 'x'.repeat(4096)])).toMatchObject({ run: 'x'.repeat(4096) })
+    const parsed = parseArgs(['shell', 'new', 'review', '--run', 'phi --session 01a1'])
+    expect(() => validateCommandAndFlags(COMMAND_SPECS, parsed)).not.toThrow()
+    expect(() => command(['shell', 'new', '--run', ''])).toThrow('--run requires a command.')
+    expect(() => command(['shell', 'new', '--run'])).toThrow('--run requires a command.')
+    expect(() => command(['shell', 'new', '--run', '   '])).toThrow('--run requires a command.')
+    expect(() => command(['shell', 'new', '--run', 'a\0b'])).toThrow('NUL')
+    expect(() => command(['shell', 'new', '--run', 'a\nb'])).toThrow('single line')
+    expect(() => command(['shell', 'new', '--run', 'a\rb'])).toThrow('single line')
+    expect(() => command(['shell', 'new', '--run', 'x'.repeat(4097)])).toThrow('at most 4096 bytes')
+    expect(() => command(['shell', 'new', '--run', 'é'.repeat(2049)])).toThrow('at most 4096 bytes')
+    for (const argv of [['shell', '--run', 'x'], ['shell', 'agents', '--run', 'x'], ['shell', 'ls', '--run', 'x'], ['shell', 'resume', '--run', 'x'], ['shell', 'reconnect', '--run', 'x'], ['shell', 'rm', '1', '--run', 'x'], ['shell', '--list', '--run', 'x']]) {
+      expect(() => command(argv), argv.join(' ')).toThrow("--run is only supported with 'devbox shell new'.")
+    }
+  })
+
   it('rejects ambiguous or incomplete verbs', () => {
     expect(() => command(['shell', 'new', 'one', 'two'])).toThrow('Usage: devbox shell new [name]')
     expect(() => command(['shell', '--cwd', '/tmp'])).toThrow('only supported with')

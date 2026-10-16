@@ -2,13 +2,13 @@ import { CliArgumentError, type FlagValue } from './args'
 
 export type DevboxShellCommand =
   | { verb: 'attach'; target?: string; noReconnect: boolean; noLoginRelay: boolean }
-  | { verb: 'new'; name?: string; cwd?: string; noReconnect: boolean; noLoginRelay: boolean }
+  | { verb: 'new'; name?: string; cwd?: string; run?: string; noReconnect: boolean; noLoginRelay: boolean }
   | { verb: 'resume'; noReconnect: boolean; noLoginRelay: boolean }
   | { verb: 'reconnect-all'; dryRun: boolean; worktree?: string }
   | { verb: 'list' }
   | { verb: 'remove'; target?: string; all: boolean; unattached?: boolean; allDevices: boolean }
 
-const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | resume [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached [--all-devices]'
+const SHELL_USAGE = 'Usage: devbox shell [<id-or-name>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | new [name] [--cwd <remote-dir>] [--run <command>] [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | resume [--no-reconnect] [--no-login-relay] [--profile <id>|--device <name>] | reconnect [--all [--dry-run] [--worktree <selector>]] | ls | rm <id-or-name> | rm this | rm --all | rm --unattached [--all-devices]'
 
 /**
  * Parse the shell-only verbs while keeping the top-level CLI parser small.
@@ -29,6 +29,12 @@ export function parseDevboxShellCommand(
   const kill = readValueFlag(flags, 'kill', '--kill requires a session name.')
   const cwd = readValueFlag(flags, 'cwd', '--cwd requires a remote directory.')
   const worktree = readValueFlag(flags, 'worktree', '--worktree requires a selector.')
+  const run = readValueFlag(flags, 'run', '--run requires a command.')
+
+  if (run !== undefined) {
+    if (positionalArgs[0] !== 'new') {throw new CliArgumentError("--run is only supported with 'devbox shell new'.")}
+    assertDevboxShellRunCommand(run)
+  }
 
   if (name !== undefined && kill !== undefined) {
     throw new CliArgumentError('devbox shell --kill cannot be combined with --name.')
@@ -76,8 +82,8 @@ export function parseDevboxShellCommand(
       if (rest.length > 0 || all || noReconnect || noLoginRelay || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell ls [--json]')}
       return { verb: 'list' }
     case 'new':
-      if (rest.length > 1 || all || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell new [name] [--cwd <remote-dir>] [--no-reconnect]')}
-      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }), noReconnect, noLoginRelay }
+      if (rest.length > 1 || all || dryRun || worktree !== undefined) {throw new CliArgumentError('Usage: devbox shell new [name] [--cwd <remote-dir>] [--run <command>] [--no-reconnect]')}
+      return { verb: 'new', ...(rest[0] === undefined ? {} : { name: rest[0] }), ...(cwd === undefined ? {} : { cwd }), ...(run === undefined ? {} : { run }), noReconnect, noLoginRelay }
     case 'rm':
       if (rest.length > 1 || (all && rest.length > 0) || (unattached && rest.length > 0) || (all && unattached) || (allDevices && (!unattached || rest.length > 0)) || noReconnect || noLoginRelay || dryRun || worktree !== undefined) {
         throw new CliArgumentError('Usage: devbox shell rm <id-or-name> | --all | --unattached [--all-devices] | this')
@@ -89,6 +95,19 @@ export function parseDevboxShellCommand(
     default:
       if (rest.length > 0 || all || dryRun || worktree !== undefined) {throw new CliArgumentError(SHELL_USAGE)}
       return { verb: 'attach', target: verb, noReconnect, noLoginRelay }
+  }
+}
+
+/** Longest `--run` command accepted, in UTF-8 bytes; it is typed into a shell as one line. */
+export const DEVBOX_SHELL_RUN_MAX_BYTES = 4096
+
+/** `--run` is typed into the fresh login shell as a single line, so it must be one non-empty line. */
+export function assertDevboxShellRunCommand(command: string): void {
+  if (command.trim().length === 0) {throw new CliArgumentError('--run requires a command.')}
+  if (command.includes('\0')) {throw new CliArgumentError('--run must not contain a NUL byte.')}
+  if (/[\r\n]/u.test(command)) {throw new CliArgumentError('--run must be a single line (no newline or carriage return).')}
+  if (Buffer.byteLength(command, 'utf8') > DEVBOX_SHELL_RUN_MAX_BYTES) {
+    throw new CliArgumentError(`--run must be at most ${DEVBOX_SHELL_RUN_MAX_BYTES} bytes.`)
   }
 }
 

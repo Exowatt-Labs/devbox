@@ -807,7 +807,7 @@ the terminal window: tmux keeps the remote process running through either discon
 
 ```bash
 devbox shell [--profile <id>] [--no-reconnect]       # attach to MRU / create 1
-devbox shell new [name] [--cwd <remote-dir>] [--no-reconnect] [--profile <id>] # create at an override
+devbox shell new [name] [--cwd <remote-dir>] [--run <command>] [--no-reconnect] [--profile <id>] # create at an override
 devbox shell <id-or-name> [--no-reconnect] [--profile <id>] # attach an existing session
 devbox shell resume [--no-reconnect] [--profile <id>] # resume this terminal's last shell
 devbox shell reconnect [--profile <id>] # resume (alias for reconnect without --all)
@@ -818,6 +818,14 @@ devbox shell rm this [--profile <id>]                 # close the current sessio
 devbox shell rm --unattached [--profile <id>]         # close detached sessions only
 devbox shell rm --all [--profile <id>]                # close all owned sessions
 ```
+
+`shell new --run <command>` types `<command>` into the fresh session's interactive login
+shell exactly once, as if typed and followed by Enter, before attaching: aliases resolve
+and the shell stays after the program exits. A tmux session option (`@devbox-run-sent`)
+is set before the keys are sent, so automatic reconnects never type it twice. The
+command must be one non-empty line of at most 4096 bytes; `--run` is rejected on every
+verb except `new`. phi's `/transfer-to-devbox` uses it
+(`db shell new <name> --cwd <dir> --run "opus --session <id>"`).
 
 #### Reconnecting after a dropped connection
 

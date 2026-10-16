@@ -57,7 +57,7 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   handoff?(profileId: string, targetOwner: DevboxAuthorityOwner): Promise<unknown>
   git?(profileId: string, path: string, argv: readonly string[]): Promise<unknown>
   shellAttach(profileId: string, target?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
-  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean, run?: string): Promise<DevboxShellAttachResult>
   shellResume(profileId: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
   /** `profileId` undefined covers every device `shell ls` lists. */
   shellReconnectAll(profileId: string | undefined, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult>
@@ -166,7 +166,7 @@ export class DevboxService implements DevboxServiceLike {
 
   shellAttach(profileId: string, targetName?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return attachDevboxShell(profileId, targetName, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 
-  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
+  shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers = true, reconnect = true, loginRelay = true, run?: string): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return newDevboxShell(profileId, name, target.profile.roots.remoteRoot, target.profile.shellDir, cwdOverride, target.ssh, target.endpoint, undefined, target.profile.envFile, terminalMarkers, { ...this.shellAttachOptions(reconnect, loginRelay, target), ...(run === undefined ? {} : { initialInput: run }) }) }
 
   shellResume(profileId: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return resumeDevboxShell(profileId, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, this.shellAttachHistory(), undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 

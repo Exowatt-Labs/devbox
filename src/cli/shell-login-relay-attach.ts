@@ -42,6 +42,8 @@ export type DevboxShellRelayAttachInput = {
   reconnect: boolean
   loginRelay?: DevboxShellLoginRelayFactory
   deviceLabel?: string
+  /** `shell new --run`: typed into the session once before attaching; never set for attach/resume. */
+  initialInput?: string
   /** Hub-local profiles attach with a local shell instead of ssh; the relay is pointless there. */
   local?: boolean
   interactive?: (remoteCommand: string, options?: { remoteForwards?: readonly string[] }) => Promise<number>
@@ -73,7 +75,8 @@ export async function runDevboxShellWithLoginRelay(
           input.remoteCwd,
           input.profileId,
           input.socketName,
-          relay
+          relay,
+          input.initialInput
         )
         const interactive = input.interactive
         const options = {

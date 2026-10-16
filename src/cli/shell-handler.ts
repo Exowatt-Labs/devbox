@@ -96,7 +96,7 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
   writeLocationNote(located?.note, json)
   const targetProfile = located?.profileId ?? requiredProfile(flags)
   const value = command.verb === 'new'
-    ? await service.shellNew(targetProfile, command.name, command.cwd, !json, !command.noReconnect, !command.noLoginRelay)
+    ? await service.shellNew(targetProfile, command.name, command.cwd, !json, !command.noReconnect, !command.noLoginRelay, command.run)
     : await service.shellAttach(targetProfile, command.target, !json, !command.noReconnect, !command.noLoginRelay)
   process.exitCode = value.exitCode
 }
