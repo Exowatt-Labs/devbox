@@ -32,7 +32,7 @@ not turn a blocked external transport requirement into a local pass.
 | R-022 release/live smoke | T-016 | Manual pilot / release evidence | `docs/design/git-roaming.md`, `docs/RELEASE.md`; pilot: throwaway two-machine fixture, private tmux socket/status/mouse/clipboard evidence, OSC 9998 terminal host marker byte capture, degraded-status evidence, teardown, v0.2.17 assets and local reinstall verification. |
 | R-023 in-place shell reconnect | T-017 | Fixtures + manual pilot | `src/cli/shell-reconnect.test.ts`, `src/cli/shell.test.ts`; pilot: ssh exit 255 reconnect prompt, Enter retry, q/Ctrl-C opt-out, marker re-emission, and `DEVBOX_SHELL_RECONNECT=0`. |
 | R-024 shell resume history | T-017 | Fixtures + manual pilot | `src/cli/shell-attach-history.test.ts`, `src/cli/shell.test.ts`, `src/cli/shell-command.test.ts`; pilot: terminal → profile → most-recent precedence, stale record skipping, and local `shell-attach-history.json` persistence. |
-| R-025 reconnect-all Forca recovery | T-017 | Fixtures + manual pilot | `src/cli/shell-reconnect-all.test.ts`, `src/cli/forca-terminals.test.ts`, `src/cli/format.test.ts`, `src/cli/handlers.test.ts`; pilot: dry-run plan, sequential Forca launch, failed-row reporting, unavailable-Forca manual fallback, and here-session attach. |
+| R-025 reconnect-all Forca recovery | T-017 | Fixtures + manual pilot | `src/cli/shell-reconnect-all.test.ts`, `src/cli/forca-terminals.test.ts`, `src/cli/format.test.ts`, `src/cli/handlers.test.ts`; pilot: dry-run plan, sequential titled Forca launch by tmux session name, every-device coverage with unreachable-device reporting, failed-row reporting, unavailable-Forca manual fallback, and here-session attach. |
 
 ## Release interpretation
 

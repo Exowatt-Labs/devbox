@@ -145,8 +145,11 @@ export function resolveDevboxShellTarget(
     : sessions.filter((session) => session.socketName === socketSelection.socketName)
   const canonical = canonicalOwnedSessions(scoped)
   const numericTarget = DEVBOX_SHELL_SESSION_ID_PATTERN.test(target) ? Number(target) : undefined
+  // An exact tmux session name wins over a friendly-name match: it is the only
+  // unique handle when several sessions share a numeric id.
   const canonicalMatch = numericTarget === undefined
-    ? canonical.find((session) => session.session.sessionName === target || session.session.name === safeSanitize(target))
+    ? canonical.find((session) => session.session.sessionName === target)
+      ?? canonical.find((session) => session.session.name === safeSanitize(target))
     : canonical.find((session) => session.session.id === numericTarget)
   if (canonicalMatch) {return canonicalMatch}
 

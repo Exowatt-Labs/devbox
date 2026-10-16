@@ -333,6 +333,18 @@ describe('devbox shell tmux prerequisite and listing', () => {
     )
   })
 
+  it('targets the exact tmux session name when several sessions share an id', async () => {
+    const { runner, calls } = runnerFor(async (command) => {
+      if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}
+      if (command.startsWith('tmux list-sessions')) {
+        return ['d1', 'd2', 'd3', 'd4'].map((name) => `devbox-devbox-2-${name}\t1710000000\t0\t1710000001\tbash\t${name}`).join('\n')
+      }
+      return ''
+    })
+    await expect(killDevboxShell('devbox', 'devbox-devbox-2-d3', runner)).resolves.toMatchObject({ id: 2, name: 'd3', sessionName: 'devbox-devbox-2-d3' })
+    expect(calls.filter((call) => call.includes('kill-session')).join('\n')).toContain('devbox-devbox-2-d3')
+  })
+
   it('kills only detached owned sessions and counts server-side evidence', async () => {
     const { runner, calls } = runnerFor(async (command) => {
       if (command === 'command -v tmux') {return '/usr/bin/tmux\n'}

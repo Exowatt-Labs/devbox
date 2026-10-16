@@ -205,7 +205,7 @@ must ignore this field when it is absent or when running a version that does not
 
 `devbox shell reconnect --all` shells out to the Forca CLI using
 `forca status --json`, `forca worktree current --json`, and
-`forca terminal create --worktree <selector> --command <text> --json`. Devbox is consuming
+`forca terminal create --worktree <selector> --command <text> --title <name> --json`. Devbox is consuming
 the host's CLI here; these calls are not a new Devbox contract surface. The local
 `~/.local/state/devbox/shell-attach-history.json` file is internal attach history, and
 hosts must not read it or depend on its shape.

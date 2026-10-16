@@ -430,7 +430,7 @@ devbox shell 1           # attach by stable numeric id
 devbox shell agents      # attach by friendly name; unknown names fail with a listing
 devbox shell ls          # list this profile's sessions; add --json for scripts
 devbox shell resume      # reattach to this terminal's last shell
-devbox shell reconnect --all  # reopen detached shells in Forca tabs
+devbox shell reconnect --all  # reopen every device's detached shells in Forca tabs
 devbox shell rm 2        # close one named/id session
 db shell rm this         # close exactly the current Devbox-owned session
 db shell rm --unattached # close only detached sessions for this profile
@@ -457,13 +457,15 @@ it uses the tty, then falls back to the profile's last-attached session and fina
 most recently used session, with a one-line stderr notice for a fallback. With no sessions
 it behaves like plain `devbox shell`.
 
-`devbox shell reconnect --all` lists the profile's sessions, resumes this terminal's last
-detached session in place, skips already-attached sessions, and opens each other detached
-session in a Forca terminal tab running `devbox shell <id> --profile <profile>`. It
-targets the worktree matching the current directory, falls back to Forca's active
-worktree, and accepts `--worktree <selector>` as an override.
-`--dry-run` prints the plan without opening tabs. Opening tabs requires the `forca` CLI and
-a reachable Forca runtime; failures include manual `devbox shell <id> --profile <profile>`
+`devbox shell reconnect --all` lists sessions like `devbox shell ls` (every device unless
+`--profile`/`--device` narrows it; unreachable devices are skipped and reported), resumes
+this terminal's last detached session in place, skips already-attached sessions, and opens
+each other detached session in a Forca terminal tab titled with its name and running
+`devbox shell <tmux-session-name> --profile <profile>`. It targets the worktree matching
+the current directory, falls back to Forca's active worktree, and accepts
+`--worktree <selector>` as an override.
+`--dry-run` prints the plan (device, tab title, command) without opening tabs. Opening
+tabs requires the `forca` CLI and a reachable Forca runtime; failures list the same manual
 commands. `--json` returns the plan/result without attaching in place.
 
 Pass `--no-reconnect` to `shell`, `shell new`, or `shell resume`, or set

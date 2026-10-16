@@ -25,7 +25,7 @@ import { createDevboxProfileSshTarget, type DevboxProfileSshTarget } from './pro
 import { attachDevboxShell, killAllDevboxShells, killCurrentDevboxShell, killDevboxShell, killUnattachedDevboxShells, newDevboxShell, resumeDevboxShell, type DevboxShellAttachOptions, type DevboxShellAttachResult, type DevboxShellKillAllResult, type DevboxShellKillResult, type DevboxShellKillUnattachedResult, type DevboxShellListResult } from './shell'
 import { createDevboxShellDevicesGroups, devboxDeviceLabelFor, killUnattachedShellSessionsEverywhere, listProfileShellSessions, listShellSessionsEverywhere, type DevboxShellKillDevicesResult, type DevboxShellListAllOptions, type DevboxShellListDeps } from './shell-devices-service'; import { locateDevboxShellTarget, type DevboxShellLocation } from './shell-locate'; import type { DevboxShellDevicesListResult } from './shell-devices'
 import type { DevboxShellAttachHistory } from './shell-attach-history'
-import { runDevboxServiceShellReconnectAll, createDevboxServiceShellHistory } from './shell-service-operations'
+import { runDevboxServiceShellReconnectAll, runDevboxServiceShellReconnectEverywhere, createDevboxServiceShellHistory } from './shell-service-operations'
 import { createDevboxShellLoginRelayFactory } from './shell-login-relay-attach'
 import type { DevboxShellReconnectAllResult } from './shell-reconnect-all'
 import type { BootstrapProgress, ConnectWorkspaceInput, DevboxHubServiceLike, InitWorkspaceInput, MutagenServiceAction, MutagenSessionAction } from './hub-types'
@@ -59,7 +59,8 @@ export type DevboxServiceLike = DevboxHubServiceLike & {
   shellAttach(profileId: string, target?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
   shellNew(profileId: string, name?: string, cwdOverride?: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
   shellResume(profileId: string, terminalMarkers?: boolean, reconnect?: boolean, loginRelay?: boolean): Promise<DevboxShellAttachResult>
-  shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult>
+  /** `profileId` undefined covers every device `shell ls` lists. */
+  shellReconnectAll(profileId: string | undefined, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult>
   shellList(profileId: string): Promise<DevboxShellListResult>; shellListAll(options?: DevboxShellListAllOptions): Promise<DevboxShellDevicesListResult>; shellLocate(target: string, preferredProfileId?: string): Promise<DevboxShellLocation>
   shellKill(profileId: string, target: string): Promise<DevboxShellKillResult>; shellKillCurrent(profileId?: string): Promise<DevboxShellKillResult>; shellKillAll(profileId: string): Promise<DevboxShellKillAllResult>; shellKillUnattached(profileId: string): Promise<DevboxShellKillUnattachedResult>; shellKillUnattachedAll(): Promise<DevboxShellKillDevicesResult>
   launchPhi(
@@ -169,7 +170,7 @@ export class DevboxService implements DevboxServiceLike {
 
   shellResume(profileId: string, terminalMarkers = true, reconnect = true, loginRelay = true): Promise<DevboxShellAttachResult> { const target = this.sshTarget(profileId); return resumeDevboxShell(profileId, target.profile.roots.remoteRoot, target.profile.shellDir, target.ssh, target.endpoint, this.shellAttachHistory(), undefined, target.profile.envFile, terminalMarkers, this.shellAttachOptions(reconnect, loginRelay, target)) }
 
-  shellReconnectAll(profileId: string, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult> { const target = this.sshTarget(profileId); return runDevboxServiceShellReconnectAll({ profileId, runner: target.ssh, history: this.shellAttachHistory(), ...input, env: this.env }) }
+  shellReconnectAll(profileId: string | undefined, input: { cwd: string; dryRun: boolean; worktreeOverride?: string; allowHere: boolean }): Promise<DevboxShellReconnectAllResult> { const common = { history: this.shellAttachHistory(), ...input, env: this.env }; if (profileId === undefined) {return runDevboxServiceShellReconnectEverywhere({ ...common, listAll: () => this.shellListAll() })} const target = this.sshTarget(profileId); return runDevboxServiceShellReconnectAll({ ...common, profileId, device: devboxDeviceLabelFor(this.store().listProfiles(), profileId), runner: target.ssh }) }
 
   shellList(profileId: string): Promise<DevboxShellListResult> { return listProfileShellSessions(this.shellListDeps(), profileId) }
 

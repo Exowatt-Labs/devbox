@@ -106,7 +106,8 @@ describe('Forca terminal helpers', () => {
   it('quotes only tokens that need POSIX shell protection', () => {
     expect(quoteForPosixShell(['devbox', 'shell', '7', '--profile', 'roam'])).toBe('devbox shell 7 --profile roam')
     expect(quoteForPosixShell(['hello world', "it's", '', 'safe_./:=@%+-'])).toBe("'hello world' 'it'\\''s' '' safe_./:=@%+-")
-    expect(buildDevboxShellAttachCommandLine('db', "profile name", 7)).toBe("db shell 7 --profile 'profile name'")
+    expect(buildDevboxShellAttachCommandLine('db', "profile name", 'devbox-roam-7')).toBe("db shell devbox-roam-7 --profile 'profile name'")
+    expect(buildDevboxShellAttachCommandLine('db', 'devbox', 'devbox-devbox-2-d3')).toBe('db shell devbox-devbox-2-d3 --profile devbox')
   })
 
   it('uses the SEA executable only for a SEA build', () => {

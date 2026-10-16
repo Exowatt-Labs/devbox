@@ -248,6 +248,21 @@ describe('Devbox CLI format', () => {
 
     const dryRun = formatDevboxStage({ profileId: 'roam', dryRun: true, rows: [] }, 'dry-key', 'shell reconnect --all', plain)
     expect(dryRun).toContain('Dry run — nothing launched. Re-run without --dry-run to open the tabs.')
+
+    const everywhere = formatDevboxStage({
+      scope: 'all-devices',
+      dryRun: true,
+      rows: [
+        { id: 1, device: 'mini', title: 'main@mini', action: 'forca', status: 'planned', command: 'devbox shell devbox-mini-1-main --profile mini' },
+        { id: 1, device: 'box', title: 'main@box', action: 'forca', status: 'planned', command: 'devbox shell devbox-box-1-main --profile box' }
+      ],
+      skippedDevices: [{ device: 'laptop', status: 'unreachable', error: 'ssh: connect timed out' }]
+    }, 'all-key', 'shell reconnect --all', { ...plain, width: 160 })
+    expect(everywhere).toContain('Devbox shell reconnect --all (all devices)')
+    expect(everywhere).toMatch(/DEVICE\s+ID\s+TAB TITLE/u)
+    expect(everywhere).toContain('main@box')
+    expect(everywhere).toContain('Skipped devices')
+    expect(everywhere).toContain('laptop: ssh: connect timed out')
   })
 
   it('renders settings, ignore rules, and generic results without changing their values', () => {

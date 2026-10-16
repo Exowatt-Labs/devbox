@@ -21,13 +21,14 @@ export function renderDevboxShellReconnectAll(
       ? { kind: 'warning', message: `${failed} reconnect launch${failed === 1 ? '' : 'es'} failed` }
       : { kind: 'success', message: 'Reconnect plan completed' }
   return {
-    title: `Devbox shell reconnect --all (${stringValue(record.profileId)})`,
+    title: `Devbox shell reconnect --all (${typeof record.profileId === 'string' ? record.profileId : 'all devices'})`,
     status,
     body: [section(presentation, 'Sessions', table(presentation, {
       rows,
       columns: [
+        { key: 'device', header: 'DEVICE', priority: 9, optional: true },
         { key: 'id', header: 'ID', priority: 10 },
-        { key: 'name', header: 'NAME', priority: 9, optional: true },
+        { key: 'title', header: 'TAB TITLE', priority: 9, optional: true },
         { key: 'action', header: 'ACTION', priority: 8 },
         { key: 'status', header: 'STATUS', priority: 8 },
         { header: 'TARGET', get: (row) => stringValue(row.handle, stringValue(row.error, '-')), priority: 7, optional: true },
@@ -35,11 +36,18 @@ export function renderDevboxShellReconnectAll(
       ],
       gap: 2,
       headerStyle: 'section'
-    }))],
+    })), ...skippedDevicesSection(presentation, record)],
     trailing: dryRun
       ? 'Dry run — nothing launched. Re-run without --dry-run to open the tabs.'
       : reconnectAllFooter(rows)
   }
+}
+
+function skippedDevicesSection(presentation: Presentation, record: FormatRecord): string[] {
+  const skipped = Array.isArray(record.skippedDevices) ? record.skippedDevices.map(asRecord) : []
+  if (skipped.length === 0) {return []}
+  const lines = skipped.map((device) => `${stringValue(device.device)}: ${stringValue(device.error, stringValue(device.status))}`)
+  return [section(presentation, 'Skipped devices', lines.join('\n'))]
 }
 
 function reconnectAllFooter(rows: readonly FormatRecord[]): string {

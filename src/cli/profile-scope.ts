@@ -33,6 +33,8 @@ export function resolveCommandProfile(
     (shellVerb === 'rm' && shellTarget === 'this') ||
     (shellVerb === 'ls' || flags.get('list') === true) ||
     (shellVerb === 'rm' && flags.get('all-devices') === true) ||
+    // reconnect --all covers every device like ls unless --profile/--device narrows it.
+    (shellVerb === 'reconnect' && flags.get('all') === true) ||
     shellTargetLookup
   )
   const optional = (path[0] === 'mutagen' && ['status', 'setup'].includes(path[1] ?? '')) || shellProfileOptional

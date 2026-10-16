@@ -117,6 +117,9 @@ describe('devbox device --default', () => {
   it('routes a following command with no --profile/--device flag to the new default', () => {
     const { stateRoot, service } = makeState()
     const env = { DEVBOX_STATE_ROOT: stateRoot }
+    // Like `shell ls`, `shell reconnect --all` needs no profile: it covers every device.
+    expect(resolveCommandProfile(['shell'], new Map([['all', true]]), env, ['reconnect'])).toBeUndefined()
+    expect(() => resolveCommandProfile(['shell'], new Map(), env, ['resume'])).toThrow()
     setDevboxDefaultDevice(service, 'exodell', {})
     expect(resolveCommandProfile(['run'], new Map(), env)).toMatchObject({ profileId: 'exowatt', source: 'configured' })
     expect(resolveCommandProfile(['shell'], new Map(), env, ['new', 'agents'])).toMatchObject({ profileId: 'exowatt', source: 'configured' })

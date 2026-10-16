@@ -72,7 +72,8 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     return
   }
   if (command.verb === 'reconnect-all') {
-    const value = await service.shellReconnectAll(requiredProfile(flags), {
+    // Without an explicit --profile/--device, cover every device `shell ls` lists.
+    const value = await service.shellReconnectAll(explicit ? requiredProfile(flags) : undefined, {
       cwd,
       dryRun: command.dryRun,
       worktreeOverride: command.worktree,
@@ -82,7 +83,8 @@ export async function handleShell({ flags, service, positionalArgs, rawArgs, jso
     if (!json && !command.dryRun) {
       const hereRow = value.rows.find((row) => row.action === 'here')
       if (hereRow !== undefined && hereRow.status !== 'failed') {
-        const attached = await service.shellAttach(requiredProfile(flags), String(hereRow.id), true, true)
+        // Attach by the unique tmux session name on the row's own profile; ids can repeat.
+        const attached = await service.shellAttach(hereRow.profileId, hereRow.sessionName, true, true)
         process.exitCode = attached.exitCode
       }
     }

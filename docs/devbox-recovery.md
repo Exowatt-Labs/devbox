@@ -152,8 +152,9 @@ If you quit that loop or the pane is no longer attached, recover in this order:
 
 1. Reattach the session last used by this terminal:
    `db shell resume --profile <profile-id>`.
-2. Reopen every detached session through Forca, resuming this terminal's session in
-   place: `db shell reconnect --all --profile <profile-id>`.
+2. Reopen every detached session through Forca, one titled tab per session on every
+   reachable device, resuming this terminal's session in place: `db shell reconnect --all`
+   (add `--profile <profile-id>` to limit it to one profile).
 3. As a last resort, list the profile's sessions and attach one explicitly:
    `db shell ls --profile <profile-id>`, then
    `db shell <id-or-name> --profile <profile-id>`.

@@ -154,9 +154,9 @@ describe('standalone Devbox handlers', () => {
       profileId: 'p1',
       dryRun: false,
       rows: [
-        { id: 2, sessionName: 'devbox-p1-2', action: 'here', status: 'planned', command: 'devbox shell 2 --profile p1' }
+        { id: 2, sessionName: 'devbox-p1-2-d2', profileId: 'p1', device: 'p1', title: 'd2', action: 'here', status: 'planned', command: 'devbox shell devbox-p1-2-d2 --profile p1' }
       ],
-      here: { id: 2, sessionName: 'devbox-p1-2' }
+      here: { id: 2, sessionName: 'devbox-p1-2-d2', profileId: 'p1' }
     })
     try {
       await DEVBOX_HANDLERS.shell({
@@ -177,8 +177,39 @@ describe('standalone Devbox handlers', () => {
       worktreeOverride: undefined,
       allowHere: true
     })
-    expect(service.shellAttach).toHaveBeenLastCalledWith('p1', '2', true, true)
+    expect(service.shellAttach).toHaveBeenLastCalledWith('p1', 'devbox-p1-2-d2', true, true)
     expect(process.exitCode).toBe(0)
+  })
+
+  it('covers every device without an explicit selection and resumes here on the row profile', async () => {
+    const { service } = fixture()
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const ttyDescriptor = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    vi.mocked(service.shellReconnectAll).mockResolvedValue({
+      scope: 'all-devices',
+      dryRun: false,
+      rows: [
+        { id: 2, sessionName: 'devbox-box-2-d3', profileId: 'box', device: 'box', title: 'd3', action: 'here', status: 'planned', command: 'devbox shell devbox-box-2-d3 --profile box' }
+      ],
+      here: { id: 2, sessionName: 'devbox-box-2-d3', profileId: 'box' }
+    })
+    try {
+      await DEVBOX_HANDLERS.shell({
+        ...context(service, { profile: 'p1', all: true }),
+        profileSelection: { profileId: 'p1', profile: {} as never, source: 'configured' },
+        json: false,
+        positionalArgs: ['reconnect']
+      })
+    } finally {
+      if (ttyDescriptor) {
+        Object.defineProperty(process.stdout, 'isTTY', ttyDescriptor)
+      } else {
+        delete (process.stdout as { isTTY?: boolean }).isTTY
+      }
+    }
+    expect(service.shellReconnectAll).toHaveBeenCalledWith(undefined, expect.objectContaining({ allowHere: true }))
+    expect(service.shellAttach).toHaveBeenLastCalledWith('box', 'devbox-box-2-d3', true, true)
   })
 
   it('downgrades reconnect-all here handling in JSON mode', async () => {
@@ -187,7 +218,7 @@ describe('standalone Devbox handlers', () => {
     vi.mocked(service.shellReconnectAll).mockResolvedValue({
       profileId: 'p1',
       dryRun: false,
-      rows: [{ id: 2, sessionName: 'devbox-p1-2', action: 'forca', status: 'planned', command: 'devbox shell 2 --profile p1' }]
+      rows: [{ id: 2, sessionName: 'devbox-p1-2', profileId: 'p1', device: 'p1', title: '#2', action: 'forca', status: 'planned', command: 'devbox shell devbox-p1-2 --profile p1' }]
     })
     await DEVBOX_HANDLERS.shell({
       ...context(service, { profile: 'p1', all: true }),

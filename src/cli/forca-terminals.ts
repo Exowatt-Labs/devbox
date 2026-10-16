@@ -166,12 +166,16 @@ export function resolveDevboxSelfCommand(
   return sea ? execPath : 'devbox'
 }
 
+/**
+ * Attach by the exact tmux session name: numeric ids are not unique (several
+ * sessions on one profile can share an id), session names are.
+ */
 export function buildDevboxShellAttachCommandLine(
   devboxCommand: string,
   profileId: string,
-  sessionId: number
+  sessionName: string
 ): string {
-  return quoteForPosixShell([devboxCommand, 'shell', String(sessionId), '--profile', profileId])
+  return quoteForPosixShell([devboxCommand, 'shell', sessionName, '--profile', profileId])
 }
 
 type ParsedJson = { ok: true; value: unknown } | { ok: false }

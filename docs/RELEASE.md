@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.6`. The latest published release and tag are `v0.6.5`.
+The next release is Devbox `0.6.7`. The latest published release and tag are `v0.6.6`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,27 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.5`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.6`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.6`; the package value alone is not enough because the binary's `--version` output
+`0.6.7`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.7 release notes
+
+- **`shell reconnect --all` reattaches every session, by name.** Each Forca tab now runs
+  `devbox shell <tmux-session-name> --profile <id>` instead of `devbox shell <id>`;
+  numeric ids are not unique (several sessions on one profile can share an id), so four
+  sessions with id 2 used to open four tabs on the same one. Resuming this terminal's
+  session in place attaches by name too, and an exact tmux name now always wins over a
+  friendly-name match when resolving a shell target.
+- **Titled tabs.** Each tab is titled with the session's name (`#<id>` when unnamed, and
+  `<name>@<device>` when the same title appears on two devices).
+- **Every device.** Without `--profile`/`--device`, `reconnect --all` covers every device
+  `shell ls` lists (same parallel probe, budgets, and unreachable memory), launching each
+  tab with that device's profile. Unreachable or skipped devices are reported and never
+  fail the run. An explicit `--profile`/`--device` keeps the single-profile behaviour. The
+  plan table and JSON gain per-row `device`, `profileId`, and `title`, plus
+  `skippedDevices`.
 
 ### Devbox 0.6.6 release notes
 

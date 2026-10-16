@@ -15,7 +15,7 @@ export const SHELL_COMMAND_SPEC: CommandSpec = {
     'rm this closes only the current Devbox-owned tmux session, works on any hub and needs no profile; rm --unattached closes only detached sessions for the selected profile (add --all-devices to sweep every device).',
     'While attached, OAuth logins started on the hub (phi `/login anthropic`, Codex) complete from the local browser: the callback on localhost:53692/1455/1456 is relayed to the hub only while a login is in progress; `--no-login-relay` or `DEVBOX_SHELL_LOGIN_RELAY=0` disables it.',
     'On connection loss (ssh exit 255) the attach offers an in-place reconnect: [Enter] retries now, [q] quits; pass --no-reconnect or set DEVBOX_SHELL_RECONNECT=0 to opt out.',
-    'reconnect --all opens one Forca terminal tab per detached session (needs the forca CLI + running app); this terminal resumes its own last session in place.'
+    'reconnect --all opens one titled Forca terminal tab per detached session on every device shell ls lists (or only --profile/--device), attached by tmux session name (needs the forca CLI + running app); this terminal resumes its own last session in place.'
   ],
   examples: [
     'devbox shell             # attach to the most recently used (or create session 1)',
