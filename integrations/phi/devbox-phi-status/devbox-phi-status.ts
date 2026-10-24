@@ -13,18 +13,27 @@
  *   ~/.pi/agent/extensions/orca-titlebar-spinner.ts. Marker grammar:
  *   src/shared/pi-state-title-marker.ts (`π - …` idle, braille frame prefix working, `π ! …` needs input).
  *
- * Differences from that render — activation only, everything below the resolver is verbatim:
- *   1. Forca's ownership comment line is not copied: this file is not Forca's to overwrite.
- *   2. The gate. Forca: `if (!process.env.ORCA_PANE_KEY) return`. Here: paneKey =
+ * Differences from that render — exactly two, enforced by the drift test; the rest is verbatim
+ * (Forca's ownership comment line is not copied: this file is not Forca's to overwrite):
+ *   1. Activation gate. Forca: `if (!process.env.ORCA_PANE_KEY) return`. Here: paneKey =
  *      ORCA_PANE_KEY, else `devbox:<socket>:<pane>` when TMUX names a devbox private server
  *      (`tmux -L devbox-<…>`, devbox src/cli/shell-tmux.ts devboxShellSocketName) and
- *      TMUX_PANE is set; otherwise return (inert in a plain terminal).
- *   3. The lifetime block reuses that paneKey instead of re-reading ORCA_PANE_KEY.
+ *      TMUX_PANE is set; otherwise return (inert in a plain terminal). The lifetime block
+ *      reuses that paneKey instead of re-reading ORCA_PANE_KEY.
+ *   2. Devbox-only shutdown reset. Devbox panes (no ORCA_PANE_KEY), marker owner only: on
+ *      session_shutdown with reason 'quit' (phi's /quit, Ctrl+C/Ctrl+D, SIGTERM/SIGHUP,
+ *      print-mode end) paint the short hostname as the process exits, and likewise on an
+ *      external SIGINT (which phi leaves to Node's default) — tmux's own default pane title,
+ *      which Forca reads as no agent. A devbox shell sets no title of its own and the local
+ *      foreground stays `db`, so without this the tab kept phi's glyph after phi exited. A
+ *      Forca pane keeps Forca's exact behaviour.
  * The `Symbol.for('orca.pi.titlebar.owners')` registry and ORCA_PI_TITLE_MARKER_OWNED logic
  * are unchanged, so in a Forca pane (same ORCA_PANE_KEY) Forca's copy and this one retire each
  * other and exactly one painter runs. Writes nothing but titles (ctx.ui.setTitle).
  */
 /* oxlint-disable curly, unicorn/prefer-array-find -- Why: verbatim Forca render; keep it diffable. */
+
+import { hostname } from 'node:os'
 
 const DEVBOX_TMUX_SOCKET_RE = /^devbox-[A-Za-z0-9._-]+$/
 const TMUX_PANE_RE = /^%\d+$/
@@ -51,6 +60,55 @@ export function resolvePaneKey(env: Record<string, string | undefined> = process
   } catch {
     return undefined
   }
+}
+
+type TitleUi = { setTitle: (title: string) => void }
+type On = (name: string, handler: (event: { reason?: string } | undefined, ctx: { ui?: TitleUi } | undefined) => unknown) => void
+
+/** Paints the short hostname (tmux's own default pane title) through a ctx.ui read while live. Never throws. */
+function paintNeutralTitle(ui: TitleUi | null): void {
+  try {
+    const title = hostname().split('.')[0]
+    if (ui && title) ui.setTitle(title)
+  } catch {
+    // No hostname or a dead terminal: nothing to repaint.
+  }
+}
+
+/** ctx.ui when it can paint; null for a stale ctx (its getter throws once invalidated). */
+function liveTitleUi(ctx: { ui?: TitleUi } | undefined): TitleUi | null {
+  try {
+    return typeof ctx?.ui?.setTitle === 'function' ? ctx.ui : null
+  } catch {
+    return null
+  }
+}
+
+/** Delta 2: hand the pane title back to tmux's neutral default when phi quits. Never throws. */
+function resetDevboxPaneTitleOnQuit(on: On): void {
+  let sessionUi: TitleUi | null = null
+  // Why: phi takes Ctrl+C as a key and handles SIGTERM/SIGHUP itself, but sets no SIGINT
+  // handler of its own, so `kill -INT` ends it with no session_shutdown. Step aside and
+  // re-raise, so the signal meets exactly the listeners it met before: phi's signal-exit
+  // re-raises only while it is the sole listener (it deferred to this one), then Node's
+  // default ends phi as it always did.
+  const onSigint = () => {
+    process.off('SIGINT', onSigint)
+    paintNeutralTitle(sessionUi)
+    process.kill(process.pid, 'SIGINT')
+  }
+  on('session_start', async (_event, ctx) => {
+    sessionUi = liveTitleUi(ctx)
+    process.off('SIGINT', onSigint).on('SIGINT', onSigint)
+  })
+  on('session_shutdown', async (event, ctx) => {
+    process.off('SIGINT', onSigint)
+    // Why: reload/new/resume/fork keep phi running in the pane; only a quit ends it. Read
+    // ctx.ui now, while the session is live, but paint on exit: after session_shutdown phi's
+    // own resetExtensionUI repaints `phi - <cwd>`, and every quit path ends in process.exit.
+    const ui = event?.reason === 'quit' ? liveTitleUi(ctx) : null
+    if (ui) process.once('exit', () => paintNeutralTitle(ui))
+  })
 }
 
 function processName(value: unknown): string {
@@ -378,4 +436,5 @@ export default function (pi) {
     resetPromptState()
     stopAnimation(ctx)
   })
+  if (ownsMarker && !process.env.ORCA_PANE_KEY) resetDevboxPaneTitleOnQuit(on)
 }

@@ -32,10 +32,11 @@ the earlier and exactly one painter runs.
 | working | `⠋ π - [<session> - ]<cwd>` (braille frame every 80 ms) |
 | needs input | `π ! [<session> - ]<cwd>` |
 | idle / done | `π - [<session> - ]<cwd>` |
+| phi quit (devbox pane only, marker owner) | the short hostname, tmux's default pane title, which Forca reads as no agent; painted at process exit (after phi's own `phi - <cwd>` repaint), and on an external SIGINT before re-raising it |
 
-Needs-input fires on phi's `ui_prompt_start` / `ui_prompt_end` events. phi
-`0.83.0-exo.69` predates them (upstream pi `ccfe79ed2`, #8355), so until phi syncs that
-commit a remote phi shows working and done but not needs-input.
+Needs-input fires on phi's `ui_prompt_start` / `ui_prompt_end` events (upstream pi
+`ccfe79ed2`, #8355), which phi has since `0.83.0-exo.70`; older phi shows working and done
+but not needs-input.
 
 It writes nothing but titles (`ctx.ui.setTitle`), never throws, and touches no hooks, files
 or network.
@@ -61,5 +62,5 @@ node --test test/                 # Node >= 22.18
 ```
 
 `test/fixtures/orca-titlebar-spinner.8766bf4406.ts` is Forca's render, verbatim. The drift
-test fails if the extension body differs from it by anything but the activation. When Forca's
+test fails if the extension body differs from it by anything but the activation and the devbox quit reset. When Forca's
 painter changes, re-render it, replace the fixture, and copy the body again.

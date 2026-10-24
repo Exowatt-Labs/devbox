@@ -59,6 +59,7 @@ reads `DEVBOX_VERSION`.
   title extension; the new `integrations/phi/devbox-phi-status/` extension (Forca's painter,
   activated by the devbox tmux socket instead of `ORCA_PANE_KEY`) must be installed on the
   remote host for the forwarded titles above to carry working/idle state (`node --test test/` there).
+  When phi quits it hands the pane back to the hostname, so the tab drops phi's glyph and done check.
 - **Terminal markers say why and when.** The OSC 9998 `detach` marker gains `reason`
   (`exit` | `connection-lost` | `error`) and `exitCode`, and the reconnect loop announces
   each wait with a new `state` marker (`state: "reconnecting"`, `attempt`, `retryInMs`);
