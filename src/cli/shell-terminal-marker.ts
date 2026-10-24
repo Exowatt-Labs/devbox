@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path'
+import { SSH_TRANSPORT_FAILURE_EXIT_CODE } from './shell-reconnect'
 
 const MARKER_PREFIX = '\u001b]9998;devbox-terminal;'
 const MARKER_SUFFIX = '\u0007'
@@ -6,6 +7,7 @@ const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u
 const SESSION_NAME_PATTERN = /^devbox-([a-z0-9][a-z0-9-]{0,63})-([1-9][0-9]*)(?:-([A-Za-z0-9._-]+))?$/u
 const FRIENDLY_NAME_PATTERN = /^[A-Za-z0-9._-]+$/u
 const HOST_WHITESPACE_PATTERN = /\s/u
+const DETACH_REASONS: ReadonlySet<string> = new Set(['exit', 'connection-lost', 'error'])
 
 export type TerminalMarkerStream = {
   isTTY?: boolean
@@ -26,9 +28,29 @@ export type TerminalMarkerAttachInput = {
   cliVersion: string
 }
 
+/**
+ * Why an attach ended (CLI >= 0.6.9). `exit`: the ssh/tmux client ended normally (exit 0,
+ * including a tmux detach) or the user abandoned the reconnect wait. `connection-lost`: the
+ * transport dropped (ssh exit 255) and the CLI is about to retry. `error`: anything else,
+ * including a dropped transport the CLI will not retry.
+ */
+export type TerminalMarkerDetachReason = 'exit' | 'connection-lost' | 'error'
+
 export type TerminalMarkerDetachInput = {
   profileId: string
   sessionName: string
+  reason?: TerminalMarkerDetachReason
+  exitCode?: number
+}
+
+/** The reconnect loop announcing itself between a detach and the next attach (CLI >= 0.6.9). */
+export type TerminalMarkerStateInput = {
+  profileId: string
+  sessionName: string
+  state: 'reconnecting'
+  /** 1-based reconnect attempt about to run (the original attach is not counted). */
+  attempt?: number
+  retryInMs?: number
 }
 
 export function buildAttachMarker(input: TerminalMarkerAttachInput): string {
@@ -53,12 +75,55 @@ export function buildAttachMarker(input: TerminalMarkerAttachInput): string {
 export function buildDetachMarker(input: TerminalMarkerDetachInput): string {
   validateProfileId(input.profileId)
   validateSessionName(input.profileId, input.sessionName)
+  if (input.reason !== undefined && !DETACH_REASONS.has(input.reason)) {
+    throw new Error('terminal marker detach reason is invalid')
+  }
+  if (input.exitCode !== undefined && !Number.isSafeInteger(input.exitCode)) {
+    throw new Error('terminal marker exitCode must be an integer')
+  }
   return serializeMarker({
     v: 1,
     event: 'detach',
     profileId: input.profileId,
-    sessionName: input.sessionName
+    sessionName: input.sessionName,
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+    ...(input.exitCode === undefined ? {} : { exitCode: input.exitCode })
   })
+}
+
+export function buildStateMarker(input: TerminalMarkerStateInput): string {
+  validateProfileId(input.profileId)
+  validateSessionName(input.profileId, input.sessionName)
+  if (input.state !== 'reconnecting') {
+    throw new Error('terminal marker state is invalid')
+  }
+  if (input.attempt !== undefined && (!Number.isSafeInteger(input.attempt) || input.attempt < 1)) {
+    throw new Error('terminal marker attempt must be a positive integer')
+  }
+  if (input.retryInMs !== undefined && (!Number.isSafeInteger(input.retryInMs) || input.retryInMs < 0)) {
+    throw new Error('terminal marker retryInMs must be a non-negative integer')
+  }
+  return serializeMarker({
+    v: 1,
+    event: 'state',
+    profileId: input.profileId,
+    sessionName: input.sessionName,
+    state: input.state,
+    ...(input.attempt === undefined ? {} : { attempt: input.attempt }),
+    ...(input.retryInMs === undefined ? {} : { retryInMs: input.retryInMs })
+  })
+}
+
+/**
+ * Map an interactive attach's exit code to a detach reason. A transport failure (ssh 255) is
+ * `connection-lost` only when the caller will retry it; otherwise the attach really ended.
+ */
+export function detachReasonForExitCode(
+  exitCode: number,
+  reconnects: boolean
+): TerminalMarkerDetachReason {
+  if (exitCode === 0) {return 'exit'}
+  return exitCode === SSH_TRANSPORT_FAILURE_EXIT_CODE && reconnects ? 'connection-lost' : 'error'
 }
 
 export function writeTerminalMarker(

@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.8`. The latest published release and tag are `v0.6.7`.
+The next release is Devbox `0.6.9`. The latest published release and tag are `v0.6.8`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,37 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.7`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.8`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.8`; the package value alone is not enough because the binary's `--version` output
+`0.6.9`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.9 release notes
+
+- **Remote titles reach the local terminal.** The private tmux server now forwards the
+  pane title (`set-titles on`, `set-titles-string '#{pane_title}'`), so a remote phi's
+  `π …` working/needs-input/done titles reach Forca verbatim and drive its tab status and
+  notifications. 0.6.8's `set-option -g terminal-features 'clipboard'` replaced tmux's
+  whole feature array with a no-op entry, which also disabled title *and* clipboard
+  (OSC 52) support for `TERM=xterm*`; the server now restores tmux's stock entries and
+  pins `xterm*:clipboard:ccolour:cstyle:focus:title`. These are server-global on the
+  profile's private socket, so the first 0.6.9 attach upgrades every session on it;
+  clients attached by older CLIs pick them up on their next reattach.
+  `allow-passthrough` stays off.
+- **phi status titles inside devbox tmux.** phi only paints `π` state titles through a
+  title extension; the new `integrations/phi/devbox-phi-status/` extension (Forca's painter,
+  activated by the devbox tmux socket instead of `ORCA_PANE_KEY`) must be installed on the
+  remote host for the forwarded titles above to carry working/idle state (`node --test test/` there).
+- **Terminal markers say why and when.** The OSC 9998 `detach` marker gains `reason`
+  (`exit` | `connection-lost` | `error`) and `exitCode`, and the reconnect loop announces
+  each wait with a new `state` marker (`state: "reconnecting"`, `attempt`, `retryInMs`);
+  an abandoned reconnect ends with a final `detach{reason:"exit"}`. All additive: older
+  Forca builds ignore unknown events and keys (see `docs/INTEROP.md`).
+- **`shell reconnect --all` skips sessions a Forca tab already shows.** When Forca
+  publishes a terminal's devbox session in `forca terminal list --json` (`devbox` field),
+  those rows report `status: "already-open"` with the existing tab's handle instead of
+  opening a duplicate (a tab mid-reconnect has no tmux client, so `attached` missed it).
+  Against Forca builds without that field, nothing changes.
 
 ### Devbox 0.6.8 release notes
 

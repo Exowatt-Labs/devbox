@@ -75,6 +75,9 @@ const DEVBOX_TMUX_CURRENT_WINDOW_STATUS =
 const DEVBOX_TMUX_STATUS_RIGHT =
   '#[fg=#94a3b8]#{?pane_in_mode, COPY ,#{?client_prefix, PREFIX , READY }}#[fg=#f8fafc]#{pane_current_command} #[fg=#475569]·#[fg=#cbd5e1]#{=-40:pane_current_path} #[fg=#475569]·#[fg=#fbbf24]%H:%M'
 
+/** tmux's stock xterm* feature entry; `title` makes tmux emit client titles for `TERM=xterm*`. */
+export const DEVBOX_TMUX_XTERM_FEATURES = 'xterm*:clipboard:ccolour:cstyle:focus:title'
+
 /** Return the stable private tmux socket for a profile's UTF-8 id. */
 export function devboxShellSocketName(profileId: string): string {
   const digest = createHash('sha256').update(profileId, 'utf8').digest('hex').slice(0, 12)
@@ -100,7 +103,14 @@ export function buildDevboxTmuxDefaults(tmux: string): string[] {
     `${tmux} set-option -g mouse on 2>/dev/null || ${tmux} set-option -s mouse on`,
     `${tmux} set-option -g history-limit 100000`,
     `${tmux} set-option -g set-clipboard on`,
-    `${tmux} set-option -g terminal-features 'clipboard'`,
+    // A plain `set terminal-features X` REPLACES tmux's array (0.6.8 left only a no-op
+    // `clipboard` entry, which disabled clipboard and title support for xterm*). Restore the
+    // stock entries, then pin the xterm* one: it gives the client the title capability.
+    `${tmux} set-option -su terminal-features 2>/dev/null || true`,
+    `${tmux} set-option -sa terminal-features '${DEVBOX_TMUX_XTERM_FEATURES}' 2>/dev/null || true`,
+    // Forward the pane title (e.g. remote phi's `π …`) to the outer terminal verbatim.
+    `${tmux} set-option -g set-titles on`,
+    `${tmux} set-option -g set-titles-string '#{pane_title}'`,
     `${tmux} bind-key -n WheelUpPane if-shell -F '${mouseGuard}' 'send-keys -M' 'copy-mode -e'`,
     `${tmux} bind-key -n WheelDownPane if-shell -F '${mouseGuard}' 'send-keys -M' 'copy-mode -e'`,
     `${tmux} bind-key -n MouseDrag1Pane if-shell -F '${mouseGuard}' 'send-keys -M' 'copy-mode -M'`,

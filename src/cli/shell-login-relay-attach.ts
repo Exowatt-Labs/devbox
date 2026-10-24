@@ -2,12 +2,17 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { DevboxSshRunner, SshEndpoint } from '../shared/ssh-runner-types'
-import { runDevboxShellInteractive } from './shell-terminal-attach'
+import {
+  runDevboxShellInteractive,
+  writeShellAbandonedMarker,
+  writeShellReconnectingMarker
+} from './shell-terminal-attach'
 import { buildDevboxShellAttachCommand } from './shell-scripts'
 import {
   formatDevboxShellReconnectLabel,
   isDevboxShellReconnectEnabled,
   runDevboxShellWithReconnect,
+  SSH_TRANSPORT_FAILURE_EXIT_CODE,
   type DevboxShellReconnectOutcome
 } from './shell-reconnect'
 import type { TerminalMarkerAttachInput } from './shell-terminal-marker'
@@ -60,6 +65,8 @@ export async function runDevboxShellWithLoginRelay(
       session = undefined
     }
   }
+  const reconnect = input.reconnect && input.terminalMarkers && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
+  const markerOptions = { terminalMarkers: input.terminalMarkers }
   try {
     return await runDevboxShellWithReconnect({
       attempt: async () => {
@@ -81,6 +88,7 @@ export async function runDevboxShellWithLoginRelay(
         const interactive = input.interactive
         const options = {
           terminalMarkers: input.terminalMarkers,
+          reconnect,
           ...(prepared === undefined ? {} : { remoteForwards: prepared.remoteForwards }),
           ...(interactive === undefined ? {} : { run: (_endpoint: SshEndpoint, remoteCommand: string, runOptions?: { remoteForwards?: readonly string[] }) => interactive(remoteCommand, runOptions) })
         }
@@ -92,7 +100,9 @@ export async function runDevboxShellWithLoginRelay(
         username: input.endpoint.username,
         host: input.endpoint.host
       }),
-      enabled: input.reconnect && input.terminalMarkers && isDevboxShellReconnectEnabled(process.env, process.stdin, process.stderr)
+      enabled: reconnect,
+      onReconnectWait: (wait) => { writeShellReconnectingMarker(input.markerInput, wait, markerOptions) },
+      onAbandon: () => { writeShellAbandonedMarker(input.markerInput, SSH_TRANSPORT_FAILURE_EXIT_CODE, markerOptions) }
     })
   } finally {
     try {

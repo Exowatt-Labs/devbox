@@ -530,8 +530,9 @@ The first shell/list/rm operation checks for `tmux`. If it is absent, Devbox use
 non-interactive `sudo -n apt-get install -y --no-install-recommends tmux`; if that is
 unavailable, it prints the exact command to run and never prompts. New private Devbox
 servers enable tmux 3.4 extended keys (without `extended-keys-format`), mouse mode,
-100,000 lines of history, `set-clipboard on`, and the `clipboard` terminal feature
-before panes are created. Stock-compatible root mouse guards forward events when the
+100,000 lines of history, `set-clipboard on`, tmux's stock terminal features (pinning
+`xterm*:clipboard:ccolour:cstyle:focus:title`), and pane-title forwarding
+(`set-titles on`, `set-titles-string '#{pane_title}'`) before panes are created. Stock-compatible root mouse guards forward events when the
 pane/application owns mouse input and otherwise enter copy mode; copy-mode wheel selects
 the pane under the pointer and drag release copies/cancels. Normal keyboard and
 middle-click paste bindings remain stock. The plugin-free status bar shows DEVBOX,

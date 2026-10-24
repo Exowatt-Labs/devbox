@@ -38,11 +38,17 @@ function response(stdout: string, exitCode = 0, stderr = ''): ForcaCommandResult
   return { stdout, stderr, exitCode }
 }
 
-function forcaRunner(calls: Call[], fail: (command: string) => boolean = () => false): ForcaCommandRunner {
+/** `terminalList`: the `terminal list --json` stdout; the default is an older Forca's (no `devbox`). */
+function forcaRunner(
+  calls: Call[],
+  fail: (command: string) => boolean = () => false,
+  terminalList = '{"ok":true,"result":{"terminals":[{"handle":"term_plain","title":"Terminal 1"}],"totalCount":1,"truncated":false}}'
+): ForcaCommandRunner {
   return async (binary, argv, options) => {
     calls.push({ binary, argv: [...argv], options })
     if (argv[0] === 'status') {return response('{"ok":true,"result":{"app":{"running":true},"runtime":{"reachable":true}}}')}
     if (argv[0] === 'worktree') {return response('{"ok":true,"result":{"worktree":{"path":"/repo"}}}')}
+    if (argv[0] === 'terminal' && argv[1] === 'list') {return response(terminalList)}
     const command = argv[argv.indexOf('--command') + 1] ?? ''
     return fail(command)
       ? response('{"ok":false,"error":{"message":"tab failed"}}')
@@ -51,7 +57,7 @@ function forcaRunner(calls: Call[], fail: (command: string) => boolean = () => f
 }
 
 function createCalls(calls: readonly Call[]): { command: string; title: string }[] {
-  return calls.filter((call) => call.argv[0] === 'terminal').map((call) => ({
+  return calls.filter((call) => call.argv[0] === 'terminal' && call.argv[1] === 'create').map((call) => ({
     command: call.argv[call.argv.indexOf('--command') + 1]!,
     title: call.argv[call.argv.indexOf('--title') + 1]!
   }))
@@ -151,15 +157,78 @@ describe('shell reconnect-all execution', () => {
     expect(output.worktreeSelector).toBe('path:/repo')
     expect(output.here).toEqual({ id: 4, sessionName: 'devbox-roam-4', profileId: 'roam' })
     expect(output.rows.map((row) => [row.id, row.action, row.status, row.handle ?? row.error ?? '-'])).toEqual([
-      [1, 'forca', 'launched', 'term_3'],
+      [1, 'forca', 'launched', 'term_4'],
       [2, 'skip-attached', 'planned', '-'],
       [3, 'forca', 'failed', 'tab failed'],
       [4, 'here', 'planned', '-']
     ])
+    expect(calls.map((call) => call.argv.slice(0, 2).join(' '))).toEqual([
+      'status --json',
+      'worktree current',
+      'terminal list',
+      'terminal create',
+      'terminal create'
+    ])
+    expect(calls[2]?.argv).toEqual(['terminal', 'list', '--json'])
     expect(createCalls(calls)).toEqual([
       { command: 'db shell devbox-roam-1 --profile roam', title: '#1' },
       { command: 'db shell devbox-roam-3-agents --profile roam', title: 'agents' }
     ])
+  })
+
+  it('skips sessions a Forca tab already shows (Forca publishing terminal devbox identities)', async () => {
+    const calls: Call[] = []
+    const terminalList = JSON.stringify({
+      ok: true,
+      result: {
+        terminals: [
+          { handle: 'term_plain', title: 'Terminal 1' },
+          { handle: 'term_research', devbox: { profileId: 'roam', sessionName: 'devbox-roam-3-agents', label: 'agents', connection: 'reconnecting', program: 'phi' } },
+          { handle: 'term_state', devbox: { identity: { profileId: 'roam', sessionName: 'devbox-roam-5' }, connection: 'attached' } },
+          { handle: 'term_other_profile', devbox: { profileId: 'other', sessionName: 'devbox-other-1' } },
+          { handle: 'term_bad', devbox: { profileId: 7, sessionName: null } }
+        ]
+      }
+    })
+    const output = await runDevboxShellReconnectAll({
+      profileId: 'roam',
+      targets: roam([session(1, false), session(3, false, 'agents'), session(5, false)]),
+      cwd: '/repo',
+      dryRun: false,
+      env: {},
+      forcaBinary: 'forca',
+      devboxCommand: 'db',
+      run: forcaRunner(calls, () => false, terminalList)
+    })
+    expect(output.rows.map((row) => [row.id, row.action, row.status, row.handle ?? '-'])).toEqual([
+      [1, 'forca', 'launched', 'term_4'],
+      [3, 'forca', 'already-open', 'term_research'],
+      [5, 'forca', 'already-open', 'term_state']
+    ])
+    expect(createCalls(calls)).toEqual([{ command: 'db shell devbox-roam-1 --profile roam', title: '#1' }])
+  })
+
+  it.each([
+    ['a failing terminal list', response('', 1, 'unknown command')],
+    ['non-JSON output', response('not json')],
+    ['ok:false', response('{"ok":false,"error":{"message":"nope"}}')]
+  ])('launches every row when Forca answers terminal list with %s', async (_label, listResponse) => {
+    const calls: Call[] = []
+    const base = forcaRunner(calls)
+    const run: ForcaCommandRunner = async (binary, argv, options) => argv[0] === 'terminal' && argv[1] === 'list'
+      ? (calls.push({ binary, argv: [...argv], options }), listResponse)
+      : base(binary, argv, options)
+    const output = await runDevboxShellReconnectAll({
+      profileId: 'roam',
+      targets: roam([session(1, false), session(2, false)]),
+      cwd: '/repo',
+      dryRun: false,
+      env: {},
+      forcaBinary: 'forca',
+      devboxCommand: 'db',
+      run
+    })
+    expect(output.rows.map((row) => row.status)).toEqual(['launched', 'launched'])
   })
 
   it('leaves every row planned and never calls the runner in dry-run mode', async () => {

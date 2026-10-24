@@ -101,11 +101,26 @@ tmux -f /dev/null -L "$socket" set-option -g extended-keys on 2>/dev/null || tmu
 tmux -f /dev/null -L "$socket" set-option -g mouse on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s mouse on
 tmux -f /dev/null -L "$socket" set-option -g history-limit 100000
 tmux -f /dev/null -L "$socket" set-option -g set-clipboard on
-tmux -f /dev/null -L "$socket" set-option -g terminal-features 'clipboard'
+tmux -f /dev/null -L "$socket" set-option -su terminal-features 2>/dev/null || true
+tmux -f /dev/null -L "$socket" set-option -sa terminal-features 'xterm*:clipboard:ccolour:cstyle:focus:title' 2>/dev/null || true
+tmux -f /dev/null -L "$socket" set-option -g set-titles on
+tmux -f /dev/null -L "$socket" set-option -g set-titles-string '#{pane_title}'
 ```
 
 `extended-keys` is on, with no `extended-keys-format` override. Mouse mode and
-100,000 lines of history are enabled. The private server uses tmux 3.4-compatible
+100,000 lines of history are enabled. `terminal-features` is restored to tmux's stock
+array and the `xterm*` entry is pinned explicitly (a plain `set terminal-features X`
+replaces the whole array; Devbox <= 0.6.8 left a single no-op `clipboard` entry that
+disabled title and OSC 52 clipboard support for `TERM=xterm*` clients). With the `title`
+feature, `set-titles on`, and `set-titles-string '#{pane_title}'`, tmux forwards the
+active pane's title (OSC 0/2 from a remote program, for example phi's `π …` status
+titles) to the attached client verbatim, so the local terminal host sees it. tmux
+emits it as `ESC ] 0 ; <pane title> BEL` (the `title` feature's `tsl`), which sets the
+window title like OSC 2. A plain shell forwards its default pane title (the remote
+hostname). `allow-passthrough` is not enabled: arbitrary in-pane OSC still does not
+reach the local terminal. These options are server-global on the private socket, so the
+first attach by a 0.6.9 CLI upgrades every session on that profile; a client attached
+earlier gets the title capability on its next attach. The private server uses tmux 3.4-compatible
 stock-style root wheel/drag guards: an active pane/application mouse mode forwards
 `send-keys -M`; otherwise wheel/drag enters copy mode. Copy-mode wheel bindings select
 the pane under the pointer before scrolling, and drag release runs
@@ -118,6 +133,27 @@ the left; the active window in the window list; pane command, a tail-truncated c
 working directory, `COPY`/`PREFIX` state, and `%H:%M` on the right. No user config,
 plugin, external executable, or default shared-server option is required.
 
+### phi status titles inside a Devbox shell
+
+Forwarding only carries the titles a program paints. phi itself titles the pane
+`phi - <cwd>`, which carries no turn state; Forca's working/needs-input/done markers come
+from Forca's managed pi extension, which stays off unless Forca launched the pane
+(`ORCA_PANE_KEY`), so it never runs inside Devbox tmux. The phi extension
+`integrations/phi/devbox-phi-status/devbox-phi-status.ts` (a copy of Forca's painter with
+only the activation changed) runs when `TMUX` names a Devbox private server (socket
+basename `devbox-…`) and paints, through phi's own title API:
+
+| State | Pane title |
+|---|---|
+| working | `<braille frame> π - [<session> - ]<cwd>`, a new frame every 80 ms |
+| needs input | `π ! [<session> - ]<cwd>` (needs phi's `ui_prompt_start`/`ui_prompt_end` events) |
+| idle / done | `π - [<session> - ]<cwd>` |
+
+It registers under the pane key `ORCA_PANE_KEY`, else `devbox:<socket>:<TMUX_PANE>`, in the
+same process-wide owner registry as Forca's copy, so at most one painter runs per pane. It
+must be installed on the remote host (for example `~/.pi/agent/extensions/`); Devbox does
+not install it. Outside Devbox tmux and outside Forca it does nothing.
+
 ## Terminal host integration marker (OSC 9998)
 
 The local Devbox CLI emits an optional terminal host integration marker around an
@@ -129,6 +165,15 @@ the child exits, including signal and error paths, on a best-effort basis. On a 
 attempt, that detach marker is emitted when the SSH child exits, and a fresh attach marker
 is emitted before each retry. Hosts MUST tolerate detach → attach cycles for the same
 `sessionName`.
+
+Since 0.6.9 the sequence around a dropped connection (ssh exit 255) that the CLI retries is:
+
+```text
+attach → detach{reason:"connection-lost",exitCode:255} → state{state:"reconnecting",attempt:1,retryInMs:1000}
+       → attach → … (another detach/state pair per failed retry)
+       → detach{reason:"exit",exitCode:0}            (later clean exit or tmux detach)
+       → detach{reason:"exit",exitCode:255}          (instead, if the user abandons the wait with q/Esc/Ctrl-C)
+```
 
 Markers are emitted only when the local stdout is a TTY and
 `DEVBOX_TERMINAL_MARKERS` is not exactly `0`. They are never emitted for `--json`,
@@ -171,13 +216,21 @@ An attach payload has this key order and shape (optional fields are omitted):
 }
 ```
 
-The detach payload is:
+The detach payload (0.6.9; `reason` and `exitCode` are absent from CLIs <= 0.6.8, and
+`exitCode` is absent when the SSH child could not be spawned) is:
 
 ```json
-{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-2-emufix"}
+{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-2-emufix","reason":"connection-lost","exitCode":255}
 ```
 
-Field rules are strict. `v` is `1`, and `event` is `attach` or `detach`.
+The reconnect state payload (0.6.9), written as each reconnect wait starts:
+
+```json
+{"v":1,"event":"state","profileId":"roam","sessionName":"devbox-roam-2-emufix","state":"reconnecting","attempt":1,"retryInMs":1000}
+```
+
+Field rules are strict. `v` is `1`, and `event` is `attach`, `detach`, or (0.6.9)
+`state`.
 `profileId` matches `^[a-z0-9][a-z0-9-]{0,63}$`. `sessionName` is the canonical
 tmux name `devbox-<profile>-<id>[-<friendly>]` and is at most 128 characters;
 `sessionId` is a positive safe integer. `friendlyName`, when present, is at most 64
@@ -190,10 +243,30 @@ name when one is used and is omitted for legacy default-socket sessions. `cliVer
 is the local CLI version string. `sessionId`, `friendlyName`, `remoteCwd`,
 `tmuxSocket`, and `cliVersion` appear only in attach payloads as applicable.
 
+Detach `reason` says why the attach ended: `exit` when the SSH/tmux client exited 0
+(including a tmux detach and a session whose last shell exited) or the user abandoned a
+reconnect wait; `connection-lost` when SSH exited 255 and the CLI is about to retry;
+`error` for every other exit code, a spawn failure, and an exit 255 the CLI will not
+retry (`--no-reconnect`, `DEVBOX_SHELL_RECONNECT=0`, or non-TTY stdin/stderr). `exitCode`
+is the SSH child's integer exit code (the CLI's own exit code for an abandoned wait).
+State `state` is only `reconnecting`; `attempt` is the 1-based reconnect attempt about to
+run (the original attach is not counted) and `retryInMs` the scheduled wait in integer
+milliseconds (Enter retries sooner). Both are optional for hosts.
+
 ### Host handling
 
 A host may use the attach event to create a tab or badge and the detach event to clear
-it. Hosts must use the canonical `sessionName` as the stable identity and must not
+it. Hosts must ignore unknown events, unknown keys, and unknown values; that is what keeps
+0.6.9's additions invisible to older hosts. Forca before native devbox tabs (commit
+`571ef799b5`, `src/shared/devbox-attach-marker.ts`) returns null for any event other than
+`attach`/`detach` and copies only its known keys, so it drops `state` frames (the bytes
+are still consumed) and treats a 0.6.9 detach exactly like a 0.6.8 one; a second detach
+for a session it already cleared is a no-op there. Forca with native devbox tabs maps
+`detach{connection-lost}` and `state{reconnecting}` to a reconnecting tab,
+`detach{exit|error}` to a plain terminal, and a reason-less detach (CLI <= 0.6.8) to a
+provisional state it resolves with a process check. The devbox test
+`src/cli/shell-terminal-marker-forca.test.ts` parses every marker this CLI emits with
+copies of both Forca grammars. Hosts must use the canonical `sessionName` as the stable identity and must not
 infer a socket from that name. Marker delivery is advisory; a host must continue to
 work when markers are disabled, unavailable, or skipped because a field cannot be
 represented safely.
@@ -204,9 +277,13 @@ must ignore this field when it is absent or when running a version that does not
 ### Host-driven reconnect
 
 `devbox shell reconnect --all` shells out to the Forca CLI using
-`forca status --json`, `forca worktree current --json`, and
-`forca terminal create --worktree <selector> --command <text> --title <name> --json`. Devbox is consuming
-the host's CLI here; these calls are not a new Devbox contract surface. The local
+`forca status --json`, `forca worktree current --json`, `forca terminal list --json`, and
+`forca terminal create --worktree <selector> --command <text> --title <name> --json`.
+Since 0.6.9, a session that `forca terminal list --json` already reports on a terminal
+(`result.terminals[].devbox.profileId` + `.sessionName`, published by Forca builds with
+native devbox tabs) is not opened again: its row gets `status: "already-open"` and that
+terminal's `handle`. A Forca without the field, or a failing/unparseable list, reads as
+"none open" and changes nothing. Devbox is consuming the host's CLI here; these calls are not a new Devbox contract surface. The local
 `~/.local/state/devbox/shell-attach-history.json` file is internal attach history, and
 hosts must not read it or depend on its shape.
 

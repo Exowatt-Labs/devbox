@@ -22,6 +22,10 @@ export type DevboxShellReconnectOptions = {
   now?: () => number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   onSignal?: (handler: () => void) => () => void
+  /** Called as each reconnect wait starts; `attempt` is the 1-based retry about to run. */
+  onReconnectWait?: (wait: { attempt: number; retryInMs: number }) => void
+  /** Called once when the user abandons the reconnect wait. */
+  onAbandon?: () => void
 }
 
 export type DevboxShellReconnectOutcome = {
@@ -88,8 +92,10 @@ export async function runDevboxShellWithReconnect(
       delay = Math.min(initialDelayMs, maxDelayMs)
     }
     writeStderr(stderr, reconnectMessage(options.label, attempts, delay))
+    notify(() => options.onReconnectWait?.({ attempt: attempts, retryInMs: Math.round(delay) }))
     const waitOutcome = await waitForReconnect(stdin, delay, sleep, onSignal)
     if (waitOutcome === 'abandon') {
+      notify(() => options.onAbandon?.())
       writeStderr(stderr, "devbox: reconnect abandoned; run 'devbox shell resume' to pick this session up again.\n")
       return { exitCode: SSH_TRANSPORT_FAILURE_EXIT_CODE, attempts, reconnected: false, abandoned: true }
     }
@@ -114,6 +120,14 @@ function formatDelay(delay: number): string {
     return `${delay / 1_000}s`
   }
   return `${(delay / 1_000).toFixed(1).replace(/\.0$/u, '')}s`
+}
+
+function notify(callback: () => void): void {
+  try {
+    callback()
+  } catch {
+    // Host notifications are best effort; the reconnect loop must keep running.
+  }
 }
 
 function writeStderr(stderr: ReconnectStderr, message: string): void {

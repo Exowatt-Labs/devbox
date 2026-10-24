@@ -3,6 +3,7 @@ import {
   buildDevboxShellAttachCommandLine,
   createForcaTerminal,
   findForcaCli,
+  listForcaDevboxTerminals,
   probeForcaRuntime,
   resolveDevboxSelfCommand,
   resolveForcaWorktreeSelector,
@@ -37,7 +38,8 @@ export type DevboxShellReconnectAllPlanRow = {
 }
 
 type ReconnectAllResultRow = DevboxShellReconnectAllPlanRow & {
-  status: 'planned' | 'launched' | 'failed'
+  /** `already-open`: a Forca terminal is already attached to it (its handle is reported, no new tab). */
+  status: 'planned' | 'launched' | 'failed' | 'already-open'
   handle?: string
   error?: string
 }
@@ -141,7 +143,15 @@ export async function runDevboxShellReconnectAll(
   }
 
   base.worktreeSelector = await resolveForcaWorktreeSelector(run, binary, input.cwd, input.worktreeOverride)
+  // A tab mid-reconnect has no tmux client, so `attached` misses it; Forca knows the tab is there.
+  const open = await listForcaDevboxTerminals(run, binary, input.cwd)
   for (const row of forcaRows) {
+    const existing = open.find((terminal) => terminal.profileId === row.profileId && terminal.sessionName === row.sessionName)
+    if (existing !== undefined) {
+      row.status = 'already-open'
+      if (existing.handle !== undefined) {row.handle = existing.handle}
+      continue
+    }
     await launchRow(run, binary, base.worktreeSelector, input.cwd, row)
   }
   return base

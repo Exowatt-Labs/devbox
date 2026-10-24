@@ -245,6 +245,16 @@ describe('Devbox CLI format', () => {
     expect(rendered).toContain('TARGET')
     expect(rendered).toContain('term_2')
     expect(rendered).toContain('1 launched in Forca · 1 resumed here · 1 already attached')
+    expect(rendered).not.toContain('already open')
+
+    const deduped = formatDevboxStage({
+      profileId: 'roam',
+      dryRun: false,
+      rows: [{ id: 4, action: 'forca', status: 'already-open', handle: 'term_9', command: 'devbox shell 4 --profile roam' }]
+    }, 'reconnect-open', 'shell reconnect --all', { ...plain, width: 120 })
+    expect(deduped).toContain('already-open')
+    expect(deduped).toContain('term_9')
+    expect(deduped).toContain('0 launched in Forca · 0 resumed here · 0 already attached · 1 already open in Forca')
 
     const dryRun = formatDevboxStage({ profileId: 'roam', dryRun: true, rows: [] }, 'dry-key', 'shell reconnect --all', plain)
     expect(dryRun).toContain('Dry run — nothing launched. Re-run without --dry-run to open the tabs.')

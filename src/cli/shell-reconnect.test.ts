@@ -303,4 +303,37 @@ describe('devbox shell reconnect', () => {
     timer.pending[0]!.resolve()
     expect(await run).toMatchObject({ exitCode: 0, attempts: 2, reconnected: true })
   })
+
+  it('announces each reconnect wait and an abandon to the host, surviving a throwing callback', async () => {
+    const input = makeStdin()
+    const timer = makeSleep()
+    const waits: { attempt: number; retryInMs: number }[] = []
+    const onAbandon = vi.fn(() => { throw new Error('host hook failed') })
+    const run = runDevboxShellWithReconnect({
+      attempt: async () => 255,
+      label: 'shell #1 on felipe@host',
+      enabled: true,
+      stdin: input.stdin,
+      stderr: stderr(),
+      sleep: timer.sleep,
+      onReconnectWait: (wait) => { waits.push(wait); if (wait.attempt === 1) {throw new Error('host hook failed')} },
+      onAbandon
+    })
+    await flush()
+    timer.pending[0]!.resolve()
+    await flush()
+    expect(waits).toEqual([{ attempt: 1, retryInMs: 1_000 }, { attempt: 2, retryInMs: 2_000 }])
+    input.emit('q')
+    await expect(run).resolves.toMatchObject({ exitCode: 255, attempts: 2, abandoned: true })
+    expect(onAbandon).toHaveBeenCalledOnce()
+  })
+
+  it('does not announce a wait for a clean exit or a disabled reconnect', async () => {
+    const onReconnectWait = vi.fn()
+    for (const [exitCode, enabled] of [[0, true], [255, false]] as const) {
+      await runDevboxShellWithReconnect({ attempt: async () => exitCode, label: 'x', enabled, stdin: makeStdin().stdin, stderr: stderr(), onReconnectWait })
+    }
+    expect(onReconnectWait).not.toHaveBeenCalled()
+  })
 })
+

@@ -72,8 +72,13 @@ describe('docs/INTEROP.md contract', () => {
       'tmux -f /dev/null -L "$socket" set-option -g mouse on 2>/dev/null || tmux -f /dev/null -L "$socket" set-option -s mouse on',
       'tmux -f /dev/null -L "$socket" set-option -g history-limit 100000',
       'tmux -f /dev/null -L "$socket" set-option -g set-clipboard on',
-      "tmux -f /dev/null -L \"$socket\" set-option -g terminal-features 'clipboard'"
+      'tmux -f /dev/null -L "$socket" set-option -su terminal-features 2>/dev/null || true',
+      "tmux -f /dev/null -L \"$socket\" set-option -sa terminal-features 'xterm*:clipboard:ccolour:cstyle:focus:title' 2>/dev/null || true",
+      'tmux -f /dev/null -L "$socket" set-option -g set-titles on',
+      "tmux -f /dev/null -L \"$socket\" set-option -g set-titles-string '#{pane_title}'"
     ]))
+    expect(attach).not.toContain("terminal-features 'clipboard'")
+    expect(attach).not.toContain('allow-passthrough')
     expect(options.some((line) => line.includes('set-option -g history-limit 100000'))).toBe(true)
     expect(lines[newSessionIndex]).toBe(
       `  tmux -f /dev/null -L "$socket" new-session -d -s "$session" -c "$cwd" ${CREDENTIAL_SOURCE}`

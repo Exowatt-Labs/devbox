@@ -140,6 +140,42 @@ export async function createForcaTerminal(
   }
 }
 
+/** A Forca terminal already attached to a devbox session (Forca builds that publish `devbox`). */
+export type ForcaDevboxTerminal = { profileId: string; sessionName: string; handle?: string }
+
+/**
+ * Devbox sessions Forca already has a terminal for, from `terminal list --json`'s per-terminal
+ * `devbox` field. Older Forca builds have no such field, and any failure reads as "none", so
+ * this never blocks or changes a reconnect against them.
+ */
+export async function listForcaDevboxTerminals(
+  run: ForcaCommandRunner,
+  binary: string,
+  cwd?: string
+): Promise<ForcaDevboxTerminal[]> {
+  try {
+    const result = await run(binary, ['terminal', 'list', '--json'], cwd === undefined ? undefined : { cwd })
+    if (result.exitCode !== 0) {return []}
+    const parsed = parseJson(result.stdout)
+    const envelope = parsed.ok ? asRecord(parsed.value) : undefined
+    const terminals = asRecord(envelope?.result)?.terminals
+    if (envelope?.ok !== true || !Array.isArray(terminals)) {return []}
+    return terminals.flatMap((value) => {
+      const terminal = asRecord(value)
+      const devbox = asRecord(terminal?.devbox)
+      // The documented shape is flat; tolerate a published state object `{identity: {...}}` too.
+      const identity = typeof devbox?.sessionName === 'string' ? devbox : asRecord(devbox?.identity)
+      const profileId = identity?.profileId
+      const sessionName = identity?.sessionName
+      if (typeof profileId !== 'string' || typeof sessionName !== 'string') {return []}
+      const handle = terminal?.handle
+      return [{ profileId, sessionName, ...(typeof handle === 'string' ? { handle } : {}) }]
+    })
+  } catch {
+    return []
+  }
+}
+
 export function quoteForPosixShell(argv: readonly string[]): string {
   return argv.map((token) => {
     if (token.length > 0 && SAFE_POSIX_TOKEN.test(token)) {return token}

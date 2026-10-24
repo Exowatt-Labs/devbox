@@ -71,7 +71,12 @@ describe('devbox shell session names and remote argv', () => {
     expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g mouse on')
     expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g history-limit 100000')
     expect(attach).toContain('set-option -g set-clipboard on')
-    expect(attach).toContain("set-option -g terminal-features 'clipboard'")
+    expect(attach).not.toContain("terminal-features 'clipboard'")
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -su terminal-features 2>/dev/null || true')
+    expect(attach).toContain(`tmux -f /dev/null -L "$socket" set-option -sa terminal-features 'xterm*:clipboard:ccolour:cstyle:focus:title' 2>/dev/null || true`)
+    expect(attach).toContain('tmux -f /dev/null -L "$socket" set-option -g set-titles on')
+    expect(attach).toContain(`tmux -f /dev/null -L "$socket" set-option -g set-titles-string '#{pane_title}'`)
+    expect(attach).not.toContain('allow-passthrough')
     expect(attach).not.toContain('extended-keys-format')
     expect(attach).toContain("bind-key -n WheelUpPane if-shell -F '#{||:#{pane_in_mode},#{mouse_any_flag}}'")
     expect(attach).toContain("bind-key -n MouseDrag1Pane if-shell")
@@ -481,7 +486,7 @@ describe('shell reconnect and attach history integration', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     await resumeDevboxShell('roam', '/remote', undefined, runner, endpoint, attachHistory, undefined, undefined, false, { reconnect: false })
     expect(stderr).toHaveBeenCalledWith('devbox: resuming most recent shell #3 (hypervansys) — last used from this machine\n')
-    expect(run).toHaveBeenCalledWith(endpoint, expect.stringContaining("session='devbox-roam-3-hypervansys'"), expect.anything(), { terminalMarkers: false })
+    expect(run).toHaveBeenCalledWith(endpoint, expect.stringContaining("session='devbox-roam-3-hypervansys'"), expect.anything(), { terminalMarkers: false, reconnect: false })
     run.mockRestore()
     stderr.mockRestore()
   })
@@ -508,8 +513,21 @@ describe('terminal host integration marker shell lifecycle', () => {
     expect(run).toHaveBeenCalledOnce()
     expect(writes).toEqual([
       '\u001b]9998;devbox-terminal;{"v":1,"event":"attach","profileId":"roam","sessionId":1,"sessionName":"devbox-roam-1","host":"host.example","port":22,"username":"felipe","program":"shell","cliVersion":"0.2.15"}\u0007',
-      '\u001b]9998;devbox-terminal;{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-1"}\u0007'
+      '\u001b]9998;devbox-terminal;{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-1","reason":"error","exitCode":17}\u0007'
     ])
+  })
+
+  it.each([
+    [0, false, '"reason":"exit","exitCode":0'],
+    [0, true, '"reason":"exit","exitCode":0'],
+    [255, true, '"reason":"connection-lost","exitCode":255'],
+    [255, false, '"reason":"error","exitCode":255'],
+    [130, true, '"reason":"error","exitCode":130']
+  ])('says why the attach ended: exit %i with reconnect=%s', async (exitCode, reconnect, expected) => {
+    const writes: string[] = []
+    const stream = { isTTY: true, write: vi.fn((chunk: string) => { writes.push(chunk); return true }) }
+    await runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, { stream, env: {}, reconnect, run: vi.fn(async () => exitCode) })
+    expect(writes[1]).toBe(`\u001b]9998;devbox-terminal;{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-1",${expected}}\u0007`)
   })
 
   it('writes detach even when the interactive SSH runner rejects', async () => {
@@ -517,7 +535,7 @@ describe('terminal host integration marker shell lifecycle', () => {
     const stream = { isTTY: true, write: vi.fn((chunk: string) => { writes.push(chunk); return true }) }
     const run = vi.fn(async () => { throw new Error('spawn failed') })
     await expect(runDevboxShellInteractive(endpoint, 'exec tmux attach', attachInput, { stream, env: {}, run })).rejects.toThrow('spawn failed')
-    expect(writes[1]).toContain('"event":"detach"')
+    expect(writes[1]).toBe('\u001b]9998;devbox-terminal;{"v":1,"event":"detach","profileId":"roam","sessionName":"devbox-roam-1","reason":"error"}\u0007')
   })
 
   it('passes remote forwards through the interactive SSH seam', async () => {

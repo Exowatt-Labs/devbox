@@ -54,7 +54,9 @@ function reconnectAllFooter(rows: readonly FormatRecord[]): string {
   const launched = rows.filter((row) => row.status === 'launched').length
   const resumed = rows.filter((row) => row.action === 'here' && row.status !== 'failed').length
   const attached = rows.filter((row) => row.action === 'skip-attached').length
-  return `${launched} launched in Forca · ${resumed} resumed here · ${attached} already attached`
+  const open = rows.filter((row) => row.status === 'already-open').length
+  const openText = open === 0 ? '' : ` · ${open} already open in Forca`
+  return `${launched} launched in Forca · ${resumed} resumed here · ${attached} already attached${openText}`
 }
 
 function asRecord(value: unknown): FormatRecord {

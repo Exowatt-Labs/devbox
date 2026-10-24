@@ -905,8 +905,9 @@ The legacy `--name`, `--list`, and `--kill <id-or-name>` flags remain accepted a
 aliases.
 
 The private server enables tmux 3.4 extended keys (without `extended-keys-format`),
-mouse mode, a 100,000-line history limit, `set-clipboard on`, and the `clipboard`
-terminal feature before panes are created. Root wheel/drag guards forward mouse events
+mouse mode, a 100,000-line history limit, `set-clipboard on`, tmux's stock terminal
+features (pinning `xterm*:clipboard:ccolour:cstyle:focus:title`), and pane-title
+forwarding (`set-titles on`, `set-titles-string '#{pane_title}'`) before panes are created. Root wheel/drag guards forward mouse events
 when pane/application mouse mode is active and otherwise enter copy mode. Copy-mode
 wheel bindings select the pointer's pane before scrolling; drag release copies and
 cancels. Normal keyboard and middle-click paste bindings remain stock. The plugin-free
