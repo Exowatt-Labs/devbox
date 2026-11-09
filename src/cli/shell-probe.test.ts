@@ -105,6 +105,59 @@ describe('shell probe budget', () => {
       .resolves.toBe('done')
     expect(waking).toEqual(['stopped, asking it to start'])
   })
+
+  const wakeBudget = { connectTimeoutMs: 1_000, capMs: 30, wakeCapMs: 60 }
+  const stuck = (lines: string[]) => fakeSpawn((child) => { child.stderr.emit('data', Buffer.from(lines.map((line) => `${line}\n`).join(''))) })
+
+  it('says the box is running but ssh is not answering when the proxy last said so', async () => {
+    const fake = stuck(['devbox: running at 13.222.170.121, waiting for ssh...', 'devbox:   info from the server'])
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', wakeBudget, {}, fake.spawn)).rejects.toMatchObject({
+      reason: 'timeout',
+      message: expect.stringMatching(/^box running but ssh not answering after 0\.\d s \(devbox: running at 13\.222\.170\.121, waiting for ssh\)$/u)
+    })
+  })
+
+  it('says the box is still waking, with the last proxy line', async () => {
+    const fake = stuck(['devbox: stopped, asking it to start...', 'devbox: booting...'])
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', wakeBudget, {}, fake.spawn)).rejects.toMatchObject({
+      reason: 'timeout',
+      message: expect.stringMatching(/^box still waking after 0\.\d s \(devbox: booting\)$/u)
+    })
+  })
+
+  it('prefers a devbox CLI 13 hint line and never treats it as waking', async () => {
+    const waking: string[] = []
+    const offHint = 'devbox: Tailscale is off on this computer (turn it on in the menu bar); using the public address, which the office firewall may block'
+    const started = Date.now()
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', { connectTimeoutMs: 1_000, capMs: 30, wakeCapMs: 5_000 }, { onWaking: (m) => waking.push(m) }, stuck([offHint]).spawn))
+      .rejects.toMatchObject({ reason: 'timeout', message: expect.stringMatching(/^no answer within 0\.\d s \(devbox: Tailscale is off on this computer/u) })
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(waking).toEqual([])
+
+    const firewall = 'devbox: 1.2.3.4:22 does not answer from this network. In the office, the firewall blocks bursts of SSH for ~8 min; Tailscale avoids it. Diagnose: devbox doctor'
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', wakeBudget, {}, stuck(['devbox: running at 1.2.3.4, waiting for ssh...', firewall]).spawn))
+      .rejects.toMatchObject({ message: expect.stringMatching(/^box running but ssh not answering after 0\.\d s \(devbox: 1\.2\.3\.4:22 does not answer.*devbox doctor\)$/u) })
+  })
+
+  it('treats the Tailscale self-heal line as waking', async () => {
+    const waking: string[] = []
+    const fake = fakeSpawn((child) => {
+      child.stderr.emit('data', Buffer.from('devbox: Tailscale was off on this computer; started it again (set DEVBOX_TAILSCALE_HEAL=0 in ~/.config/devbox/config to stop this)\n'))
+      setTimeout(() => { child.stdout.emit('data', Buffer.from('done')); child.emit('close', 0) }, 80)
+    })
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', { connectTimeoutMs: 1_000, capMs: 30, wakeCapMs: 1_000 }, { onWaking: (m) => waking.push(m) }, fake.spawn))
+      .resolves.toBe('done')
+    expect(waking).toHaveLength(1)
+  })
+
+  it('adds the proxy line to an ssh connect timeout through the proxy', async () => {
+    const fake = fakeSpawn((child) => {
+      child.stderr.emit('data', Buffer.from('devbox: running at 1.2.3.4, waiting for ssh...\nConnection to UNKNOWN port 65535 timed out\n'))
+      child.emit('close', 255)
+    })
+    await expect(runDevboxShellProbe({ endpoint, local: false }, 'true', { connectTimeoutMs: 20_000, capMs: 1_000, wakeCapMs: 1_000 }, {}, fake.spawn))
+      .rejects.toMatchObject({ reason: 'connect-timeout', message: 'connect timed out after 20.0 s (devbox: running at 1.2.3.4, waiting for ssh)' })
+  })
 })
 
 describe('unreachable host memory', () => {

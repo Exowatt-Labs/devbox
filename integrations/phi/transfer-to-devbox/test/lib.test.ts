@@ -23,6 +23,16 @@ import {
   uniqueShellName,
   versionAtLeast
 } from '../lib.ts'
+import {
+  classifySshFailure,
+  doctorSupported,
+  lastProxyLine,
+  parseDoctor,
+  parseVerdict,
+  sshFailureText,
+  syncVerdict,
+  unreachableMessage
+} from '../diagnose.ts'
 
 test('db version parsing and gate', () => {
   assert.deepEqual(parseDbVersion('devbox 0.6.8 (previously devbox 0.1.8)'), [0, 6, 8])
@@ -150,4 +160,99 @@ test('pane closer waits for the pid and then closes the pane', () => {
   const script = buildPaneCloserScript({ pid: 999_999_9, forca: '/bin/echo', terminal: 'term_x', maxWaitSeconds: 1 })
   const out = execFileSync('/bin/sh', ['-c', script]).toString().trim()
   assert.equal(out, 'terminal close --terminal term_x --json')
+})
+
+// Real `db sync --device aws --wake --plain` stderr (Devbox 0.6.9, 2026-11-09; same lines without --wake).
+const SYNCED = `2026-11-09T17:50:42Z  db sync · 1 machine (aws) · 3 lanes
+2026-11-09T17:50:42Z  aws  checking
+2026-11-09T17:50:48Z  aws  scanning
+2026-11-09T17:50:49Z  aws  phi sessions ~/.pi/agent/session-sync: synced
+2026-11-09T17:51:22Z  aws  workspace ~/exowatt: synced
+2026-11-09T17:51:24Z  aws  synced in 0:42 (2 files · 77 MB, 81 problems)
+2026-11-09T17:51:24Z  1 synced in 0:42
+`
+// The Nov 9 incident: db sync exits 0 although it skipped the device.
+const SKIPPED = `2026-11-09T15:02:00Z  db sync · 1 machine (aws) · 3 lanes
+2026-11-09T15:02:00Z  aws  checking
+2026-11-09T15:02:20Z  aws  skipped: unreachable (box still waking after 20.0 s)
+2026-11-09T15:02:20Z  1 skipped in 0:20
+`
+
+test('db sync verdict for the device: synced, skipped (exit 0), failed, unknown', () => {
+  assert.deepEqual(syncVerdict(SYNCED, 'aws'), { state: 'synced', detail: 'in 0:42 (2 files · 77 MB, 81 problems)' })
+  assert.deepEqual(syncVerdict(SKIPPED, 'aws'), { state: 'skipped', detail: 'unreachable (box still waking after 20.0 s)' })
+  assert.deepEqual(syncVerdict('2026-11-09T15:02:20Z  aws  failed after 0:42: mutagen resume failed\n', 'aws'), { state: 'failed', detail: 'after 0:42: mutagen resume failed' })
+  assert.equal(syncVerdict('2026-11-09T15:02:20Z  db sync · nothing to sync\n', 'aws').state, 'unknown')
+  assert.equal(syncVerdict(SYNCED, 'macmini').state, 'unknown')
+  // A lane line or another machine whose name merely starts with the device is not the verdict.
+  assert.equal(syncVerdict('aws  phi sessions ~/x: synced\naws2  skipped: stopped\n', 'aws').state, 'unknown')
+  assert.equal(syncVerdict('macXmini  skipped: stopped\n', 'mac.mini').state, 'unknown')
+  assert.equal(syncVerdict('mac.mini    skipped: stopped\n', 'mac.mini').state, 'skipped')
+})
+
+const INCIDENT = { code: 255, timedOut: false, stderr: 'devbox: running at 13.222.170.121, waiting for ssh...\nConnection to UNKNOWN port 65535 timed out\n' }
+
+test('ssh failures: connection-level vs auth / host key / other', () => {
+  assert.equal(classifySshFailure(INCIDENT), 'connection')
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: 'ssh: connect to host 100.1.1.1 port 22: Connection refused\n' }), 'connection')
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: 'ssh: connect to host 100.1.1.1 port 22: No route to host\n' }), 'connection')
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: 'kex_exchange_identification: read: Connection reset by peer\n' }), 'connection')
+  assert.equal(classifySshFailure({ code: null, timedOut: true, stderr: '' }), 'connection')
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: 'farce@devbox: Permission denied (publickey).\n' }), 'auth')
+  const changed = '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n'
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: changed }), 'hostkey')
+  assert.equal(classifySshFailure({ code: 255, timedOut: false, stderr: 'devbox: your devbox token was rejected\n' }), 'other')
+  assert.equal(classifySshFailure({ code: 1, timedOut: false, stderr: 'sh: 1: oops: not found\n' }), 'other')
+})
+
+test('ssh failures in plain words, with the last proxy line (a hint wins)', () => {
+  assert.equal(sshFailureText(INCIDENT, 'devbox'), 'ssh to devbox timed out before the box answered (through the devbox proxy) (devbox: running at 13.222.170.121, waiting for ssh)')
+  const hint = 'devbox: 13.222.170.121:22 does not answer from this network. In the office, the firewall blocks bursts of SSH for ~8 min; Tailscale avoids it. Diagnose: devbox doctor'
+  const withHint = { ...INCIDENT, stderr: `devbox: running at 13.222.170.121, waiting for ssh...\n${hint}\ndevbox:   server info\nConnection to UNKNOWN port 65535 timed out\n` }
+  assert.equal(lastProxyLine(withHint.stderr), hint)
+  assert.ok(sshFailureText(withHint, 'devbox').endsWith(`(${hint})`))
+  assert.equal(lastProxyLine('no proxy here'), undefined)
+  const changed = { code: 255, timedOut: false, stderr: 'Host key verification failed.\n' }
+  assert.equal(sshFailureText(changed, 'devbox'), 'the devbox host key changed; run devbox reset-hostkey')
+  assert.equal(sshFailureText(changed, 'devbox-extra'), 'the devbox host key changed; run devbox --box extra reset-hostkey')
+  const denied = { code: 255, timedOut: false, stderr: 'farce@devbox: Permission denied (publickey).\n' }
+  assert.equal(sshFailureText(denied, 'devbox'), 'ssh key not accepted; run devbox key, then devbox restart')
+  assert.equal(sshFailureText(denied, '100.1.1.1'), 'ssh key not accepted by 100.1.1.1')
+  assert.equal(sshFailureText({ code: 255, timedOut: false, stderr: 'ssh: connect to host 100.1.1.1 port 22: Connection refused\n' }, '100.1.1.1'), 'ssh to 100.1.1.1 failed: connect to host 100.1.1.1 port 22: Connection refused')
+  assert.equal(sshFailureText({ code: 255, timedOut: false, stderr: 'devbox: your devbox token was rejected\n' }, 'devbox'), 'ssh to devbox failed: exit 255 (devbox: your devbox token was rejected)')
+})
+
+const DOCTOR = `ok    cli: devbox CLI 13
+FAIL  tailscale: Tailscale is not running on this computer.
+      fix: open the Tailscale app (or: devbox doctor --fix)
+warn  ssh-burst: the office firewall may block SSH bursts
+      fix: use Tailscale
+ok    ssh: devbox answers
+devbox doctor: 2 problem(s)
+`
+
+test('devbox doctor: support detection and output parsing', () => {
+  assert.equal(doctorSupported('  devbox doctor [--fix]   check this computer\n  devbox proxy   used by ~/.ssh/config\n'), true)
+  assert.equal(doctorSupported('  devbox status   state\n  devbox proxy   used by ~/.ssh/config\n'), false)
+  assert.equal(doctorSupported('Commands:\n  doctor  Diagnose a Devbox profile\n'), false)
+  const checks = parseDoctor(DOCTOR)
+  assert.deepEqual(checks.map((c) => [c.level, c.check]), [['ok', 'cli'], ['FAIL', 'tailscale'], ['warn', 'ssh-burst'], ['ok', 'ssh']])
+  assert.equal(checks[1]?.detail, 'Tailscale is not running on this computer.')
+  assert.equal(checks[1]?.fix, 'open the Tailscale app (or: devbox doctor --fix)')
+  assert.equal(checks[0]?.fix, undefined)
+  assert.deepEqual(parseDoctor('devbox doctor: all good\n'), [])
+})
+
+test('unreachable messages: doctor problem + fix, nothing found, no doctor', () => {
+  const base = { device: 'aws', host: 'devbox', reason: 'db sync skipped it: unreachable (box still waking after 20.0 s)' }
+  assert.equal(unreachableMessage({ ...base, doctor: parseDoctor(DOCTOR) }), "Can't reach the devbox (tailscale): Tailscale is not running on this computer. Fix: open the Tailscale app (or: devbox doctor --fix)")
+  assert.equal(unreachableMessage({ ...base, doctor: parseDoctor('warn  ssh-burst: blocked\n') }), "Can't reach the devbox (ssh-burst): blocked.")
+  assert.equal(unreachableMessage({ ...base, doctor: parseDoctor('ok    ssh: fine\n') }), `The devbox did not answer (${base.reason}); devbox doctor found nothing to fix. Try again in a minute.`)
+  assert.equal(unreachableMessage(base), `The devbox did not answer (${base.reason}). Try: devbox update && devbox doctor`)
+  assert.equal(unreachableMessage({ ...base, host: 'devbox-extra' }), `The devbox did not answer (${base.reason}). Try: devbox update && devbox --box extra doctor`)
+  assert.equal(unreachableMessage({ ...base, device: 'macmini', host: '100.1.1.1' }), `macmini did not answer (${base.reason}).`)
+  const verdict = parseVerdict(`${DOCTOR}verdict: The box is running, but Tailscale is off. Fix: turn on Tailscale or wait.\ndevbox doctor: 1 problem(s)\n`)
+  assert.equal(verdict, 'The box is running, but Tailscale is off. Fix: turn on Tailscale or wait.')
+  assert.equal(unreachableMessage({ ...base, doctor: parseDoctor(DOCTOR), ...(verdict === undefined ? {} : { verdict }) }), `Can't reach the devbox: ${verdict ?? ''}`)
+  assert.equal(parseVerdict('devbox doctor: all good\n'), undefined)
 })

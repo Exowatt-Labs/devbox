@@ -44,6 +44,14 @@ export class DevboxShellProbeError extends Error {
 }
 
 const WAKE_LINE = /^devbox:\s+(.+?)(?:\.\.\.)?\s*$/u
+/**
+ * devbox CLI 13 proxy hints ("Tailscale is off ...", "... Diagnose: devbox doctor") explain a
+ * failure; they are not a power transition, so they never extend the deadline. Every other
+ * `devbox:` line (including "Tailscale was off ...; started it again") counts as waking.
+ */
+const HINT_LINE = /Tailscale is off|devbox doctor/u
+/** Indented `devbox:   <info>` lines add detail to the state line before them. */
+const INFO_LINE = /^devbox:\s{2,}/u
 
 export function runDevboxShellProbe(
   target: DevboxShellProbeTarget,
@@ -62,6 +70,9 @@ export function runDevboxShellProbe(
     let stdout = ''
     let stderr = ''
     let waking = false
+    /** Last proxy state line (`devbox: running at <ip>, waiting for ssh...`) and last hint line. */
+    let stateLine: string | undefined
+    let hintLine: string | undefined
     let settled = false
     let timer = setTimeout(onDeadline, budget.capMs)
     function finish(error: Error | null): void {
@@ -77,15 +88,27 @@ export function runDevboxShellProbe(
     }
     function onDeadline(): void {
       const seconds = formatSeconds(Date.now() - started)
-      finish(new DevboxShellProbeError(waking ? `box still waking after ${seconds}` : `no answer within ${seconds}`, 'timeout'))
+      const head = !waking
+        ? `no answer within ${seconds}`
+        : stateLine !== undefined && /running at/u.test(stateLine)
+          ? `box running but ssh not answering after ${seconds}`
+          : `box still waking after ${seconds}`
+      finish(new DevboxShellProbeError(withProxyNote(head, hintLine ?? stateLine), 'timeout'))
     }
     child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
     child.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8')
       stderr += text
-      for (const line of text.split(/\r?\n/u)) {
-        const match = WAKE_LINE.exec(line.trim())
-        if (match === null || stdout.length > 0) {continue}
+      for (const raw of text.split(/\r?\n/u)) {
+        const line = raw.trim()
+        const match = WAKE_LINE.exec(line)
+        if (match === null) {continue}
+        if (HINT_LINE.test(line)) {
+          hintLine = line
+          continue
+        }
+        if (!INFO_LINE.test(line)) {stateLine = line}
+        if (stdout.length > 0) {continue}
         if (!waking) {
           waking = true
           clearTimeout(timer)
@@ -100,21 +123,27 @@ export function runDevboxShellProbe(
         finish(null)
         return
       }
-      finish(classifyFailure(code, stderr, budget))
+      finish(classifyFailure(code, stderr, budget, hintLine ?? stateLine))
     })
   })
 }
 
-function classifyFailure(code: number | null, stderr: string, budget: DevboxShellProbeBudget): DevboxShellProbeError {
+function classifyFailure(code: number | null, stderr: string, budget: DevboxShellProbeBudget, proxyLine: string | undefined): DevboxShellProbeError {
   const lines = stderr.split(/\r?\n/u).map((line) => line.trim()).filter((line) => line.length > 0 && !line.startsWith('Warning: Permanently added'))
   const last = lines.at(-1) ?? ''
   if (code === 255) {
     if (/timed out/iu.test(stderr)) {
-      return new DevboxShellProbeError(`connect timed out after ${formatSeconds(budget.connectTimeoutMs)}`, 'connect-timeout')
+      return new DevboxShellProbeError(withProxyNote(`connect timed out after ${formatSeconds(budget.connectTimeoutMs)}`, proxyLine), 'connect-timeout')
     }
-    return new DevboxShellProbeError(last.replace(/^ssh:\s*/u, '') || 'ssh connection failed', 'unreachable')
+    const sshLast = lines.findLast((line) => !WAKE_LINE.test(line)) ?? ''
+    return new DevboxShellProbeError(withProxyNote(sshLast.replace(/^ssh:\s*/u, '') || 'ssh connection failed', proxyLine), 'unreachable')
   }
   return new DevboxShellProbeError(`remote probe failed (exit ${code ?? 'signal'})${last ? `: ${last}` : ''}`, 'failed')
+}
+
+/** `message (devbox: <last proxy line>)`: the proxy's own words say why ssh never answered. */
+function withProxyNote(message: string, proxyLine: string | undefined): string {
+  return proxyLine === undefined ? message : `${message} (${proxyLine.replace(/\.\.\.$/u, '')})`
 }
 
 export function formatSeconds(ms: number): string {

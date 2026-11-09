@@ -104,6 +104,27 @@ export function run(command: string, args: readonly string[], options: RunOption
   })
 }
 
+/** Thrown when the user pressed Esc; the transfer stops (rolling back what it started). */
+export class Cancelled extends Error {}
+
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Cancelled())
+      return
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(new Cancelled())
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** Absolute path of an executable on PATH (plus the usual user/brew bins), or undefined. */
 export function which(name: string): string | undefined {
   const dirs = [

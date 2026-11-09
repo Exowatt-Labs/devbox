@@ -27,7 +27,7 @@ on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke
 
 ## Cut a release
 
-The next release is Devbox `0.6.9`. The latest published release and tag are `v0.6.8`.
+The next release is Devbox `0.6.10`. The latest published release and tag are `v0.6.9`.
 The release number must advance from the latest published tag, not be chosen by blindly
 incrementing or trusting `package.json`.
 
@@ -38,10 +38,33 @@ GitHub state:
 gh release view --repo Exowatt-Labs/devbox --json tagName --jq .tagName
 ```
 
-For this cut it must report `v0.6.8`. If it reports a newer tag, stop and recalculate
+For this cut it must report `v0.6.9`. If it reports a newer tag, stop and recalculate
 the next version from that tag. Set both `package.json` and `src/cli/version.ts` to
-`0.6.9`; the package value alone is not enough because the binary's `--version` output
+`0.6.10`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
+
+### Devbox 0.6.10 release notes
+
+- **Probe timeouts say what the proxy last said.** A `db sync` / `db shell ls` probe that
+  ran out of time behind `devbox proxy` always read `box still waking after N s`, even when
+  the proxy had reported `running at <ip>, waiting for ssh` (the box was up; ssh just did
+  not answer, e.g. the office firewall blocking SSH bursts). It now says
+  `box running but ssh not answering after N s (devbox: running at <ip>, waiting for ssh)`
+  or `box still waking after N s (devbox: <last proxy line>)`, and ssh connect failures
+  carry the same note. Reason codes are unchanged.
+- **devbox CLI 13 proxy hints.** Lines mentioning `Tailscale is off` or `devbox doctor` are
+  explanations, not a power transition: they no longer extend the probe deadline, and they
+  are preferred in the message above. Every other `devbox:` line (including the Tailscale
+  self-heal `started it again`) still counts as waking.
+- **phi `/transfer-to-devbox` heals instead of failing on ssh's raw text** (hub bundle
+  `farce/transfer-to-devbox` v2). It reads `db sync --plain`'s per-device line, so a
+  skipped device (exit 0) is treated as unreachable instead of failing later with
+  `Connection to UNKNOWN port 65535 timed out`; a connection-level ssh probe failure is
+  retried after 5 s and 10 s; an unreachable AWS devbox gets one `devbox doctor --fix`
+  (devbox CLI 13+) and one more sync + probe; what is left is reported from doctor's first
+  problem and its fix. ssh errors are translated (timeout through the proxy, changed host
+  key → `devbox reset-hostkey`, refused key → `devbox key` + `devbox restart`). Its
+  `node --test` suite now runs inside `pnpm test`.
 
 ### Devbox 0.6.9 release notes
 

@@ -20,7 +20,10 @@ import {
   versionAtLeast,
   type DbDevice
 } from './lib.ts'
-import { failureText, run, which } from './run.ts'
+import { createReach } from './reach.ts'
+import { Cancelled, failureText, run, sleep, which } from './run.ts'
+
+export { Cancelled } from './run.ts'
 
 export const DEFAULT_LAUNCHER = 'opus'
 export const CONFIRM_TIMEOUT_MS = 150_000
@@ -37,8 +40,6 @@ export type Progress = {
   done(message: string): void
   signal: AbortSignal
 }
-
-export class Cancelled extends Error {}
 
 export type TransferInput = {
   sessionFile: string
@@ -80,7 +81,8 @@ export async function transfer(input: TransferInput, progress: Progress): Promis
   const device = picked
   progress.done(`db ${version.join('.')} · device ${device.device} (${device.username}@${device.host})`)
 
-  // 2. Sync + verify (one re-sync when the devbox copy is behind or the local file moved).
+  // 2. Sync + verify (one re-sync when the devbox copy is behind or the local file moved);
+  //    an unreachable device gets probe retries and one `devbox doctor --fix` (reach.ts).
   const home = homedir()
   const sessionRel = homeRelative(input.sessionFile, home)
   const cwdRel = homeRelative(input.cwd, home)
@@ -88,28 +90,14 @@ export async function transfer(input: TransferInput, progress: Progress): Promis
   let note: string | undefined
   let probe: ReturnType<typeof parseProbe> | undefined
   let local: { size: number; sha: string } | undefined
+  const reach = createReach(db, device, progress)
   for (let attempt = 1; attempt <= 2; attempt++) {
     local = await fileDigest(input.sessionFile)
     check()
-    progress.step(attempt === 1 ? 'db sync (workspace + phi transcripts)…' : 'db sync again…')
-    const sync = await run(db, ['sync', '--device', device.device, '--wake', '--plain'], {
-      timeoutMs: 20 * 60_000,
-      signal,
-      onLine: (line) => progress.step(`db sync · ${line.replace(/^\S+Z\s+/u, '')}`)
-    })
-    check()
-    if (sync.code !== 0) {return { kind: 'failed', message: `db sync failed: ${failureText(sync)}` }}
-    progress.done(attempt === 1 ? 'db sync' : 'db sync (retry)')
-
-    progress.step(`Verifying the transcript on ${device.device}…`)
-    const probeRun = await run('ssh', [...sshArgs(device), 'sh', '-s'], {
-      timeoutMs: 60_000,
-      signal,
-      input: buildProbeScript({ sessionFile: input.sessionFile, ...(sessionRel === undefined ? {} : { sessionRel }), cwd: input.cwd, ...(cwdRel === undefined ? {} : { cwdRel }), launcher })
-    })
-    check()
-    if (probeRun.code !== 0) {return { kind: 'failed', message: `ssh ${device.username}@${device.host} failed: ${failureText(probeRun)}` }}
-    probe = parseProbe(probeRun.stdout)
+    const script = buildProbeScript({ sessionFile: input.sessionFile, ...(sessionRel === undefined ? {} : { sessionRel }), cwd: input.cwd, ...(cwdRel === undefined ? {} : { cwdRel }), launcher })
+    const reached = await reach(attempt === 1 ? 'db sync (workspace + phi transcripts)' : 'db sync again', script)
+    if (reached.kind === 'failed') {return reached}
+    probe = parseProbe(reached.stdout)
     const state = compareCopies(local, probe)
     const after = await fileDigest(input.sessionFile)
     const movedLocally = after.sha !== local.sha
@@ -189,11 +177,6 @@ export async function rollback(forca: string, split: string, db: string, name: s
   await run(db, ['shell', 'rm', name, '--device', device], { timeoutMs: 30_000 })
 }
 
-function sshArgs(device: DbDevice): string[] {
-  const target = device.username.length > 0 ? `${device.username}@${device.host}` : device.host
-  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-p', String(device.port), target]
-}
-
 function readSplitHandle(json: unknown): string | undefined {
   if (typeof json !== 'object' || json === null) {return undefined}
   const result = (json as { result?: { split?: { handle?: unknown } } }).result
@@ -224,24 +207,6 @@ function safeJson(text: string): unknown {
   } catch {
     return undefined
   }
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new Cancelled())
-      return
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    const onAbort = (): void => {
-      clearTimeout(timer)
-      reject(new Cancelled())
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
 }
 
 function formatBytes(bytes: number): string {
