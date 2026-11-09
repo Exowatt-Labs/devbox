@@ -1,0 +1,35 @@
+# Roadrunner release (Woodpecker + Dagger, https://cicd.apps.exowatt.com): a pushed v* tag
+# publishes the GitHub Release (contract: docs/RELEASE.md). No GitHub Actions.
+# verify: the CI checks (as ci.yaml). build: config/scripts/release.sh on the engine VM (Linux
+# x64): all four Node SEA executables, the darwin ones cross-built and ad-hoc signed with
+# rcodesign. publish: gh release create as exowatt-woodpecker-bot (repo secret
+# github_release_token, tag events only).
+# `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
+labels:
+  tier: "0"
+when:
+  - event: tag
+    ref: refs/tags/v*
+steps:
+  - name: verify
+    image: bash
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.9.0 pnpm --src=. --repo=devbox --node=24 --apt=procps --git-index
+        --scripts=typecheck,test,lint,check:max-lines-ratchet,check:devbox-requirements
+        --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache
+        --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+  - name: build
+    image: bash
+    commands:
+      - bash config/scripts/release.sh build "$$CI_COMMIT_TAG"
+  - name: publish
+    image: bash
+    environment:
+      GH_TOKEN:
+        from_secret: github_release_token
+    commands:
+      - bash config/scripts/release.sh publish "$$CI_COMMIT_TAG"

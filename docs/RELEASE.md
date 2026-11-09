@@ -1,9 +1,9 @@
 # Devbox releases
 
-Devbox uses a tag-driven GitHub Releases workflow in the private
-`Exowatt-Labs/devbox` repository. GitHub Actions validates the repository, builds a
-Node 24 SEA executable on each supported runner, packages each executable, writes a
-checksum manifest, and publishes one release for the tag.
+Devbox releases are tag-driven GitHub Releases in the private `Exowatt-Labs/devbox`
+repository, built and published by **Roadrunner** (`.woodpecker/release.yaml`; never GitHub
+Actions). A pushed `v*` tag runs the CI checks, builds a Node 24 SEA executable for every
+target, packages each one, writes a checksum manifest, and publishes one release for the tag.
 
 ## Artifact contract
 
@@ -18,12 +18,15 @@ Every release contains exactly these distribution files:
 
 Each target archive contains exactly a `devbox` executable and a `README.md`. Mutagen
 v0.18.1 is an external managed dependency and is never bundled in a Devbox archive.
-The executable is built from the current platform's Node 24 binary with the bundled
-CLI injected as a Node SEA blob; macOS artifacts receive an ad-hoc signature unless
-`MAC_SIGN_IDENTITY` is supplied to the build. Build legs: `darwin-arm64` on `macos-14`,
-`darwin-x64` on `macos-15-intel`, `linux-x64` on `ubuntu-24.04`, and `linux-arm64` natively
-on the GitHub-hosted `ubuntu-24.04-arm` runner (no cross-compile; each leg smoke-tests
-`--version` on its own architecture). The publish job runs only when every leg succeeds.
+Each executable is the official Node `24.22.2` binary for its target (nodejs.org, checked
+against `SHASUMS256.txt`) with the bundled CLI injected as a Node SEA blob. All four are built
+on a Roadrunner engine VM (Linux x64) by `config/scripts/release.sh build`, which runs
+`build-sea.mjs --target <target>` for each; the darwin executables are cross-built and
+ad-hoc signed with `rcodesign` (apple-codesign). The build smoke-tests `--version` on
+`linux-x64`, and the release is published only when verify and build both pass. Locally,
+`pnpm build:sea` still builds the current platform from the running node (on a Mac, ad-hoc
+signed unless `MAC_SIGN_IDENTITY` is set); a node built without SEA support (Homebrew) needs
+`node config/scripts/build-sea.mjs --target <target>`, which uses the official binary.
 
 ## Cut a release
 
@@ -43,8 +46,26 @@ the next version from that tag. Set both `package.json` and `src/cli/version.ts`
 `0.6.10`; the package value alone is not enough because the binary's `--version` output
 reads `DEVBOX_VERSION`.
 
+1. Bump both versions, add the release notes below, run the local gates, push to `main`, and
+   wait for CI: `gh rr watch --timeout 20m`.
+2. Tag that commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Roadrunner runs `release.yaml` (verify, build, publish). Follow it with
+   `gh rr watch "$(git rev-parse 'vX.Y.Z^{commit}')"` and read a failure with `gh rr logs`.
+   Check the result:
+   `gh release view vX.Y.Z --repo Exowatt-Labs/devbox --json assets --jq '[.assets[].name]'`.
+
+A failed release publishes nothing: fix it on `main` and move the unpublished tag
+(`git push origin :refs/tags/vX.Y.Z`, tag again, push). `publish` runs as
+`exowatt-woodpecker-bot` (push on this repo) with its GitHub token in the Woodpecker repo
+secret `github_release_token`, given to tag events only. A `401` from `publish` means that
+token was rotated: set the secret again from the operator copy
+(`~/.config/exowatt/ci/woodpecker-bot-github-token`).
+
 ### Devbox 0.6.10 release notes
 
+- **Released from Roadrunner.** The first release built and published by
+  `.woodpecker/release.yaml` on a Linux engine VM (darwin executables cross-built and
+  ad-hoc signed with `rcodesign`); GitHub Actions is gone from this repo.
 - **Probe timeouts say what the proxy last said.** A `db sync` / `db shell ls` probe that
   ran out of time behind `devbox proxy` always read `box still waking after N s`, even when
   the proxy had reported `running at <ip>, waiting for ssh` (the box was up; ssh just did
@@ -391,8 +412,8 @@ Release from a clean `main` checkout after the normal CI checks are green:
 
 The release workflow rejects a tag unless it matches `^v\d+\.\d+\.\d+$` and exactly
 matches both `v${package.json.version}` and the `DEVBOX_VERSION` constant. A tag push
-starts verification, the three-platform build matrix, artifact uploads, and the final
-GitHub Release creation with generated notes.
+starts the Roadrunner release: verify, build, and GitHub Release creation with generated
+notes.
 
 For a local preflight, use:
 
