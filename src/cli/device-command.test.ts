@@ -35,7 +35,7 @@ function makeState(): { stateRoot: string; service: DevboxDeviceService } {
   const stateRoot = mkdtempSync(join(tmpdir(), 'devbox-device-default-'))
   const profileRoot = join(stateRoot, 'profiles')
   const store = new DevboxProfileStore({ rootDir: profileRoot, env: {} })
-  for (const profile of [makeProfile('devbox', 'devbox', 'aws'), makeProfile('exowatt', '100.115.247.85', 'exodell'), makeProfile('macmini', '100.112.175.26')]) {
+  for (const profile of [makeProfile('devbox', 'devbox', 'aws'), makeProfile('exowatt', '100.115.247.85', 'exodell'), makeProfile('macmini', '100.64.0.42')]) {
     expect(store.saveProfile(profile).status).toBe('saved')
   }
   return {
@@ -67,7 +67,7 @@ describe('devbox device --default', () => {
   it('accepts a profile id when no alias matches (and for profiles without an alias)', () => {
     const { stateRoot, service } = makeState()
     expect(setDevboxDefaultDevice(service, 'exowatt', {})).toMatchObject({ defaultProfile: 'exowatt', device: 'exodell' })
-    expect(setDevboxDefaultDevice(service, 'macmini', {})).toMatchObject({ defaultProfile: 'macmini', device: null, host: '100.112.175.26' })
+    expect(setDevboxDefaultDevice(service, 'macmini', {})).toMatchObject({ defaultProfile: 'macmini', device: null, host: '100.64.0.42' })
     expect(configuredDefault(stateRoot)).toBe('macmini')
   })
 
@@ -109,7 +109,7 @@ describe('devbox device --default', () => {
       devices: [
         { device: 'aws', profileId: 'devbox', username: 'farce', host: 'devbox', port: 22, default: true },
         { device: 'exodell', profileId: 'exowatt', username: 'farce', host: '100.115.247.85', port: 22, default: false },
-        { device: null, profileId: 'macmini', username: 'farce', host: '100.112.175.26', port: 22, default: false }
+        { device: null, profileId: 'macmini', username: 'farce', host: '100.64.0.42', port: 22, default: false }
       ]
     })
   })

@@ -195,7 +195,7 @@ describe('db sync live renderer', () => {
       '    workspace     ~/exowatt           synced · 3,310 files · 1 conflict',
       '    phi sessions  ~/…/session-sync    synced · 40 files',
       '    ! conflict in workspace ~/exowatt: devbox/README.md changed on both sides',
-      '✓ macmini  felipearce@100.112.175.26  synced                               4.1 s',
+      '✓ macmini  dev@100.64.0.42            synced                               4.1 s',
       '○ exodell  100.115.247.85:2222        skipped · unreachable                6.0 s',
       // The reason the row had no room for gets its own line in scrollback.
       '    no answer in 6 s',
@@ -214,7 +214,7 @@ describe('db sync live renderer', () => {
       '⠋ devbox   i-0f3a9c2e71b4d5a68        transferring · 38% · 196 MB           2:27',
       '    workspace     ~/exowatt           ━━━━────────  1,273/3,310 files · 196 MB',
       '    phi sessions  ~/…/session-sync    synced · 40 files',
-      '✓ macmini  felipearce@100.112.175.26  synced                               4.1 s',
+      '✓ macmini  dev@100.64.0.42            synced                               4.1 s',
       '○ exodell  100.115.247.85:2222        skipped · unreachable                6.0 s',
       '',
       '1 synced · 1 skipped · 1 running                                  ctrl-c to stop'

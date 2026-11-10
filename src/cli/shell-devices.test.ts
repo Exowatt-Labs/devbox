@@ -29,7 +29,7 @@ function listed(profileId: string, id: number, lastUsed: number): DevboxShellLis
 
 describe('device-aware shell inventory', () => {
   it('groups endpoint-shared profiles and puts the default device first', () => {
-    const profiles = [profile('macmini', '100.112.175.26'), profile('exowatt', '100.115.247.85', 'exodell'), profile('roam', '100.115.247.85', 'exodell')]
+    const profiles = [profile('macmini', '100.64.0.42'), profile('exowatt', '100.115.247.85', 'exodell'), profile('roam', '100.115.247.85', 'exodell')]
     const groups = groupDevboxProfilesByDevice(profiles, 'roam')
     expect(groups.map((group) => group.device)).toEqual(['exodell', 'macmini'])
     expect(groups[0]?.profiles.map((item) => item.id)).toEqual(['roam', 'exowatt'])

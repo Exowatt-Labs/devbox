@@ -64,8 +64,8 @@ describe('db sync hang drills (handler → engine → renderer, fake Mutagen)', 
     expect(process.exitCode).toBe(0)
     const summary = stdout.join('')
     expect(summary).toMatch(/○ exodell .*skipped · stalled \(no connection for \d+ ms\)/u)
-    // Too long for the row at 100 columns: the reason keeps the row, the detail gets the next line.
-    expect(summary).toMatch(/○ aws .*skipped · timeout +1\.0 s\n {4}still syncing at the 1 s --timeout cap\n/u)
+    // With the shorter demo endpoint, the timeout detail fits on the same row at 100 columns.
+    expect(summary).toMatch(/○ aws .*skipped · timeout \(still syncing at the 1 s --timeout cap\) +1\.0 s\n/u)
     expect(summary).toMatch(/✓ macmini .*synced/u)
     expect(summary).toContain('1 synced · 2 skipped')
     expect(stderr.join('')).toContain('exodell  skipped: stalled')

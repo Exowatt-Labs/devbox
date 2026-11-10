@@ -87,7 +87,7 @@ describe('mutagen session discovery', () => {
 
   it('accepts the same local root as a spoke of two different hubs (multi-hub)', () => {
     const exowattHub = { host: '100.115.247.85', user: 'felipe', remoteRoot: '/home/felipe/exowatt', localRoot: '/Users/felipe/exowatt' }
-    const macminiHub = { host: '100.112.175.26', user: 'felipearce', remoteRoot: '/Users/felipearce/exowatt', localRoot: '/Users/felipe/exowatt' }
+    const macminiHub = { host: '100.64.0.42', user: 'dev', remoteRoot: '/Users/dev/exowatt', localRoot: '/Users/felipe/exowatt' }
     const sharedAlpha = { ...endpoint, path: '/Users/felipe/exowatt' }
 
     const exowattSessions = parseMutagenSessionViews(

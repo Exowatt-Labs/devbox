@@ -46,7 +46,7 @@ describe('db sync reachability', () => {
     const { reach, probe, options, calls } = setup('running')
     expect(await reach(byName('macmini'), options())).toEqual({ ok: true })
     expect(probe.mock.calls[0]![1]).toEqual(SYNC_DIRECT_BUDGET)
-    expect(calls).toEqual(['ssh -G -p 22 felipearce@100.112.175.26'])
+    expect(calls).toEqual(['ssh -G -p 22 dev@100.64.0.42'])
   })
 
   it('probes a running AWS devbox with the proxied budget', async () => {
