@@ -30,7 +30,7 @@ export function demoPlan(startedAt = T0): SyncNowPlan {
         lane('devbox', 'workspace', 'workspace', '~/exowatt'),
         lane('devbox', 'phi-sessions', 'phi sessions', '~/.pi/agent/session-sync')
       ] },
-      { key: 'macmini', name: 'macmini', user: 'felipearce', host: '100.112.175.26', port: 22, proxied: false, lanes: [lane('macmini', 'workspace', 'workspace', '~/exowatt')] },
+      { key: 'macmini', name: 'macmini', user: 'dev', host: '100.64.0.42', port: 22, proxied: false, lanes: [lane('macmini', 'workspace', 'workspace', '~/exowatt')] },
       { key: 'exodell', name: 'exodell', user: 'felipe', host: '100.115.247.85', port: 2222, proxied: false, lanes: [
         lane('exodell', 'workspace', 'workspace', '~/exowatt'),
         lane('exodell', 'workspace', 'workspace', '~/scratch/roam', '-roam'),

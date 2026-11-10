@@ -95,7 +95,7 @@ describe('db sync planning', () => {
     expect(plan({ profile: 'phi-sessions' }).map((target) => target.machine.lanes.map((lane) => lane.key))).toEqual([['phi-sessions:phi-sessions']])
     expect(plan({ device: 'aws' }).map((target) => target.machine.lanes.length)).toEqual([2])
     expect(plan({ device: 'devbox' }).map((target) => target.machine.name)).toEqual(['aws'])
-    expect(plan({ device: '100.112.175.26' }).map((target) => target.machine.name)).toEqual(['macmini'])
+    expect(plan({ device: '100.64.0.42' }).map((target) => target.machine.name)).toEqual(['macmini'])
   })
 
   it('fails unknown --profile / --device values with the known list', () => {

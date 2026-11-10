@@ -9,7 +9,7 @@ import type { BoardRow, GlyphKind, LaneRow, MachineRow } from './sync-now-render
  *
  *   ⠹ devbox   i-0f3a9c2e71b4d5a68        transferring · 38% · 196 MB    2:27
  *       workspace     ~/exowatt           ━━━━────────  1,273/3,310 files
- *   ✓ macmini  felipearce@100.112.175.26  synced                         4.1 s
+ *   ✓ macmini  dev@100.64.0.42            synced                         4.1 s
  *
  * When the status column is too narrow, the side pushing it right gives way:
  * endpoint/path shorten (keeping both ends), then drop, then names shorten.

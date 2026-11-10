@@ -19,7 +19,7 @@ const value = {
         { id: 1, sessionName: 'devbox-exowatt-1', created: 1_735_720_000, attached: false, lastUsed: 1_735_720_100, currentCommand: 'zsh', currentTitle: '', mostRecent: true, cwd: '/home/felipe' }
       ] }]
     },
-    { device: 'macmini', host: '100.112.175.26', port: 22, username: 'felipearce', default: false, status: 'unreachable', elapsedMs: 3004, error: 'connect timed out after 3.0 s', profiles: [{ profileId: 'macmini', default: false, reachable: false, error: 'connect timed out after 3.0 s', mostRecentId: null, sessions: [] }] }
+    { device: 'macmini', host: '100.64.0.42', port: 22, username: 'dev', default: false, status: 'unreachable', elapsedMs: 3004, error: 'connect timed out after 3.0 s', profiles: [{ profileId: 'macmini', default: false, reachable: false, error: 'connect timed out after 3.0 s', mostRecentId: null, sessions: [] }] }
   ],
   sessionCount: 3,
   unreachableCount: 1,
@@ -37,8 +37,8 @@ describe('all-device shell rendering', () => {
       const output = renderShellLsStatic(presentation, value, false, NOW_MS)
       const lines = output.split('\n')
       expect(lines[0]).toBe('2 devices · 1 unreachable · 3 sessions · 1.1 s')
-      expect(output).toContain('exodell (default)  felipe@100.115.247.85      3 sessions · 0.8 s')
-      expect(output).toMatch(/macmini {12}felipearce@100\.112\.175\.26\s+unreachable \(connect timed out after 3\.0 s\)/u)
+      expect(output).toContain('exodell (default)  felipe@100.115.247.85  3 sessions · 0.8 s')
+      expect(output).toMatch(/macmini {12}dev@100\.64\.0\.42\s+unreachable \(connect timed out after 3\.0 s\)/u)
       expect(output.match(/\* /gu)).toHaveLength(1)
       expect(output).toMatch(/NAME\s+ID\s+PROFILE\s+STATE\s+AGE/u)
       expect(output).toMatch(/\* ansyshuge\s+2\s+roam\s+attached\s+2h/u)

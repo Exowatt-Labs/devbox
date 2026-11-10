@@ -2,7 +2,7 @@ import type { DevboxProfileV1 } from '../../shared/devbox-types'
 
 /**
  * `db sync` test fixtures shaped like the real `mutagen sync list --template '{{json .}}'`
- * output on Felipe's Mac (Mutagen 0.18.1): exodell (exowatt + roam workspace, credentials,
+ * output (Mutagen 0.18.1): exodell (exowatt + roam workspace, credentials,
  * paste), macmini (running, not paused), and the AWS devbox (devbox + label-only phi-sessions).
  */
 export const HOME = '/Users/felipearce'
@@ -51,7 +51,7 @@ export function sessionJson(input: SessionInput): Record<string, unknown> {
 }
 
 const EXODELL = { user: 'felipe', host: '100.115.247.85' }
-const MACMINI = { user: 'felipearce', host: '100.112.175.26' }
+const MACMINI = { user: 'dev', host: '100.64.0.42' }
 const AWS = { user: 'farce', host: 'devbox' }
 
 export const REAL_SESSIONS: Record<string, unknown>[] = [
@@ -61,8 +61,8 @@ export const REAL_SESSIONS: Record<string, unknown>[] = [
   sessionJson({ id: 'sync_roam_work', profile: 'roam', rootClass: 'portable-working', local: `${HOME}/scratch/roam`, ...EXODELL, remote: '/home/felipe/roam' }),
   sessionJson({ id: 'sync_roam_creds', profile: 'roam', rootClass: 'credentials', local: `${HOME}/.mcp-auth`, ...EXODELL, remote: '/home/felipe/.mcp-auth' }),
   sessionJson({ id: 'sync_roam_paste', profile: 'roam', rootClass: 'paste', local: PASTE_ROOT, ...EXODELL, remote: PASTE_ROOT }),
-  sessionJson({ id: 'sync_macmini_decl', profile: 'macmini', rootClass: 'portable-declarative', local: `${HOME}/exowatt`, ...MACMINI, remote: '/Users/felipearce/exowatt', paused: false, status: 'scanning' }),
-  sessionJson({ id: 'sync_macmini_work', profile: 'macmini', rootClass: 'portable-working', local: `${HOME}/exowatt`, ...MACMINI, remote: '/Users/felipearce/exowatt', paused: false, status: 'scanning' }),
+  sessionJson({ id: 'sync_macmini_decl', profile: 'macmini', rootClass: 'portable-declarative', local: `${HOME}/exowatt`, ...MACMINI, remote: '/Users/dev/exowatt', paused: false, status: 'scanning' }),
+  sessionJson({ id: 'sync_macmini_work', profile: 'macmini', rootClass: 'portable-working', local: `${HOME}/exowatt`, ...MACMINI, remote: '/Users/dev/exowatt', paused: false, status: 'scanning' }),
   sessionJson({ id: 'sync_devbox_decl', profile: 'devbox', rootClass: 'portable-declarative', local: `${HOME}/exowatt`, ...AWS, remote: '/home/farce/exowatt' }),
   sessionJson({ id: 'sync_devbox_work', profile: 'devbox', rootClass: 'portable-working', local: `${HOME}/exowatt`, ...AWS, remote: '/home/farce/exowatt' }),
   sessionJson({ id: 'sync_phi', profile: 'phi-sessions', local: `${HOME}/.pi/agent/session-sync`, ...AWS, remote: '/home/farce/.pi/agent/session-sync' })
@@ -102,6 +102,6 @@ export const PROFILES: DevboxProfileV1[] = [
 
 export const MACHINE_KEYS = {
   exodell: 'felipe@100.115.247.85:22',
-  macmini: 'felipearce@100.112.175.26:22',
+  macmini: 'dev@100.64.0.42:22',
   aws: 'farce@devbox:22'
 } as const
