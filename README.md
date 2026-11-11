@@ -126,6 +126,10 @@ Use [`AGENT-SETUP.md`](AGENT-SETUP.md) for first-time local + remote setup and
 [`docs/QUICKSTART.md`](docs/QUICKSTART.md) for the longer operator workflow. Those guides
 cover profiles, safe two-way sync, shells, jobs, ports, state, recovery, and cleanup.
 
+**Copper on the box:** agents can drive a real, signed-in Copper browser on a devbox through
+the `copper` MCP, viewable over VNC from the Mac — see [`docs/copper-view.md`](docs/copper-view.md)
+(`sh integrations/copper-view/setup.sh`).
+
 ## Development
 
 Node 24, pnpm 10.24.0. No Docker anywhere.

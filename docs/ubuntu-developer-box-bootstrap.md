@@ -177,6 +177,13 @@ with a disposable remote project and a short Phi thread before adding real
 repositories. Reboot the box once and verify that the remote environment and
 thread state reconnect normally.
 
+## Copper browser (optional)
+
+Agents on the box can drive a real, signed-in Copper browser through the
+`copper` MCP, viewable over VNC from the Mac. Copper is not Mac-only. Setup is
+one script, `sh integrations/copper-view/setup.sh`; the recipe and the
+human-only sign-in steps are in [copper-view.md](copper-view.md).
+
 ## Repository and workspace policy
 
 Use Git to seed source repositories on the execution host:
