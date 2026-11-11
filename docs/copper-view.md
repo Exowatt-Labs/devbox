@@ -1,0 +1,136 @@
+# Copper on a devbox (copper-view)
+
+Agents on a devbox can drive a **real, signed-in Copper browser** through the
+`copper` MCP server. Copper is not Mac-only: the Linux `.deb`
+([copper-browser/copper-linux](https://github.com/copper-browser/copper-linux))
+runs in a persistent X session that you can watch, and sign in through, over
+VNC from your Mac. It is not headless and not a remote session into the Mac;
+it is its own Copper with its own profile.
+
+The setup is one idempotent script, [`integrations/copper-view/setup.sh`](../integrations/copper-view/setup.sh).
+This page explains what it builds and what only the human can do.
+
+## Is it already set up here?
+
+```sh
+systemctl --user is-active copper-view.target          # active
+DISPLAY=:20 XAUTHORITY=~/.config/copper-view/Xauthority copper health
+```
+
+`copper health` should print `running: true (port 4123)`. If both pass, add the
+MCP entry (below) if it is missing and use it. If they fail, run the script.
+
+## Set it up (agent can do all of this)
+
+Prerequisites: Ubuntu 24.04+ / Debian 13+ (WebKitGTK 6.0 in apt), passwordless
+`sudo` or a human to type the sudo password, and Tailscale up on the box.
+
+```sh
+sh integrations/copper-view/setup.sh
+# or, from anywhere:
+gh api repos/Exowatt-Labs/devbox/contents/integrations/copper-view/setup.sh --jq .content | base64 -d | sh
+```
+
+It:
+
+1. Installs Copper with the upstream one-liner
+   (`curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh`;
+   pulls WebKitGTK 6, GTK 4 and an AppArmor userns profile), then
+   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring`.
+   Runs `sudo loginctl enable-linger $USER` so the session outlives logins.
+2. Generates, once, a VNC password (`~/.config/copper-view/vncpasswd.txt`, 8
+   characters, plus its obfuscated `vncpasswd`) and a keyring password
+   (`keyring-pass`). All `chmod 600`, never printed.
+3. Writes four systemd **user** units under `copper-view.target` (enabled
+   under `default.target`, all `Restart=always`):
+
+    | unit | runs |
+    |---|---|
+    | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
+    | `copper-view-keyring` | `gnome-keyring-daemon --replace --foreground --components=secrets --unlock`, `Type=dbus`, stdin = `keyring-pass`, so the Secret Service is unlocked with no login. |
+    | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. |
+    | `copper-view-copper` | `/usr/bin/copper` on `:20`, `GDK_BACKEND=x11`, **no `COPPER_WORLD`** (the real default profile), then `wmctrl` maximizes it. |
+
+4. Sets `enabled: true` and `jev: true` in `~/.local/share/copper/agent.json`
+   (the same switches as Settings › Agents › "Let agents drive this window"
+   and Jev mode), so the human does not have to.
+5. Points phi's `copper` MCP entry in `~/.pi/agent/mcp.json` at stdio (other
+   servers untouched; `toolMode`/`eagerTools` kept; a backup is written), and
+   adds a user-scope `copper` MCP to Claude Code if `claude` is installed.
+   `COPPER_VIEW_SKIP_MCP=1` skips phi's file.
+6. Restarts `copper-view.target` and checks `copper health` and the listener.
+
+The phi entry it writes:
+
+```json
+"copper": {
+  "type": "stdio",
+  "command": "/usr/bin/copper",
+  "args": ["--mcp-stdio"],
+  "env": {"DISPLAY": ":20", "XAUTHORITY": "/home/<you>/.config/copper-view/Xauthority", "GDK_BACKEND": "x11"}
+}
+```
+
+A Mac-copied `mcp.json` usually has an `http` `copper` entry with the Mac's
+loopback token; that token is wrong on the box, which is why the script
+rewrites the entry to stdio (no token needed: `--mcp-stdio` pipes to the
+running window).
+
+## One-time steps only the human can do
+
+1. **Open the window.** On the Mac: `open vnc://<box tailnet IP>:5900` (macOS
+   Screen Sharing). Password: `ssh <box> cat ~/.config/copper-view/vncpasswd.txt`.
+   Copy and paste work both ways.
+2. **Pair Copper Cloud** (sync, and the Jev/router model keys). On the Mac's
+   Copper: Settings › Cloud › Pair another device › Make a code (one use, 10
+   minutes). In the VNC window: Settings › Cloud → enter it.
+   (Over ssh instead: stop the unit, `copper cloud pair "<code or link>"`,
+   start it again; see copper-linux `docs/headless.md`.)
+3. **Check** Settings › Agents shows "Let agents drive this window" and Jev
+   mode on (the script set them).
+4. **Sign in by hand** to Google SSO and any other sites agents need.
+
+## Gotchas
+
+- **Bind VNC to the tailnet IP only, never `0.0.0.0`.** macOS Screen Sharing
+  speaks only classic VncAuth, where just the first 8 password characters count.
+- **Export `DISPLAY`/`XAUTHORITY` to the user manager and D-Bus activation
+  env**, or `xdg-desktop-portal-gtk` stalls Copper's first window for ~50 s.
+- **The keyring must be running and unlocked** (saved passwords live there).
+- **Never start a second Copper without `COPPER_WORLD=<name>`**; it would
+  share (and fight over) the real profile. The CLI (`copper tabs`, `copper
+  health`) is fine: it talks to the running window.
+- Don't run `copper <word>` for a subcommand that doesn't exist: an unknown
+  argument is treated as an address and opens a search tab.
+- **No WebAuthn in WebKitGTK**: do passkey steps (e.g. AWS SSO device
+  approval) in the Mac's browser.
+- **GTK4 on X11 ignores openbox maximize**; the unit's `wmctrl` post-step fixes it.
+- `libEGL warning: DRI3 error` and ALSA errors in the journal are harmless
+  (no GPU, no sound card).
+- **Upgrade:** re-run the upstream one-liner, then
+  `systemctl --user restart copper-view-copper`. Re-running `setup.sh` is safe
+  and keeps the existing passwords.
+- Fully headless (no display, FluxBots style) is a different recipe:
+  copper-linux `docs/headless.md`.
+
+## Passwords and agents
+
+Copper on Linux keeps passwords in the Secret Service (the unlocked
+gnome-keyring above) and can also fill from **Bitwarden** and **1Password**
+through their CLIs, and from a paired **BotPass** server. Agents fill with
+`browser_sign_in` / `browser_autofill`, which never return the secret; nothing
+is shared until you allow it in Settings › Passwords › Agent access (items in a
+Bitwarden folder or 1Password vault named `Agents` are shared automatically).
+See copper-linux `docs/agents.md`.
+
+## Troubleshooting
+
+```sh
+systemctl --user status copper-view.target 'copper-view-*'
+journalctl --user -u copper-view-copper -n 50
+ss -ltnp | grep 5900            # must show <tailnet IP>:5900 only
+```
+
+`copper health` says "isn't running (or Settings › Agents is off)": check
+`enabled` in `~/.local/share/copper/agent.json`, and that `DISPLAY`/`XAUTHORITY`
+match the session (`:20`, `~/.config/copper-view/Xauthority`).
