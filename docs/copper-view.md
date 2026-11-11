@@ -28,7 +28,8 @@ Prerequisites: Ubuntu 24.04+ / Debian 13+ (WebKitGTK 6.0 in apt), passwordless
 ```sh
 sh integrations/copper-view/setup.sh
 # or, from anywhere:
-gh api repos/Exowatt-Labs/devbox/contents/integrations/copper-view/setup.sh --jq .content | base64 -d | sh
+gh api repos/Exowatt-Labs/devbox/contents/integrations/copper-view/setup.sh --jq .content | base64 -d > /tmp/copper-view-setup.sh \
+  && sh /tmp/copper-view-setup.sh
 ```
 
 It:
@@ -61,7 +62,8 @@ It:
    servers untouched; `toolMode`/`eagerTools` kept; a backup is written), and
    adds a user-scope `copper` MCP to Claude Code if `claude` is installed.
    `COPPER_VIEW_SKIP_MCP=1` skips phi's file.
-6. Restarts `copper-view.target` and checks `copper health` and the listener.
+6. Refuses to run while a Copper started outside the unit is open (it would
+   share the profile). Restarts `copper-view.target` and checks `copper health` and the listener.
 
 The phi entry it writes:
 
@@ -70,7 +72,8 @@ The phi entry it writes:
   "type": "stdio",
   "command": "/usr/bin/copper",
   "args": ["--mcp-stdio"],
-  "env": {"DISPLAY": ":20", "XAUTHORITY": "/home/<you>/.config/copper-view/Xauthority", "GDK_BACKEND": "x11"}
+  "env": {"DISPLAY": ":20", "XAUTHORITY": "/home/<you>/.config/copper-view/Xauthority", "GDK_BACKEND": "x11",
+          "XDG_DATA_HOME": "/home/<you>/.local/share"}
 }
 ```
 

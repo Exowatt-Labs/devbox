@@ -18,7 +18,8 @@ command -v sudo >/dev/null 2>&1 || die "needs sudo"
 
 CFG="$HOME/.config/copper-view"
 UNITS="$HOME/.config/systemd/user"
-DATA="${XDG_DATA_HOME:-$HOME/.local/share}/copper"
+# One fixed data dir: the units and the MCP entry pin XDG_DATA_HOME to match.
+DATA="$HOME/.local/share/copper"
 XAUTH="$CFG/Xauthority"
 
 # --- 1. The VNC bind address: the tailnet IP, never 0.0.0.0 ------------------
@@ -32,7 +33,12 @@ case "$IP" in 0.0.0.0|'*'|::) die "refusing to bind VNC to $IP" ;; esac
 # --- 2. Packages -------------------------------------------------------------
 if ! command -v copper >/dev/null 2>&1; then
 	say "installing Copper (.deb, WebKitGTK 6, GTK4, AppArmor userns profile)"
-	curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh
+	inst=$(mktemp)
+	curl -fsSL -o "$inst" https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh ||
+		die "could not download the Copper installer"
+	sh "$inst" || die "the Copper installer failed"
+	rm -f "$inst"
+	command -v copper >/dev/null 2>&1 || die "copper is still not on PATH after installing"
 fi
 need=""
 for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring; do
@@ -169,7 +175,7 @@ After=copper-view-xvnc.service copper-view-wm.service copper-view-keyring.servic
 Wants=copper-view-xvnc.service copper-view-wm.service copper-view-keyring.service
 
 [Service]
-Environment=DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11
+Environment=DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11 XDG_DATA_HOME=%h/.local/share
 UnsetEnvironment=COPPER_WORLD
 ExecStartPre=/bin/sh -c 'until [ -S /tmp/.X11-unix/X20 ]; do sleep 1; done'
 ExecStart=/usr/bin/copper
@@ -186,6 +192,10 @@ EOF
 #        this window", plus Jev mode) so the human doesn't have to. -----------
 systemctl --user daemon-reload
 systemctl --user stop copper-view-copper.service 2>/dev/null || true
+# A Copper started by hand (or another unit) would fight this one over the real profile.
+# (`copper --mcp-stdio` pipes held by agent sessions are clients, not browsers.)
+others=$(pgrep -u "$(id -u)" -a -x copper 2>/dev/null | grep -v -- '--mcp-stdio' | cut -d' ' -f1 | tr '\n' ' ' || true)
+[ -z "$others" ] || die "a Copper is already running outside copper-view (pids: $others); quit it, then re-run"
 mkdir -p "$DATA"; chmod 700 "$DATA"
 python3 - "$DATA/agent.json" <<'EOF'
 import json, os, sys
@@ -211,7 +221,8 @@ p, xauth = sys.argv[1], sys.argv[2]
 d = json.load(open(p))
 old = d.setdefault("mcpServers", {}).get("copper", {})
 new = {"type": "stdio", "command": "/usr/bin/copper", "args": ["--mcp-stdio"],
-       "env": {"DISPLAY": ":20", "XAUTHORITY": xauth, "GDK_BACKEND": "x11"}}
+       "env": {"DISPLAY": ":20", "XAUTHORITY": xauth, "GDK_BACKEND": "x11",
+               "XDG_DATA_HOME": os.path.expanduser("~/.local/share")}}
 for k in ("toolMode", "eagerTools"):          # keep the user's tool-loading choices
     if k in old: new[k] = old[k]
 d["mcpServers"]["copper"] = new
@@ -222,12 +233,12 @@ EOF
 	say "phi: mcp.json 'copper' -> stdio (backup: $MCP.bak-copper-view)"
 fi
 if command -v claude >/dev/null 2>&1 && ! claude mcp get copper >/dev/null 2>&1; then
-	claude mcp add -s user copper -e DISPLAY=:20 -e "XAUTHORITY=$XAUTH" -e GDK_BACKEND=x11 -- /usr/bin/copper --mcp-stdio >/dev/null
+	claude mcp add -s user copper -e DISPLAY=:20 -e "XAUTHORITY=$XAUTH" -e GDK_BACKEND=x11 -e "XDG_DATA_HOME=$HOME/.local/share" -- /usr/bin/copper --mcp-stdio >/dev/null
 	say "Claude Code: added user-scope 'copper' MCP"
 fi
 
 # --- 8. Verify ---------------------------------------------------------------
-export DISPLAY=:20 XAUTHORITY="$XAUTH"
+export DISPLAY=:20 XAUTHORITY="$XAUTH" XDG_DATA_HOME="$HOME/.local/share"
 i=0; until copper health >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 120 ] || die "copper health never passed (journalctl --user -u copper-view-copper)"; sleep 0.5; done
 copper health >&2
 ss -ltn "sport = :5900" | grep -q "$IP:5900" || die "Xvnc is not listening on $IP:5900"
