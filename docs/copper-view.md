@@ -40,15 +40,18 @@ It:
    Runs `sudo loginctl enable-linger $USER` so the session outlives logins.
 2. Generates, once, a VNC password (`~/.config/copper-view/vncpasswd.txt`, 8
    characters, plus its obfuscated `vncpasswd`) and a keyring password
-   (`keyring-pass`). All `chmod 600`, never printed.
+   (`keyring-pass`). All `chmod 600`, never printed. If a login keyring already
+   exists, it stops and asks for that keyring's password in `keyring-pass`
+   instead of generating one that could not unlock it.
 3. Writes four systemd **user** units under `copper-view.target` (enabled
    under `default.target`, all `Restart=always`):
 
     | unit | runs |
     |---|---|
-    | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
+    | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. Waits for the tailnet address first (the user manager can't order after `tailscaled`). A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
     | `copper-view-keyring` | `gnome-keyring-daemon --replace --foreground --components=secrets --unlock`, `Type=dbus`, stdin = `keyring-pass`, so the Secret Service is unlocked with no login. |
     | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. |
+    | | wm and copper `Want` (not `Require`) Xvnc and wait for its socket, so a slow tailnet at boot can't leave them failed. |
     | `copper-view-copper` | `/usr/bin/copper` on `:20`, `GDK_BACKEND=x11`, **no `COPPER_WORLD`** (the real default profile), then `wmctrl` maximizes it. |
 
 4. Sets `enabled: true` and `jev: true` in `~/.local/share/copper/agent.json`
@@ -79,7 +82,7 @@ running window).
 ## One-time steps only the human can do
 
 1. **Open the window.** On the Mac: `open vnc://<box tailnet IP>:5900` (macOS
-   Screen Sharing). Password: `ssh <box> cat ~/.config/copper-view/vncpasswd.txt`.
+   Screen Sharing). Password: `ssh <box> 'cat ~/.config/copper-view/vncpasswd.txt'` (quoted, so `~` is the box's home).
    Copy and paste work both ways.
 2. **Pair Copper Cloud** (sync, and the Jev/router model keys). On the Mac's
    Copper: Settings › Cloud › Pair another device › Make a code (one use, 10

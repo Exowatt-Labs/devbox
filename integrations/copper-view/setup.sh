@@ -56,7 +56,13 @@ if [ ! -s "$CFG/vncpasswd.txt" ]; then
 	say "generated a VNC password in $CFG/vncpasswd.txt"
 fi
 vncpasswd -f <"$CFG/vncpasswd.txt" >"$CFG/vncpasswd"
-[ -s "$CFG/keyring-pass" ] || rand 32 >"$CFG/keyring-pass"
+if [ ! -s "$CFG/keyring-pass" ]; then
+	# An existing login keyring has its own password; a new random one would not unlock it.
+	if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/keyrings/login.keyring" ]; then
+		die "a login keyring already exists; write its password to $CFG/keyring-pass (chmod 600) and re-run"
+	fi
+	rand 32 >"$CFG/keyring-pass"
+fi
 chmod 600 "$CFG/vncpasswd.txt" "$CFG/vncpasswd" "$CFG/keyring-pass"
 
 # --- 4. openbox with no global keybindings (every key reaches Copper) --------
@@ -98,10 +104,11 @@ cat >"$UNITS/copper-view-xvnc.service" <<'EOF'
 [Unit]
 Description=Copper view: Xvnc :20 on the tailnet IP only
 PartOf=copper-view.target
-After=network-online.target
 
 [Service]
 Type=simple
+# The user manager can't order after tailscaled; wait for the tailnet address instead.
+ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
 # A fresh MIT cookie every start.
 ExecStartPre=/bin/sh -c 'rm -f %h/.config/copper-view/Xauthority; touch %h/.config/copper-view/Xauthority; chmod 600 %h/.config/copper-view/Xauthority; xauth -f %h/.config/copper-view/Xauthority add :20 MIT-MAGIC-COOKIE-1 $(od -An -N16 -tx1 /dev/urandom | tr -d " \\n")'
 ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared
@@ -115,7 +122,7 @@ RestartSec=2
 [Install]
 WantedBy=copper-view.target
 EOF
-sed -i "s/@IP@/$IP/" "$UNITS/copper-view-xvnc.service"
+sed -i "s/@IP@/$IP/g" "$UNITS/copper-view-xvnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]
@@ -138,11 +145,14 @@ cat >"$UNITS/copper-view-wm.service" <<'EOF'
 [Unit]
 Description=Copper view: openbox (no global keybindings)
 PartOf=copper-view.target
-Requires=copper-view-xvnc.service
+# Wants, not Requires: if Xvnc's first start fails at boot, this unit must not be
+# left failed; it just restarts until the display exists.
+Wants=copper-view-xvnc.service
 After=copper-view-xvnc.service
 
 [Service]
 Environment=DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority
+ExecStartPre=/bin/sh -c 'until [ -S /tmp/.X11-unix/X20 ]; do sleep 1; done'
 ExecStart=/usr/bin/openbox --config-file %h/.config/copper-view/openbox-rc.xml
 Restart=always
 RestartSec=2
@@ -155,13 +165,13 @@ cat >"$UNITS/copper-view-copper.service" <<'EOF'
 [Unit]
 Description=Copper view: Copper on :20 (real default profile; never set COPPER_WORLD here)
 PartOf=copper-view.target
-Requires=copper-view-xvnc.service
 After=copper-view-xvnc.service copper-view-wm.service copper-view-keyring.service
-Wants=copper-view-wm.service copper-view-keyring.service
+Wants=copper-view-xvnc.service copper-view-wm.service copper-view-keyring.service
 
 [Service]
 Environment=DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11
 UnsetEnvironment=COPPER_WORLD
+ExecStartPre=/bin/sh -c 'until [ -S /tmp/.X11-unix/X20 ]; do sleep 1; done'
 ExecStart=/usr/bin/copper
 # GTK4 on X11 ignores openbox's maximize; force it.
 ExecStartPost=-/bin/sh -c 'for i in $(seq 60); do wmctrl -x -r copper -b add,maximized_vert,maximized_horz 2>/dev/null && exit 0; sleep 1; done'
@@ -192,8 +202,9 @@ systemctl --user restart copper-view.target
 
 # --- 7. phi MCP entry (merge; other servers untouched) -----------------------
 MCP="$HOME/.pi/agent/mcp.json"
-if [ "${COPPER_VIEW_SKIP_MCP:-}" != 1 ] && [ -f "$MCP" ]; then
-	cp -p "$MCP" "$MCP.bak-copper-view"
+if [ "${COPPER_VIEW_SKIP_MCP:-}" != 1 ]; then
+	mkdir -p "$(dirname "$MCP")"
+	if [ -f "$MCP" ]; then cp -p "$MCP" "$MCP.bak-copper-view"; else printf '{"mcpServers": {}}\n' >"$MCP"; fi
 	python3 - "$MCP" "$XAUTH" <<'EOF'
 import json, os, sys
 p, xauth = sys.argv[1], sys.argv[2]
@@ -220,5 +231,8 @@ export DISPLAY=:20 XAUTHORITY="$XAUTH"
 i=0; until copper health >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 120 ] || die "copper health never passed (journalctl --user -u copper-view-copper)"; sleep 0.5; done
 copper health >&2
 ss -ltn "sport = :5900" | grep -q "$IP:5900" || die "Xvnc is not listening on $IP:5900"
-say "ready. VNC: vnc://$IP:5900  (password: ssh <this box> cat $CFG/vncpasswd.txt)"
+locked=$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default \
+	org.freedesktop.Secret.Collection Locked 2>/dev/null || echo "b unknown")
+[ "$locked" = "b false" ] || say "warning: the default keyring is not unlocked ($locked); saved passwords won't work. Check $CFG/keyring-pass matches it."
+say "ready. VNC: vnc://$IP:5900  (password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt')"
 say "one-time, in the VNC window: Settings > Cloud (pair), sign in to Google SSO and other sites."
