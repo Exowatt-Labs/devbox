@@ -321,9 +321,22 @@ sockets, package stores, virtual environments, and generated/build outputs remai
 excluded from the generic working-file channel. Credential roaming is an explicit opt-in
 exception: `~/.mcp-auth` is the MCP OAuth token cache shared by phi's native MCP OAuth
 and `mcp-remote`, so one allow-listed root covers Slack plus google, platform-ops, and
-serval. Credential roots use `two-way-resolved` with alpha (the laptop) as the winner;
-this matches Slack's rotating refresh tokens. A rare double-refresh can still require
-one re-login. Transient files `*_code_verifier*.txt`, `*_lock*.json`, `*_debug*.log`, and
+serval. Credential roots use `two-way-resolved` with alpha (the laptop) as the winner.
+
+> **Do not roam `~/.mcp-auth` when both machines run agents.** Roaming copies one OAuth
+> grant to two hosts. Most MCP authorization servers rotate the refresh token on every use
+> (the `*.mcp.exowatt.com` edge, the Google Workspace MCP, Atlassian, Slack). Each machine
+> then redeems the shared token on its own schedule, and the alpha-wins resolution
+> silently drops whichever rotation the remote made. The other machine's next refresh is
+> rejected with `invalid_grant`, so every shared server needs a browser login at once,
+> roughly daily. This is not a rare double-refresh. Measured 2026-11-09 → 11-13 on a
+> Mac + devbox pair: every bulk re-login hit exactly the servers both hosts used, and
+> none hit the Mac-only ones. Give each host its own grant instead: on the laptop, run
+> `PHI_MCP_AUTH_DIR=<staging> phi mcp login <server>` (a fresh client registration and
+> grant in a separate directory), then copy that pair into the remote's `~/.mcp-auth`.
+> Roaming is only safe for a remote that never refreshes on its own.
+
+Transient files `*_code_verifier*.txt`, `*_lock*.json`, `*_debug*.log`, and
 `*.stale-*` (plus `.DS_Store`) are excluded. For an allow-listed credential root only,
 the base secret-name exclusions are bypassed; the root's explicit exclusions still
 apply. Excludes are captured at session creation. After changing them (or upgrading
