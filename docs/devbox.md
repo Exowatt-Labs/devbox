@@ -331,7 +331,10 @@ serval. Credential roots use `two-way-resolved` with alpha (the laptop) as the w
 > rejected with `invalid_grant`, so every shared server needs a browser login at once,
 > roughly daily. This is not a rare double-refresh. Measured 2026-11-09 → 11-13 on a
 > Mac + devbox pair: every bulk re-login hit exactly the servers both hosts used, and
-> none hit the Mac-only ones. Give each host its own grant instead: on the laptop, run
+> none hit the Mac-only ones. Give each host its own grant instead. On an already-roaming
+> profile, first run `devbox profile credentials disable --profile <id>` and terminate its
+> `…-credentials-mcp-auth` Mutagen session, or the next sync shares the new grant again.
+> Then, on the laptop, run
 > `PHI_MCP_AUTH_DIR=<staging> phi mcp login <server>` (a fresh client registration and
 > grant in a separate directory), then copy that pair into the remote's `~/.mcp-auth`.
 > Roaming is only safe for a remote that never refreshes on its own.
