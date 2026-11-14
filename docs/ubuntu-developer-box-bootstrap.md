@@ -177,6 +177,28 @@ with a disposable remote project and a short Phi thread before adding real
 repositories. Reboot the box once and verify that the remote environment and
 thread state reconnect normally.
 
+### T3's headless browser (`html_preview`, previews)
+
+On Ubuntu 23.10 and later, `kernel.apparmor_restrict_unprivileged_userns=1`
+blocks the sandbox of the headless Chrome that P3's server downloads under
+`~/.t3/tools/chrome-headless-shell/`. Every thread's `html_preview` then fails
+with "This host blocks the sandbox T3's browser runs in". After the remote
+service is installed, run P3's own setup once as root:
+
+```sh
+T3=$(ls -d ~/.t3/p3-server/versions/*/node_modules/t3/dist/bin.mjs | sort -V | tail -1)
+node "$T3" browser setup --base-dir "$HOME/.t3"            # dry run: says what it would change
+sudo -n env "PATH=$PATH" node "$T3" browser setup --base-dir "$HOME/.t3"
+node "$T3" browser setup --base-dir "$HOME/.t3"            # prints "This host is ready for T3's browser."
+```
+
+It writes one AppArmor profile, `/etc/apparmor.d/t3-chrome-headless-shell`,
+scoped to that browser binary (`userns` only), loads it with `apparmor_parser`,
+and apt-installs any missing browser libraries and fonts. It does **not**
+change the host-wide userns restriction (the sysctl stays `1`). Re-run it if a
+P3 update ever reports the error again. Verify with `sudo aa-status | grep
+t3-chrome` and by previewing a one-line page with `html_preview` from a thread.
+
 ## Copper browser (optional)
 
 Agents on the box can drive a real, signed-in Copper browser through the
