@@ -110,6 +110,13 @@ running window).
   argument is treated as an address and opens a search tab.
 - **No WebAuthn in WebKitGTK**: do passkey steps (e.g. AWS SSO device
   approval) in the Mac's browser.
+- **Clicks do nothing but hover works?** The openbox rc has a bare-Left
+  `Frame` mousebind (setups before 2026-11-16). Frame bindings swallow the
+  click instead of replaying it to the window; only `Client` may bind bare
+  Left. Re-run `setup.sh` (or delete the `Frame` context from
+  `~/.config/copper-view/openbox-rc.xml` and
+  `systemctl --user restart copper-view-wm`). Agent clicks still work, since
+  they go through WebKit, not X input.
 - **GTK4 on X11 ignores openbox maximize**; the unit's `wmctrl` post-step fixes it.
 - `libEGL warning: DRI3 error` and ALSA errors in the journal are harmless
   (no GPU, no sound card).

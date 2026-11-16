@@ -74,7 +74,9 @@ chmod 600 "$CFG/vncpasswd.txt" "$CFG/vncpasswd" "$CFG/keyring-pass"
 # --- 4. openbox with no global keybindings (every key reaches Copper) --------
 cat >"$CFG/openbox-rc.xml" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- copper-view: no global keybindings, so every key reaches Copper. -->
+<!-- copper-view: no global keybindings, so every key reaches Copper.
+     No bare-Left "Frame" binding: Frame bindings grab clicks without replaying
+     them to the client, so VNC clicks would never reach Copper (hover still works). -->
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
   <placement><policy>Smart</policy></placement>
@@ -84,9 +86,6 @@ cat >"$CFG/openbox-rc.xml" <<'EOF'
     <context name="Titlebar">
       <mousebind button="Left" action="Drag"><action name="Move"/></mousebind>
       <mousebind button="Left" action="DoubleClick"><action name="ToggleMaximize"/></mousebind>
-    </context>
-    <context name="Frame">
-      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
     </context>
     <context name="Client">
       <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
