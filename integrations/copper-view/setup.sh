@@ -29,6 +29,15 @@ if [ -z "$IP" ] && command -v tailscale >/dev/null 2>&1; then
 fi
 [ -n "$IP" ] || die "no tailscale IPv4 found; set COPPER_VIEW_IP=<tailnet IP> (never 0.0.0.0: macOS Screen Sharing only does 8-char VncAuth)"
 case "$IP" in 0.0.0.0|'*'|::) die "refusing to bind VNC to $IP" ;; esac
+# The browser viewer only accepts WebSockets from its own page, under the names
+# people open it by: the tailnet IP, the MagicDNS short name and the full name.
+ORIGINS="http://$IP:6080"
+if command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+	for n in $(tailscale status --self --json 2>/dev/null | jq -r '.Self.HostName // empty, (.Self.DNSName // "" | rtrimstr(".")) | select(. != "")' | sort -u); do
+		ORIGINS="$ORIGINS http://$n:6080"
+	done
+fi
+case "$ORIGINS" in *[!A-Za-z0-9.:/\ -]*) die "unexpected characters in the viewer origins: $ORIGINS" ;; esac
 
 # --- 2. Packages -------------------------------------------------------------
 if ! command -v copper >/dev/null 2>&1; then
@@ -41,7 +50,7 @@ if ! command -v copper >/dev/null 2>&1; then
 	command -v copper >/dev/null 2>&1 || die "copper is still not on PATH after installing"
 fi
 need=""
-for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify; do
+for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify jq; do
 	dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || need="$need $p"
 done
 if [ -n "$need" ]; then
@@ -116,7 +125,7 @@ Type=simple
 ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
 # A fresh MIT cookie every start.
 ExecStartPre=/bin/sh -c 'rm -f %h/.config/copper-view/Xauthority; touch %h/.config/copper-view/Xauthority; chmod 600 %h/.config/copper-view/Xauthority; xauth -f %h/.config/copper-view/Xauthority add :20 MIT-MAGIC-COOKIE-1 $(od -An -N16 -tx1 /dev/urandom | tr -d " \\n")'
-ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared
+ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared -rfbunixpath %h/.config/copper-view/rfb.sock -rfbunixmode 384
 ExecStartPost=/bin/sh -c 'for i in $(seq 50); do [ -S /tmp/.X11-unix/X20 ] && break; sleep 0.1; done'
 # Without these two, xdg-desktop-portal-gtk stalls Copper's first window ~50 s.
 ExecStartPost=/usr/bin/systemctl --user set-environment DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11
@@ -140,14 +149,16 @@ After=copper-view-xvnc.service
 Type=simple
 # The user manager can't order after tailscaled; wait for the tailnet address instead.
 ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
-ExecStart=/usr/bin/websockify --web /usr/share/novnc @IP@:6080 @IP@:5900
+# Unix target: every viewer session is not one source IP to Xvnc's failed-auth blacklist,
+# and Origin is checked so another web page can't script the socket.
+ExecStart=/usr/bin/websockify --web /usr/share/novnc --auth-plugin=ExpectOrigin --auth-source="@ORIGINS@" --unix-target=%h/.config/copper-view/rfb.sock @IP@:6080
 Restart=always
 RestartSec=2
 
 [Install]
 WantedBy=copper-view.target
 EOF
-sed -i "s/@IP@/$IP/g" "$UNITS/copper-view-novnc.service"
+sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g" "$UNITS/copper-view-novnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]

@@ -37,7 +37,7 @@ It:
 1. Installs Copper with the upstream one-liner
    (`curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh`;
    pulls WebKitGTK 6, GTK 4 and an AppArmor userns profile), then
-   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify`.
+   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify jq`.
    Runs `sudo loginctl enable-linger $USER` so the session outlives logins.
 2. Generates, once, a VNC password (`~/.config/copper-view/vncpasswd.txt`, 8
    characters, plus its obfuscated `vncpasswd`) and a keyring password
@@ -50,7 +50,7 @@ It:
     | unit | runs |
     |---|---|
     | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. Waits for the tailnet address first (the user manager can't order after `tailscaled`). A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
-    | `copper-view-novnc` | `websockify --web /usr/share/novnc <tailnet IP>:6080 <tailnet IP>:5900`; waits for the tailnet IP, serves the browser viewer on the tailnet address only, and uses VNC's existing password. |
+    | `copper-view-novnc` | `websockify --web /usr/share/novnc --auth-plugin=ExpectOrigin --auth-source="<origins>" --unix-target=~/.config/copper-view/rfb.sock <tailnet IP>:6080`; waits for the tailnet IP and serves the browser viewer there only. Talks to Xvnc over a mode-600 unix socket (Xvnc `-rfbunixpath`), so each viewer isn't one shared source IP to Xvnc's failed-password blacklist. Accepts WebSockets only from its own page under the box's tailnet IP, MagicDNS short name and full name (other web pages get 403). Same VNC password. |
     | `copper-view-keyring` | `gnome-keyring-daemon --replace --foreground --components=secrets --unlock`, `Type=dbus`, stdin = `keyring-pass`, so the Secret Service is unlocked with no login. |
     | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. The wm and Copper `Want` (not `Require`) Xvnc and wait for its socket, so a slow tailnet at boot can't leave them failed. |
     | `copper-view-copper` | `/usr/bin/copper` on `:20`, `GDK_BACKEND=x11`, **no `COPPER_WORLD`** (the real default profile), then `wmctrl` maximizes it. |
@@ -103,7 +103,8 @@ running window).
 
 - **Bind VNC and noVNC to the tailnet IP only, never `0.0.0.0`.** Port
   6080 is plain HTTP, but is reachable only inside the box owner's WireGuard
-  tailnet; noVNC uses the same VncAuth password as port 5900. macOS Screen
+  tailnet, and it rejects WebSockets whose `Origin` isn't its own page (re-run
+  `setup.sh` after renaming the box in Tailscale, so the new name is allowed); noVNC uses the same VncAuth password as port 5900. macOS Screen
   Sharing speaks only classic VncAuth, where just the first 8 password
   characters count.
 - **Export `DISPLAY`/`XAUTHORITY` to the user manager and D-Bus activation
