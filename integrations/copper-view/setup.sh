@@ -41,7 +41,7 @@ if ! command -v copper >/dev/null 2>&1; then
 	command -v copper >/dev/null 2>&1 || die "copper is still not on PATH after installing"
 fi
 need=""
-for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring; do
+for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify; do
 	dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || need="$need $p"
 done
 if [ -n "$need" ]; then
@@ -99,7 +99,7 @@ EOF
 cat >"$UNITS/copper-view.target" <<'EOF'
 [Unit]
 Description=Copper view: persistent X session (Xvnc :20) running the real Copper profile
-Wants=copper-view-xvnc.service copper-view-keyring.service copper-view-wm.service copper-view-copper.service
+Wants=copper-view-xvnc.service copper-view-novnc.service copper-view-keyring.service copper-view-wm.service copper-view-copper.service
 
 [Install]
 WantedBy=default.target
@@ -128,6 +128,26 @@ RestartSec=2
 WantedBy=copper-view.target
 EOF
 sed -i "s/@IP@/$IP/g" "$UNITS/copper-view-xvnc.service"
+
+cat >"$UNITS/copper-view-novnc.service" <<'EOF'
+[Unit]
+Description=Copper view: noVNC browser viewer on the tailnet IP only
+PartOf=copper-view.target
+Wants=copper-view-xvnc.service
+After=copper-view-xvnc.service
+
+[Service]
+Type=simple
+# The user manager can't order after tailscaled; wait for the tailnet address instead.
+ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
+ExecStart=/usr/bin/websockify --web /usr/share/novnc @IP@:6080 @IP@:5900
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=copper-view.target
+EOF
+sed -i "s/@IP@/$IP/g" "$UNITS/copper-view-novnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]
@@ -205,7 +225,7 @@ fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 EOF
 
-systemctl --user enable copper-view.target copper-view-xvnc.service copper-view-keyring.service \
+systemctl --user enable copper-view.target copper-view-xvnc.service copper-view-novnc.service copper-view-keyring.service \
 	copper-view-wm.service copper-view-copper.service >/dev/null 2>&1
 systemctl --user restart copper-view.target
 
@@ -241,8 +261,11 @@ export DISPLAY=:20 XAUTHORITY="$XAUTH" XDG_DATA_HOME="$HOME/.local/share"
 i=0; until copper health >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 120 ] || die "copper health never passed (journalctl --user -u copper-view-copper)"; sleep 0.5; done
 copper health >&2
 ss -ltn "sport = :5900" | grep -q "$IP:5900" || die "Xvnc is not listening on $IP:5900"
+listeners=$(ss -H -ltn "sport = :6080" | awk '{print $4}')
+[ "$listeners" = "$IP:6080" ] || die "noVNC is not listening only on $IP:6080 (found: ${listeners:-none})"
 locked=$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default \
 	org.freedesktop.Secret.Collection Locked 2>/dev/null || echo "b unknown")
 [ "$locked" = "b false" ] || say "warning: the default keyring is not unlocked ($locked); saved passwords won't work. Check $CFG/keyring-pass matches it."
-say "ready. VNC: vnc://$IP:5900  (password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt')"
+say "ready. VNC: vnc://$IP:5900; browser: http://$IP:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1"
+say "VNC password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt'"
 say "one-time, in the VNC window: Settings > Cloud (pair), sign in to Google SSO and other sites."

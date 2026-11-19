@@ -37,22 +37,22 @@ It:
 1. Installs Copper with the upstream one-liner
    (`curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh`;
    pulls WebKitGTK 6, GTK 4 and an AppArmor userns profile), then
-   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring`.
+   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify`.
    Runs `sudo loginctl enable-linger $USER` so the session outlives logins.
 2. Generates, once, a VNC password (`~/.config/copper-view/vncpasswd.txt`, 8
    characters, plus its obfuscated `vncpasswd`) and a keyring password
    (`keyring-pass`). All `chmod 600`, never printed. If a login keyring already
    exists, it stops and asks for that keyring's password in `keyring-pass`
    instead of generating one that could not unlock it.
-3. Writes four systemd **user** units under `copper-view.target` (enabled
+3. Writes five systemd **user** units under `copper-view.target` (enabled
    under `default.target`, all `Restart=always`):
 
     | unit | runs |
     |---|---|
     | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. Waits for the tailnet address first (the user manager can't order after `tailscaled`). A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
+    | `copper-view-novnc` | `websockify --web /usr/share/novnc <tailnet IP>:6080 <tailnet IP>:5900`; waits for the tailnet IP, serves the browser viewer on the tailnet address only, and uses VNC's existing password. |
     | `copper-view-keyring` | `gnome-keyring-daemon --replace --foreground --components=secrets --unlock`, `Type=dbus`, stdin = `keyring-pass`, so the Secret Service is unlocked with no login. |
-    | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. |
-    | | wm and copper `Want` (not `Require`) Xvnc and wait for its socket, so a slow tailnet at boot can't leave them failed. |
+    | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. The wm and Copper `Want` (not `Require`) Xvnc and wait for its socket, so a slow tailnet at boot can't leave them failed. |
     | `copper-view-copper` | `/usr/bin/copper` on `:20`, `GDK_BACKEND=x11`, **no `COPPER_WORLD`** (the real default profile), then `wmctrl` maximizes it. |
 
 4. Sets `enabled: true` and `jev: true` in `~/.local/share/copper/agent.json`
@@ -63,7 +63,7 @@ It:
    adds a user-scope `copper` MCP to Claude Code if `claude` is installed.
    `COPPER_VIEW_SKIP_MCP=1` skips phi's file.
 6. Refuses to run while a Copper started outside the unit is open (it would
-   share the profile). Restarts `copper-view.target` and checks `copper health` and the listener.
+   share the profile). Restarts `copper-view.target` and checks `copper health` and that VNC and noVNC listen on the tailnet IP only.
 
 The phi entry it writes:
 
@@ -84,8 +84,11 @@ running window).
 
 ## One-time steps only the human can do
 
-1. **Open the window.** On the Mac: `open vnc://<box tailnet IP>:5900` (macOS
-   Screen Sharing). Password: `ssh <box> 'cat ~/.config/copper-view/vncpasswd.txt'` (quoted, so `~` is the box's home).
+1. **Open the window.** On the Mac, either use `open vnc://<box tailnet IP>:5900`
+   (macOS Screen Sharing), or open
+   `http://<box tailnet IP>:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
+   in a browser and enter the VNC password when prompted. Password:
+   `ssh <box> 'cat ~/.config/copper-view/vncpasswd.txt'` (quoted, so `~` is the box's home).
    Copy and paste work both ways.
 2. **Pair Copper Cloud** (sync, and the Jev/router model keys). On the Mac's
    Copper: Settings › Cloud › Pair another device › Make a code (one use, 10
@@ -98,8 +101,11 @@ running window).
 
 ## Gotchas
 
-- **Bind VNC to the tailnet IP only, never `0.0.0.0`.** macOS Screen Sharing
-  speaks only classic VncAuth, where just the first 8 password characters count.
+- **Bind VNC and noVNC to the tailnet IP only, never `0.0.0.0`.** Port
+  6080 is plain HTTP, but is reachable only inside the box owner's WireGuard
+  tailnet; noVNC uses the same VncAuth password as port 5900. macOS Screen
+  Sharing speaks only classic VncAuth, where just the first 8 password
+  characters count.
 - **Export `DISPLAY`/`XAUTHORITY` to the user manager and D-Bus activation
   env**, or `xdg-desktop-portal-gtk` stalls Copper's first window for ~50 s.
 - **The keyring must be running and unlocked** (saved passwords live there).
@@ -141,7 +147,7 @@ See copper-linux `docs/agents.md`.
 ```sh
 systemctl --user status copper-view.target 'copper-view-*'
 journalctl --user -u copper-view-copper -n 50
-ss -ltnp | grep 5900            # must show <tailnet IP>:5900 only
+ss -ltnp | grep -E ':(5900|6080)([[:space:]]|$)'  # both must show <tailnet IP> only
 ```
 
 `copper health` says "isn't running (or Settings › Agents is off)": check
