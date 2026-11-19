@@ -41,7 +41,7 @@ if ! command -v copper >/dev/null 2>&1; then
 	command -v copper >/dev/null 2>&1 || die "copper is still not on PATH after installing"
 fi
 need=""
-for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring; do
+for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify jq; do
 	dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || need="$need $p"
 done
 if [ -n "$need" ]; then
@@ -50,6 +50,16 @@ if [ -n "$need" ]; then
 	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $need >/dev/null
 fi
 loginctl show-user "$USER" -p Linger 2>/dev/null | grep -q 'Linger=yes' || sudo loginctl enable-linger "$USER"
+
+# The browser viewer only accepts WebSockets from its own page, under the names
+# people open it by: the tailnet IP, the MagicDNS short name and the full name.
+ORIGINS="http://$IP:6080"
+if command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+	for n in $(tailscale status --self --json 2>/dev/null | jq -r '.Self.HostName // empty, (.Self.DNSName // "" | rtrimstr(".")) | select(. != "")' | sort -u); do
+		ORIGINS="$ORIGINS http://$n:6080"
+	done
+fi
+case "$ORIGINS" in *[!A-Za-z0-9.:/\ -]*) die "unexpected characters in the viewer origins: $ORIGINS" ;; esac
 
 # --- 3. Secrets: generated once, chmod 600, never printed --------------------
 umask 077
@@ -99,7 +109,7 @@ EOF
 cat >"$UNITS/copper-view.target" <<'EOF'
 [Unit]
 Description=Copper view: persistent X session (Xvnc :20) running the real Copper profile
-Wants=copper-view-xvnc.service copper-view-keyring.service copper-view-wm.service copper-view-copper.service
+Wants=copper-view-xvnc.service copper-view-novnc.service copper-view-keyring.service copper-view-wm.service copper-view-copper.service
 
 [Install]
 WantedBy=default.target
@@ -116,7 +126,7 @@ Type=simple
 ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
 # A fresh MIT cookie every start.
 ExecStartPre=/bin/sh -c 'rm -f %h/.config/copper-view/Xauthority; touch %h/.config/copper-view/Xauthority; chmod 600 %h/.config/copper-view/Xauthority; xauth -f %h/.config/copper-view/Xauthority add :20 MIT-MAGIC-COOKIE-1 $(od -An -N16 -tx1 /dev/urandom | tr -d " \\n")'
-ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared
+ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared -rfbunixpath %h/.config/copper-view/rfb.sock -rfbunixmode 384
 ExecStartPost=/bin/sh -c 'for i in $(seq 50); do [ -S /tmp/.X11-unix/X20 ] && break; sleep 0.1; done'
 # Without these two, xdg-desktop-portal-gtk stalls Copper's first window ~50 s.
 ExecStartPost=/usr/bin/systemctl --user set-environment DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11
@@ -128,6 +138,28 @@ RestartSec=2
 WantedBy=copper-view.target
 EOF
 sed -i "s/@IP@/$IP/g" "$UNITS/copper-view-xvnc.service"
+
+cat >"$UNITS/copper-view-novnc.service" <<'EOF'
+[Unit]
+Description=Copper view: noVNC browser viewer on the tailnet IP only
+PartOf=copper-view.target
+Wants=copper-view-xvnc.service
+After=copper-view-xvnc.service
+
+[Service]
+Type=simple
+# The user manager can't order after tailscaled; wait for the tailnet address instead.
+ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
+# Unix target: every viewer session is not one source IP to Xvnc's failed-auth blacklist,
+# and Origin is checked so another web page can't script the socket.
+ExecStart=/usr/bin/websockify --web /usr/share/novnc --auth-plugin=ExpectOrigin --auth-source="@ORIGINS@" --unix-target=%h/.config/copper-view/rfb.sock @IP@:6080
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=copper-view.target
+EOF
+sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g" "$UNITS/copper-view-novnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]
@@ -205,7 +237,7 @@ fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 EOF
 
-systemctl --user enable copper-view.target copper-view-xvnc.service copper-view-keyring.service \
+systemctl --user enable copper-view.target copper-view-xvnc.service copper-view-novnc.service copper-view-keyring.service \
 	copper-view-wm.service copper-view-copper.service >/dev/null 2>&1
 systemctl --user restart copper-view.target
 
@@ -241,8 +273,18 @@ export DISPLAY=:20 XAUTHORITY="$XAUTH" XDG_DATA_HOME="$HOME/.local/share"
 i=0; until copper health >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 120 ] || die "copper health never passed (journalctl --user -u copper-view-copper)"; sleep 0.5; done
 copper health >&2
 ss -ltn "sport = :5900" | grep -q "$IP:5900" || die "Xvnc is not listening on $IP:5900"
+i=0
+while :; do
+	listeners=$(ss -H -ltn "sport = :6080" | awk '{print $4}')
+	[ "$listeners" = "$IP:6080" ] && break
+	[ -z "$listeners" ] || die "noVNC is not listening only on $IP:6080 (found: $listeners)"
+	i=$((i + 1))
+	[ "$i" -lt 120 ] || die "noVNC is not listening on $IP:6080 (found: none)"
+	sleep 0.5
+done
 locked=$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default \
 	org.freedesktop.Secret.Collection Locked 2>/dev/null || echo "b unknown")
 [ "$locked" = "b false" ] || say "warning: the default keyring is not unlocked ($locked); saved passwords won't work. Check $CFG/keyring-pass matches it."
-say "ready. VNC: vnc://$IP:5900  (password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt')"
+say "ready. VNC: vnc://$IP:5900; browser: http://$IP:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1"
+say "VNC password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt'"
 say "one-time, in the VNC window: Settings > Cloud (pair), sign in to Google SSO and other sites."
