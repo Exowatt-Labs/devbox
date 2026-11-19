@@ -102,8 +102,9 @@ running window).
 ## Gotchas
 
 - **Bind VNC and noVNC to the tailnet IP only, never `0.0.0.0`.** Port
-  6080 is plain HTTP, but is reachable only inside the box owner's WireGuard
-  tailnet, and it rejects WebSockets whose `Origin` isn't its own page (re-run
+  6080 is plain HTTP over Tailscale (WireGuard). It is reachable from the box
+  owner's tailnet and by anyone the box is shared with through Tailscale machine
+  sharing (the password still applies), and it rejects WebSockets whose `Origin` isn't its own page (re-run
   `setup.sh` after renaming the box in Tailscale, so the new name is allowed); noVNC uses the same VncAuth password as port 5900. macOS Screen
   Sharing speaks only classic VncAuth, where just the first 8 password
   characters count.
