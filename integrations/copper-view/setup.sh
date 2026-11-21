@@ -126,7 +126,11 @@ Type=simple
 ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
 # A fresh MIT cookie every start.
 ExecStartPre=/bin/sh -c 'rm -f %h/.config/copper-view/Xauthority; touch %h/.config/copper-view/Xauthority; chmod 600 %h/.config/copper-view/Xauthority; xauth -f %h/.config/copper-view/Xauthority add :20 MIT-MAGIC-COOKIE-1 $(od -An -N16 -tx1 /dev/urandom | tr -d " \\n")'
-ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared -rfbunixpath %h/.config/copper-view/rfb.sock -rfbunixmode 384
+# Every browser viewer reaches Xvnc through one unix socket, so they share one blacklist entry, and
+# Xvnc counts any connection that doesn't finish auth (an abandoned password prompt) as a strike.
+# The default (5 strikes, 10 s) locks the viewer out for everyone; 20 / 2 s still doubles the block on
+# every further strike, so guessing the password stays impractical.
+ExecStart=/usr/bin/Xvnc :20 -geometry 1920x1200 -depth 24 -rfbport 5900 -interface @IP@ -SecurityTypes VncAuth -rfbauth %h/.config/copper-view/vncpasswd -nolisten tcp -auth %h/.config/copper-view/Xauthority -AlwaysShared -rfbunixpath %h/.config/copper-view/rfb.sock -rfbunixmode 384 -BlacklistThreshold 20 -BlacklistTimeout 2
 ExecStartPost=/bin/sh -c 'for i in $(seq 50); do [ -S /tmp/.X11-unix/X20 ] && break; sleep 0.1; done'
 # Without these two, xdg-desktop-portal-gtk stalls Copper's first window ~50 s.
 ExecStartPost=/usr/bin/systemctl --user set-environment DISPLAY=:20 XAUTHORITY=%h/.config/copper-view/Xauthority GDK_BACKEND=x11
