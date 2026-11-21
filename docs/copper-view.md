@@ -125,6 +125,14 @@ running window).
   `~/.config/copper-view/openbox-rc.xml` and
   `systemctl --user restart copper-view-wm`). Agent clicks still work, since
   they go through WebKit, not X input.
+- **Viewer says "Failed to connect to server" but 6080 answers?** Xvnc's
+  failed-auth blacklist. All browser viewers share the one unix socket, and
+  Xvnc counts every connection that doesn't finish auth (a closed password
+  prompt) as a strike; `journalctl --user -u copper-view-xvnc` shows
+  `Connections: blacklisted: …/rfb.sock`. The unit raises the limits
+  (`-BlacklistThreshold 20 -BlacklistTimeout 2`; setups before 2026-11-21 use
+  Xvnc's 5 / 10 s): re-run `setup.sh`, or wait a few seconds and log in once,
+  since a successful login clears the strikes.
 - **GTK4 on X11 ignores openbox maximize**; the unit's `wmctrl` post-step fixes it.
 - `libEGL warning: DRI3 error` and ALSA errors in the journal are harmless
   (no GPU, no sound card).
