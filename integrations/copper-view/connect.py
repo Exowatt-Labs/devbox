@@ -72,12 +72,31 @@ def vnc_response(password: bytes, challenge: bytes) -> bytes:
 class Tokens:
     """Connect tokens (from the app) and session tickets (handed to the page)."""
 
-    def __init__(self, key_file: str, key_url: str, hostname: str) -> None:
+    def __init__(self, key_file: str, key_url: str, hostname: str, used_file: str = "") -> None:
         self.key_file, self.key_url, self.hostname = key_file, key_url, hostname
         self.lock = threading.Lock()
-        self.used: dict[str, float] = {}  # token nonce -> exp
+        self.fetch_lock = threading.Lock()
+        # Consumed nonces survive a restart (a token stays single use until it expires).
+        self.used_file = used_file
+        self.used: dict[str, float] = self._load_used()  # token nonce -> exp
         self.tickets: dict[str, float] = {}  # ticket -> expiry
         self.fetched_at = 0.0
+
+    def _load_used(self) -> dict[str, float]:
+        try:
+            with open(self.used_file) as f:
+                return {str(n): float(e) for n, e in json.load(f).items()}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save_used(self) -> None:
+        if not self.used_file:
+            return
+        tmp = self.used_file + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.used, f)
+        os.replace(tmp, self.used_file)
 
     def _key(self, refetch: bool = False) -> Ed25519PublicKey | None:
         if refetch or not os.path.exists(self.key_file):
@@ -92,6 +111,11 @@ class Tokens:
             return None
 
     def _fetch_key(self) -> None:
+        # One fetch at a time; a request that waited rereads the key the fetch installed.
+        with self.fetch_lock:
+            self._fetch_key_locked()
+
+    def _fetch_key_locked(self) -> None:
         if not self.key_url or time.time() - self.fetched_at < KEY_REFETCH_S:
             return
         self.fetched_at = time.time()
@@ -117,7 +141,10 @@ class Tokens:
         parts = token.split(".")
         if len(parts) != 3 or parts[0] != TOKEN_PREFIX:
             return None, "malformed token"
-        signed, sig = f"{parts[0]}.{parts[1]}".encode(), b64url_decode(parts[2])
+        try:
+            signed, sig = f"{parts[0]}.{parts[1]}".encode(), b64url_decode(parts[2])
+        except ValueError:
+            return None, "malformed token"
         ok = False
         for refetch in (False, True):
             key = self._key(refetch)
@@ -149,6 +176,7 @@ class Tokens:
             if nonce in self.used:
                 return None, "token already used; click Connect again"
             self.used[nonce] = exp
+            self._save_used()
             ticket = secrets.token_urlsafe(24)
             self.tickets[ticket] = now + TICKET_TTL_S
         return ticket, ""
@@ -229,6 +257,9 @@ class Handler(ProxyRequestHandler):
         path = urlsplit(self.path).path
         if not self._origin_ok():
             self._json(403, {"error": "wrong origin"})
+            return
+        if path == "/session" and self.server.no_connect:
+            self._json(403, {"error": "one-click Connect is off on this box (COPPER_VIEW_APP=)"})
             return
         if path == "/session":
             body = self._body()
@@ -381,7 +412,9 @@ class Server(ThreadingHTTPServer):
         self.unix_target = args.unix_target
         self.password_file = args.password_file
         self.origins = set(args.origins.split())
-        self.tokens = Tokens(args.key_file, args.key_url, args.hostname or socket.gethostname())
+        self.no_connect = args.no_connect
+        used = os.path.join(os.path.dirname(os.path.abspath(args.key_file)), "connect-used.json")
+        self.tokens = Tokens(args.key_file, args.key_url, args.hostname or socket.gethostname(), used)
         here = os.path.dirname(os.path.abspath(__file__))
         self.pages = {}
         for url, name in PAGES.items():
@@ -401,13 +434,15 @@ def main() -> None:
     ap.add_argument("--key-file", required=True)
     ap.add_argument("--key-url", default="")
     ap.add_argument("--hostname", default="", help="(tests) the box's hostname")
+    ap.add_argument("--no-connect", action="store_true", help="password prompt only")
     args = ap.parse_args()
     host, _, port = args.listen.rpartition(":")
     if host in ("", "0.0.0.0", "::", "*"):
         sys.exit("copper-view-connect: refusing to listen on all interfaces")
     os.chdir(args.web)
     srv = Server((host, int(port)), args)
-    srv.tokens._key()  # fetch + pin the app key at start when missing
+    if not args.no_connect:
+        srv.tokens._key()  # fetch + pin the app key at start when missing
     log(f"listening on {host}:{port}")
     srv.serve_forever()
 

@@ -93,8 +93,12 @@ for f in connect.py connect.html connect.js; do
 	[ -f "$HERE/$f" ] || die "missing $HERE/$f (run this script from a checkout of Exowatt-Labs/devbox)"
 	install -m 644 "$HERE/$f" "$SHARE/$f"
 done
-KEY_URL=""
-if [ -n "$APP" ]; then
+KEY_URL="" NO_CONNECT=""
+if [ -z "$APP" ]; then
+	# Password prompt only: no pinned key, and the viewer refuses Connect tokens outright.
+	rm -f "$CFG/app-key.pub" "$CFG/connect-used.json"
+	NO_CONNECT=--no-connect
+else
 	KEY_URL="$APP/cli/screen-key"
 	if key=$(curl -fsS -m 10 "$KEY_URL" 2>/dev/null) && printf '%s\n' "$key" | grep -Eq '^ed25519 [A-Za-z0-9+/=]{40,}$'; then
 		printf '%s\n' "$key" >"$CFG/app-key.pub"
@@ -180,7 +184,7 @@ ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "
 # connect.py = websockify + one-click Connect. Unix target: every viewer session is not one
 # source IP to Xvnc's failed-auth blacklist; Origin is checked so another web page can't
 # script the socket; a Connect ticket from the devboxes app logs the viewer in for you.
-ExecStart=/usr/bin/python3 %h/.local/share/copper-view/connect.py @IP@:6080 --web /usr/share/novnc --unix-target %h/.config/copper-view/rfb.sock --origins "@ORIGINS@" --password-file %h/.config/copper-view/vncpasswd.txt --key-file %h/.config/copper-view/app-key.pub --key-url "@KEY_URL@"
+ExecStart=/usr/bin/python3 %h/.local/share/copper-view/connect.py @IP@:6080 --web /usr/share/novnc --unix-target %h/.config/copper-view/rfb.sock --origins "@ORIGINS@" --password-file %h/.config/copper-view/vncpasswd.txt --key-file %h/.config/copper-view/app-key.pub --key-url "@KEY_URL@" @NO_CONNECT@
 Restart=always
 RestartSec=2
 
@@ -188,7 +192,7 @@ RestartSec=2
 WantedBy=copper-view.target
 EOF
 case "$KEY_URL" in *[!A-Za-z0-9.:/_-]*) die "unexpected characters in COPPER_VIEW_APP: $APP" ;; esac
-sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g; s#@KEY_URL@#$KEY_URL#g" "$UNITS/copper-view-novnc.service"
+sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g; s#@KEY_URL@#$KEY_URL#g; s#@NO_CONNECT@#$NO_CONNECT#g" "$UNITS/copper-view-novnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]

@@ -18,7 +18,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.9.0 pnpm --src=. --repo=devbox --node=24 --apt=procps --git-index
-        --scripts=typecheck,test,lint,check:max-lines-ratchet,check:devbox-requirements
+        ci-dagger v0.9.0 pnpm --src=. --repo=devbox --node=24 --apt=procps,python3-websockify,python3-cryptography --git-index
+        --scripts=typecheck,test,test:copper-view,lint,check:max-lines-ratchet,check:devbox-requirements
         --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache
         --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2

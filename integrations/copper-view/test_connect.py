@@ -80,6 +80,13 @@ def fake_xvnc(path: str) -> None:
         threading.Thread(target=one, args=(conn,), daemon=True).start()
 
 
+class VncAuthVector(unittest.TestCase):
+    def test_matches_novnc(self) -> None:
+        # Computed with noVNC's own DES (core/des.js, RFB.genDES), not with connect.py.
+        challenge = bytes(i * 17 % 256 for i in range(16))
+        self.assertEqual(connect.vnc_response(PASSWORD, challenge).hex(), "37b5c59bf60f19c9c9a6dc03010e473d")
+
+
 class WS:
     """Minimal masked WebSocket client (binary frames)."""
 
@@ -151,7 +158,7 @@ class ConnectTest(unittest.TestCase):
             f.write(f"ed25519 {base64.b64encode(pub).decode()}\n")
         cls.port = 0
         args = Namespace(unix_target=sock, password_file=pw, origins="http://origin.test:6080",
-                         key_file=keyfile, key_url="", hostname=HOST)  # fmt: skip
+                         key_file=keyfile, key_url="", hostname=HOST, no_connect=False)  # fmt: skip
         cls.srv = connect.Server(("127.0.0.1", 0), args)
         cls.port = cls.srv.server_address[1]
         cls.origin = "http://origin.test:6080"
@@ -162,7 +169,7 @@ class ConnectTest(unittest.TestCase):
         cls.srv.shutdown()
 
     def token(self, host: str = HOST, ttl: int = 120, key: Ed25519PrivateKey | None = None) -> str:
-        p = {"h": host, "ip": "100.64.0.1", "sub": "a@b", "exp": int(time.time()) + ttl,
+        p = {"h": host, "exp": int(time.time()) + ttl,
              "n": os.urandom(12).hex()}  # fmt: skip
         body = "dvs1." + b64u(json.dumps(p).encode())
         return body + "." + b64u((key or self.key).sign(body.encode()))
@@ -191,6 +198,7 @@ class ConnectTest(unittest.TestCase):
         self.assertIn("another box", self.post("/session", {"token": self.token("devbox-x")})[1]["error"])
         self.assertIn("expired", self.post("/session", {"token": self.token(ttl=-5)})[1]["error"])
         self.assertIn("too long", self.post("/session", {"token": self.token(ttl=3600)})[1]["error"])
+        self.assertIn("malformed", self.post("/session", {"token": tok[:-1]})[1]["error"])
         forged = self.token(key=Ed25519PrivateKey.generate())
         self.assertIn("signature", self.post("/session", {"token": forged})[1]["error"])
         self.assertEqual(self.post("/session", {"token": self.token()}, origin="http://evil")[0], 403)
@@ -226,6 +234,20 @@ class ConnectTest(unittest.TestCase):
     def test_refusals(self) -> None:
         self.assertIn("403", WS(self.port, "/websockify", "http://evil.example").status)
         self.assertIn("403", WS(self.port, "/websockify?ticket=bogus", self.origin).status)
+
+    def test_nonces_survive_a_restart(self) -> None:
+        tok = self.token()
+        self.assertEqual(self.post("/session", {"token": tok})[0], 200)
+        t = self.srv.tokens
+        again = connect.Tokens(t.key_file, "", HOST, t.used_file)
+        self.assertIn("already used", again.redeem(tok)[1])
+
+    def test_connect_off_refuses_tokens(self) -> None:
+        self.srv.no_connect = True
+        try:
+            self.assertEqual(self.post("/session", {"token": self.token()})[0], 403)
+        finally:
+            self.srv.no_connect = False
 
     def test_pages(self) -> None:
         for path in ("/connect", "/connect.js"):

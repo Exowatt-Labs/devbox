@@ -5,6 +5,7 @@ const KEY = 'copper-view-ticket'
 let ticket = sessionStorage.getItem(KEY) || ''
 let rfb = null
 let retry = 0
+let closing = false // a disconnect this page asked for: don't retry
 
 function status(text, tone) {
   $('status').textContent = text
@@ -59,14 +60,15 @@ function connect() {
   rfb.addEventListener('desktopname', (e) => { document.title = `${e.detail.name} · Shared screen` })
   rfb.addEventListener('credentialsrequired', () => {
     // Connect logs in for you; a prompt means the session ticket was not accepted.
+    closing = true
     rfb.disconnect()
     message('The box asked for a password, so this session is no longer valid.')
   })
   rfb.addEventListener('securityfailure', () => status('The box refused the login', 'bad'))
-  rfb.addEventListener('disconnect', (e) => {
+  rfb.addEventListener('disconnect', () => {
     rfb = null
     $('cad').hidden = true
-    if (e.detail.clean) { status('Disconnected', 'bad'); return }
+    if (closing) { closing = false; status('Disconnected', 'bad'); return }
     if (retry++ < 30) {
       status('Connection lost, reconnecting…', 'bad')
       setTimeout(reconnect, Math.min(1000 * retry, 5000))
@@ -108,8 +110,10 @@ async function copyPassword() {
     copied = document.execCommand('copy')
     t.remove()
   }
+  // Safari may refuse a copy after the await; then show it, selected, to copy by hand.
+  if (!copied) { window.prompt('Copy the VNC password (⌘C), then close this.', body.password) }
   body.password = ''
-  $('copy').textContent = copied ? 'Copied' : 'Copy failed'
+  $('copy').textContent = copied ? 'Copied' : 'Copy VNC password'
   setTimeout(() => { $('copy').textContent = 'Copy VNC password' }, 1600)
 }
 

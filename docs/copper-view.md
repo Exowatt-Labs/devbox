@@ -28,8 +28,10 @@ Prerequisites: Ubuntu 24.04+ / Debian 13+ (WebKitGTK 6.0 in apt), passwordless
 ```sh
 sh integrations/copper-view/setup.sh
 # or, from anywhere:
-gh api repos/Exowatt-Labs/devbox/contents/integrations/copper-view/setup.sh --jq .content | base64 -d > /tmp/copper-view-setup.sh \
-  && sh /tmp/copper-view-setup.sh
+# (setup.sh needs connect.py, connect.html and connect.js beside it)
+d=$(mktemp -d) && for f in setup.sh connect.py connect.html connect.js; do
+  gh api "repos/Exowatt-Labs/devbox/contents/integrations/copper-view/$f" --jq .content | base64 -d > "$d/$f" || break
+done && sh "$d/setup.sh"
 ```
 
 It:
@@ -108,7 +110,10 @@ How it stays tailnet-only and password-free:
   Sharing, which asks once; tick "Remember this password in my keychain".
 - Still plain HTTP over WireGuard, bound to the tailnet IP; the Origin allowlist
   applies to every WebSocket and POST. `COPPER_VIEW_APP= sh setup.sh` turns
-  Connect off (password prompt only).
+  Connect off (password prompt only): it removes the pinned key and starts the
+  viewer with `--no-connect`, which refuses every token.
+- Consumed token nonces are kept in `~/.config/copper-view/connect-used.json`
+  until they expire, so a token stays single use across viewer restarts.
 
 ## One-time steps only the human can do
 

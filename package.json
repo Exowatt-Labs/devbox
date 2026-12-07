@@ -20,7 +20,8 @@
     "lint": "oxlint",
     "check:max-lines-ratchet": "node config/scripts/check-max-lines-ratchet.mjs",
     "check:devbox-requirements": "node config/scripts/check-devbox-requirement-matrix.mjs",
-    "ci": "pnpm typecheck && pnpm test && pnpm lint && pnpm check:max-lines-ratchet && pnpm check:devbox-requirements"
+    "ci": "pnpm typecheck && pnpm test && pnpm lint && pnpm check:max-lines-ratchet && pnpm check:devbox-requirements",
+    "test:copper-view": "python3 -m unittest integrations/copper-view/test_connect.py"
   },
   "dependencies": {
     "ssh2": "1.17.0"
