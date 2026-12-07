@@ -29,9 +29,13 @@ Prerequisites: Ubuntu 24.04+ / Debian 13+ (WebKitGTK 6.0 in apt), passwordless
 sh integrations/copper-view/setup.sh
 # or, from anywhere:
 # (setup.sh needs connect.py, connect.html and connect.js beside it)
-d=$(mktemp -d) && for f in setup.sh connect.py connect.html connect.js; do
-  gh api "repos/Exowatt-Labs/devbox/contents/integrations/copper-view/$f" --jq .content | base64 -d > "$d/$f" || break
-done && sh "$d/setup.sh"
+d=$(mktemp -d) && (
+  for f in setup.sh connect.py connect.html connect.js; do
+    gh api -H 'Accept: application/vnd.github.raw+json' "repos/Exowatt-Labs/devbox/contents/integrations/copper-view/$f" > "$d/$f" &&
+      test -s "$d/$f" || exit 1
+  done
+  sh "$d/setup.sh"
+)
 ```
 
 It:
@@ -100,7 +104,8 @@ How it stays tailnet-only and password-free:
 - `connect.py` checks it against the app's public key (pinned in
   `~/.config/copper-view/app-key.pub`, fetched from
   `https://devboxes.apps.exowatt.com/cli/screen-key` at setup and again when a
-  token fails to verify), the box's hostname, the expiry and the nonce, then
+  token fails to verify), the box's id (instance tag `devbox:id`, read through
+  IMDS; the hostname on a non-devboxes box), the expiry and the nonce, then
   gives the page a session ticket (12 h, kept in memory and the tab's
   `sessionStorage`).
 - A WebSocket with a ticket gets security type None from the proxy, which

@@ -158,7 +158,7 @@ class ConnectTest(unittest.TestCase):
             f.write(f"ed25519 {base64.b64encode(pub).decode()}\n")
         cls.port = 0
         args = Namespace(unix_target=sock, password_file=pw, origins="http://origin.test:6080",
-                         key_file=keyfile, key_url="", hostname=HOST, no_connect=False)  # fmt: skip
+                         key_file=keyfile, key_url="", hostname=HOST, no_connect=False, box_id="box-1")  # fmt: skip
         cls.srv = connect.Server(("127.0.0.1", 0), args)
         cls.port = cls.srv.server_address[1]
         cls.origin = "http://origin.test:6080"
@@ -168,8 +168,10 @@ class ConnectTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.srv.shutdown()
 
-    def token(self, host: str = HOST, ttl: int = 120, key: Ed25519PrivateKey | None = None) -> str:
-        p = {"h": host, "exp": int(time.time()) + ttl,
+    def token(
+        self, host: str = HOST, ttl: int = 120, key: Ed25519PrivateKey | None = None, aud: str = "box-1"
+    ) -> str:
+        p = {"h": host, "aud": aud, "exp": int(time.time()) + ttl,
              "n": os.urandom(12).hex()}  # fmt: skip
         body = "dvs1." + b64u(json.dumps(p).encode())
         return body + "." + b64u((key or self.key).sign(body.encode()))
@@ -195,7 +197,9 @@ class ConnectTest(unittest.TestCase):
         tok = self.token()
         self.assertEqual(self.post("/session", {"token": tok})[0], 200)
         self.assertIn("already used", self.post("/session", {"token": tok})[1]["error"])
-        self.assertIn("another box", self.post("/session", {"token": self.token("devbox-x")})[1]["error"])
+        # The box id decides, not the hostname (hostnames can collide across owners).
+        self.assertEqual(self.post("/session", {"token": self.token("devbox-x")})[0], 200)
+        self.assertIn("another box", self.post("/session", {"token": self.token(aud="box-2")})[1]["error"])
         self.assertIn("expired", self.post("/session", {"token": self.token(ttl=-5)})[1]["error"])
         self.assertIn("too long", self.post("/session", {"token": self.token(ttl=3600)})[1]["error"])
         self.assertIn("malformed", self.post("/session", {"token": tok[:-1]})[1]["error"])
@@ -239,7 +243,7 @@ class ConnectTest(unittest.TestCase):
         tok = self.token()
         self.assertEqual(self.post("/session", {"token": tok})[0], 200)
         t = self.srv.tokens
-        again = connect.Tokens(t.key_file, "", HOST, t.used_file)
+        again = connect.Tokens(t.key_file, "", HOST, t.used_file, "box-1")
         self.assertIn("already used", again.redeem(tok)[1])
 
     def test_connect_off_refuses_tokens(self) -> None:
@@ -248,6 +252,11 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(self.post("/session", {"token": self.token()})[0], 403)
         finally:
             self.srv.no_connect = False
+
+    def test_hostname_binding_without_a_box_id(self) -> None:
+        t = connect.Tokens(self.srv.tokens.key_file, "", HOST)
+        self.assertIsNotNone(t.redeem(self.token())[0])
+        self.assertIn("another box", t.redeem(self.token("devbox-x"))[1])
 
     def test_pages(self) -> None:
         for path in ("/connect", "/connect.js"):

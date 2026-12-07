@@ -95,7 +95,11 @@ async function reconnect() {
 }
 
 async function copyPassword() {
-  const r = await fetch('/password', { method: 'POST', headers: { Authorization: `Bearer ${ticket}` } })
+  const r = await fetch('/password', { method: 'POST', headers: { Authorization: `Bearer ${ticket}` } }).catch(() => null)
+  if (!r) {
+    status('Could not reach the box to read the password', 'bad')
+    return
+  }
   const body = await r.json().catch(() => ({}))
   if (!r.ok) { status(body.error || 'Could not read the password', 'bad'); return }
   let copied = false

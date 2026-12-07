@@ -53,6 +53,7 @@ TOKEN_MAX_TTL_S = 600
 TICKET_TTL_S = 12 * 3600
 KEY_REFETCH_S = 60
 MAX_BODY = 8192
+HTTP_TIMEOUT_S = 20
 REDACT = re.compile(r"(ticket=)[^&\s'\"]+")
 PAGES = {"/": "connect.html", "/connect": "connect.html", "/connect.js": "connect.js"}
 
@@ -72,8 +73,11 @@ def vnc_response(password: bytes, challenge: bytes) -> bytes:
 class Tokens:
     """Connect tokens (from the app) and session tickets (handed to the page)."""
 
-    def __init__(self, key_file: str, key_url: str, hostname: str, used_file: str = "") -> None:
+    def __init__(
+        self, key_file: str, key_url: str, hostname: str, used_file: str = "", box_id: str = ""
+    ) -> None:
         self.key_file, self.key_url, self.hostname = key_file, key_url, hostname
+        self.box_id = box_id  # the instance tag devbox:id; "" = unknown, check the hostname
         self.lock = threading.Lock()
         self.fetch_lock = threading.Lock()
         # Consumed nonces survive a restart (a token stays single use until it expires).
@@ -161,10 +165,11 @@ class Tokens:
         try:
             p = json.loads(b64url_decode(parts[1]))
             host, exp, nonce = str(p["h"]), float(p["exp"]), str(p["n"])
-        except (ValueError, KeyError, TypeError):
+            aud = str(p.get("aud") or "")
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None, "malformed token"
         now = time.time()
-        if host != self.hostname:
+        if (aud != self.box_id) if self.box_id else (host != self.hostname):
             return None, "token is for another box"
         if exp < now:
             return None, "token expired; click Connect again"
@@ -176,7 +181,12 @@ class Tokens:
             if nonce in self.used:
                 return None, "token already used; click Connect again"
             self.used[nonce] = exp
-            self._save_used()
+            try:
+                self._save_used()
+            except OSError as exc:
+                del self.used[nonce]  # not recorded, so not spent: the link can be retried
+                log(f"could not record a used token: {exc}")
+                return None, "the box couldn't record the token (disk full?); try again"
             ticket = secrets.token_urlsafe(24)
             self.tickets[ticket] = now + TICKET_TTL_S
         return ticket, ""
@@ -185,6 +195,20 @@ class Tokens:
         with self.lock:
             exp = self.tickets.get(ticket)
             return exp is not None and exp >= time.time()
+
+
+def imds_box_id() -> str:
+    """This instance's ``devbox:id`` tag (devboxes boxes), or "" anywhere else."""
+    base = "http://169.254.169.254/latest/"
+    try:
+        req = urllib.request.Request(base + "api/token", method="PUT",
+                                     headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})  # fmt: skip
+        tok = urllib.request.urlopen(req, timeout=2).read().decode()
+        req = urllib.request.Request(base + "meta-data/tags/instance/devbox:id",
+                                     headers={"X-aws-ec2-metadata-token": tok})  # fmt: skip
+        return urllib.request.urlopen(req, timeout=2).read().decode().strip()
+    except Exception:  # noqa: BLE001 - not an EC2 devbox, or tags not exposed
+        return ""
 
 
 def log(msg: str) -> None:
@@ -227,6 +251,11 @@ class Handler(ProxyRequestHandler):
     def _bearer(self) -> str:
         auth = self.headers.get("Authorization", "")
         return auth[7:].strip() if auth.startswith("Bearer ") else ""
+
+    def setup(self) -> None:
+        super().setup()
+        # A stalled HTTP request can't hold a thread forever; cleared for VNC sessions.
+        self.connection.settimeout(HTTP_TIMEOUT_S)
 
     def end_headers(self) -> None:
         self.send_header("Referrer-Policy", "no-referrer")
@@ -301,6 +330,7 @@ class Handler(ProxyRequestHandler):
             self.send_error(403, "Session expired")
             return
         self.inject = bool(ticket)
+        self.connection.settimeout(None)  # an open screen can sit idle for hours
         super().handle_upgrade()
 
     def validate_connection(self) -> None:
@@ -414,7 +444,8 @@ class Server(ThreadingHTTPServer):
         self.origins = set(args.origins.split())
         self.no_connect = args.no_connect
         used = os.path.join(os.path.dirname(os.path.abspath(args.key_file)), "connect-used.json")
-        self.tokens = Tokens(args.key_file, args.key_url, args.hostname or socket.gethostname(), used)
+        box_id = args.box_id if args.box_id is not None else imds_box_id()
+        self.tokens = Tokens(args.key_file, args.key_url, args.hostname or socket.gethostname(), used, box_id)
         here = os.path.dirname(os.path.abspath(__file__))
         self.pages = {}
         for url, name in PAGES.items():
@@ -434,6 +465,7 @@ def main() -> None:
     ap.add_argument("--key-file", required=True)
     ap.add_argument("--key-url", default="")
     ap.add_argument("--hostname", default="", help="(tests) the box's hostname")
+    ap.add_argument("--box-id", default=None, help="(tests) devbox:id; default: read from IMDS")
     ap.add_argument("--no-connect", action="store_true", help="password prompt only")
     args = ap.parse_args()
     host, _, port = args.listen.rpartition(":")
@@ -443,7 +475,7 @@ def main() -> None:
     srv = Server((host, int(port)), args)
     if not args.no_connect:
         srv.tokens._key()  # fetch + pin the app key at start when missing
-    log(f"listening on {host}:{port}")
+    log(f"listening on {host}:{port}; tokens bound to " + (f"box {srv.tokens.box_id}" if srv.tokens.box_id else f"hostname {srv.tokens.hostname}"))
     srv.serve_forever()
 
 
