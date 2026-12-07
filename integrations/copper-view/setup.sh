@@ -8,6 +8,7 @@
 #   sh integrations/copper-view/setup.sh            # install + start
 #   COPPER_VIEW_IP=100.x.y.z sh .../setup.sh        # bind VNC to this IP
 #   COPPER_VIEW_SKIP_MCP=1 sh .../setup.sh          # leave ~/.pi/agent/mcp.json alone
+#   COPPER_VIEW_APP= sh .../setup.sh                # no one-click Connect (password prompt only)
 set -eu
 
 say() { printf 'copper-view: %s\n' "$*" >&2; }
@@ -21,6 +22,11 @@ UNITS="$HOME/.config/systemd/user"
 # One fixed data dir: the units and the MCP entry pin XDG_DATA_HOME to match.
 DATA="$HOME/.local/share/copper"
 XAUTH="$CFG/Xauthority"
+# The browser viewer (connect.py) and its page, copied from this directory.
+SHARE="$HOME/.local/share/copper-view"
+HERE=$(cd "$(dirname "$0")" && pwd)
+# The devboxes app signs one-click Connect tokens; the viewer pins its public key.
+APP="${COPPER_VIEW_APP-https://devboxes.apps.exowatt.com}"
 
 # --- 1. The VNC bind address: the tailnet IP, never 0.0.0.0 ------------------
 IP="${COPPER_VIEW_IP:-}"
@@ -41,7 +47,7 @@ if ! command -v copper >/dev/null 2>&1; then
 	command -v copper >/dev/null 2>&1 || die "copper is still not on PATH after installing"
 fi
 need=""
-for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify jq; do
+for p in tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify python3-cryptography jq; do
 	dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || need="$need $p"
 done
 if [ -n "$need" ]; then
@@ -80,6 +86,23 @@ if [ ! -s "$CFG/keyring-pass" ]; then
 	rand 32 >"$CFG/keyring-pass"
 fi
 chmod 600 "$CFG/vncpasswd.txt" "$CFG/vncpasswd" "$CFG/keyring-pass"
+
+# --- 3b. The browser viewer: noVNC + one-click Connect (connect.py) -----------
+mkdir -p "$SHARE"
+for f in connect.py connect.html connect.js; do
+	[ -f "$HERE/$f" ] || die "missing $HERE/$f (run this script from a checkout of Exowatt-Labs/devbox)"
+	install -m 644 "$HERE/$f" "$SHARE/$f"
+done
+KEY_URL=""
+if [ -n "$APP" ]; then
+	KEY_URL="$APP/cli/screen-key"
+	if key=$(curl -fsS -m 10 "$KEY_URL" 2>/dev/null) && printf '%s\n' "$key" | grep -Eq '^ed25519 [A-Za-z0-9+/=]{40,}$'; then
+		printf '%s\n' "$key" >"$CFG/app-key.pub"
+		chmod 600 "$CFG/app-key.pub"
+	else
+		say "warning: could not fetch $KEY_URL; Connect starts working once the viewer can (it retries)"
+	fi
+fi
 
 # --- 4. openbox with no global keybindings (every key reaches Copper) --------
 cat >"$CFG/openbox-rc.xml" <<'EOF'
@@ -154,16 +177,18 @@ After=copper-view-xvnc.service
 Type=simple
 # The user manager can't order after tailscaled; wait for the tailnet address instead.
 ExecStartPre=/bin/sh -c 'for i in $(seq 180); do ip -4 -o addr show | grep -qw "@IP@" && exit 0; sleep 1; done; echo "@IP@ never appeared" >&2; exit 1'
-# Unix target: every viewer session is not one source IP to Xvnc's failed-auth blacklist,
-# and Origin is checked so another web page can't script the socket.
-ExecStart=/usr/bin/websockify --web /usr/share/novnc --auth-plugin=ExpectOrigin --auth-source="@ORIGINS@" --unix-target=%h/.config/copper-view/rfb.sock @IP@:6080
+# connect.py = websockify + one-click Connect. Unix target: every viewer session is not one
+# source IP to Xvnc's failed-auth blacklist; Origin is checked so another web page can't
+# script the socket; a Connect ticket from the devboxes app logs the viewer in for you.
+ExecStart=/usr/bin/python3 %h/.local/share/copper-view/connect.py @IP@:6080 --web /usr/share/novnc --unix-target %h/.config/copper-view/rfb.sock --origins "@ORIGINS@" --password-file %h/.config/copper-view/vncpasswd.txt --key-file %h/.config/copper-view/app-key.pub --key-url "@KEY_URL@"
 Restart=always
 RestartSec=2
 
 [Install]
 WantedBy=copper-view.target
 EOF
-sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g" "$UNITS/copper-view-novnc.service"
+case "$KEY_URL" in *[!A-Za-z0-9.:/_-]*) die "unexpected characters in COPPER_VIEW_APP: $APP" ;; esac
+sed -i "s/@IP@/$IP/g; s#@ORIGINS@#$ORIGINS#g; s#@KEY_URL@#$KEY_URL#g" "$UNITS/copper-view-novnc.service"
 
 cat >"$UNITS/copper-view-keyring.service" <<'EOF'
 [Unit]
@@ -290,5 +315,6 @@ locked=$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/sec
 	org.freedesktop.Secret.Collection Locked 2>/dev/null || echo "b unknown")
 [ "$locked" = "b false" ] || say "warning: the default keyring is not unlocked ($locked); saved passwords won't work. Check $CFG/keyring-pass matches it."
 say "ready. VNC: vnc://$IP:5900; browser: http://$IP:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1"
+[ -z "$APP" ] || say "one-click: $APP -> My devbox -> Shared screen -> Connect in browser (no password to type)"
 say "VNC password: ssh <this box> 'cat ~/.config/copper-view/vncpasswd.txt'"
 say "one-time, in the VNC window: Settings > Cloud (pair), sign in to Google SSO and other sites."
