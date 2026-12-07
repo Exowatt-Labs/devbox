@@ -15,7 +15,7 @@ function message(text, { help = true, passwordViewer = false } = {}) {
   const el = $('msg')
   el.replaceChildren()
   if (!text) { el.hidden = true; return }
-  el.append(text + ' ')
+  el.append(`${text} `)
   if (help) {
     const a = document.createElement('a')
     a.href = 'https://devboxes.apps.exowatt.com/'
@@ -35,7 +35,9 @@ function message(text, { help = true, passwordViewer = false } = {}) {
 async function redeem(token) {
   const r = await fetch('/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
   const body = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`)
+  if (!r.ok) {
+    throw new Error(body.error || `HTTP ${r.status}`)
+  }
   return body.ticket
 }
 
@@ -118,7 +120,9 @@ $('full').addEventListener('click', () => document.documentElement.requestFullsc
 async function start() {
   const token = new URLSearchParams(location.hash.slice(1)).get('t')
   // Drop the one-time token from the address bar and history.
-  if (location.hash) history.replaceState(null, '', location.pathname)
+  if (location.hash) {
+    history.replaceState(null, '', location.pathname)
+  }
   if (token) {
     try {
       ticket = await redeem(token)
