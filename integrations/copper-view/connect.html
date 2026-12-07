@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Shared screen</title>
+<style>
+  :root { color-scheme: dark; font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; }
+  body { display: flex; flex-direction: column; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: #1c1c1c; border-bottom: 1px solid #333; }
+  #bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bar button { font: inherit; color: #ddd; background: #2a2a2a; border: 1px solid #444; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  #bar button:hover { border-color: #777; }
+  #bar button[hidden] { display: none; }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; }
+  #dot.ok { background: #22c55e; } #dot.bad { background: #ef4444; }
+  #screen { flex: 1; min-height: 0; }
+  #msg { margin: 15vh auto; max-width: 34em; padding: 0 1em; text-align: center; }
+  #msg[hidden] { display: none; }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="dot"></span><span id="status" class="grow">Connecting…</span>
+  <button id="copy" hidden title="For macOS Screen Sharing (vnc://). It asks once; tick Remember in keychain.">Copy VNC password</button>
+  <button id="cad" hidden>Ctrl-Alt-Del</button>
+  <button id="full">Full screen</button>
+</div>
+<div id="msg" hidden></div>
+<div id="screen"></div>
+<script type="module" src="connect.js"></script>
+</body>
+</html>

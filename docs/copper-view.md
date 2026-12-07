@@ -28,8 +28,14 @@ Prerequisites: Ubuntu 24.04+ / Debian 13+ (WebKitGTK 6.0 in apt), passwordless
 ```sh
 sh integrations/copper-view/setup.sh
 # or, from anywhere:
-gh api repos/Exowatt-Labs/devbox/contents/integrations/copper-view/setup.sh --jq .content | base64 -d > /tmp/copper-view-setup.sh \
-  && sh /tmp/copper-view-setup.sh
+# (setup.sh needs connect.py, connect.html and connect.js beside it)
+d=$(mktemp -d) && (
+  for f in setup.sh connect.py connect.html connect.js; do
+    gh api -H 'Accept: application/vnd.github.raw+json' "repos/Exowatt-Labs/devbox/contents/integrations/copper-view/$f" > "$d/$f" &&
+      test -s "$d/$f" || exit 1
+  done
+  sh "$d/setup.sh"
+)
 ```
 
 It:
@@ -37,7 +43,7 @@ It:
 1. Installs Copper with the upstream one-liner
    (`curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh`;
    pulls WebKitGTK 6, GTK 4 and an AppArmor userns profile), then
-   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify jq`.
+   `tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils x11-utils wmctrl xauth gnome-keyring novnc websockify python3-cryptography jq`.
    Runs `sudo loginctl enable-linger $USER` so the session outlives logins.
 2. Generates, once, a VNC password (`~/.config/copper-view/vncpasswd.txt`, 8
    characters, plus its obfuscated `vncpasswd`) and a keyring password
@@ -50,7 +56,7 @@ It:
     | unit | runs |
     |---|---|
     | `copper-view-xvnc` | `Xvnc :20 -geometry 1920x1200 -rfbport 5900 -interface <tailnet IP> -SecurityTypes VncAuth …`. Waits for the tailnet address first (the user manager can't order after `tailscaled`). A fresh MIT cookie per start in `~/.config/copper-view/Xauthority`; exports `DISPLAY`/`XAUTHORITY`/`GDK_BACKEND` to the user manager and the D-Bus activation env. |
-    | `copper-view-novnc` | `websockify --web /usr/share/novnc --auth-plugin=ExpectOrigin --auth-source="<origins>" --unix-target=~/.config/copper-view/rfb.sock <tailnet IP>:6080`; waits for the tailnet IP and serves the browser viewer there only. Talks to Xvnc over a mode-600 unix socket (Xvnc `-rfbunixpath`), so each viewer isn't one shared source IP to Xvnc's failed-password blacklist. Accepts WebSockets only from its own page under the box's tailnet IP, MagicDNS short name and full name (other web pages get 403). Same VNC password. |
+    | `copper-view-novnc` | `python3 ~/.local/share/copper-view/connect.py <tailnet IP>:6080 --web /usr/share/novnc --unix-target ~/.config/copper-view/rfb.sock --origins "<origins>" ...` (copied from `integrations/copper-view/`: websockify plus one-click Connect); waits for the tailnet IP and serves the browser viewer there only. Talks to Xvnc over a mode-600 unix socket (Xvnc `-rfbunixpath`), so each viewer isn't one shared source IP to Xvnc's failed-password blacklist. Accepts WebSockets only from its own page under the box's tailnet IP, MagicDNS short name and full name (other web pages get 403). Without a Connect ticket, the same VNC password as port 5900; with one, it logs the viewer in itself (see [One-click Connect](#one-click-connect-devboxes-app)). |
     | `copper-view-keyring` | `gnome-keyring-daemon --replace --foreground --components=secrets --unlock`, `Type=dbus`, stdin = `keyring-pass`, so the Secret Service is unlocked with no login. |
     | `copper-view-wm` | openbox with an `rc.xml` that has no global keybindings. The wm and Copper `Want` (not `Require`) Xvnc and wait for its socket, so a slow tailnet at boot can't leave them failed. |
     | `copper-view-copper` | `/usr/bin/copper` on `:20`, `GDK_BACKEND=x11`, **no `COPPER_WORLD`** (the real default profile), then `wmctrl` maximizes it. |
@@ -82,9 +88,42 @@ loopback token; that token is wrong on the box, which is why the script
 rewrites the entry to stdio (no token needed: `--mcp-stdio` pipes to the
 running window).
 
+## One-click Connect (devboxes app)
+
+On a box from https://devboxes.apps.exowatt.com, **My devbox → Shared screen →
+Connect in browser** opens this viewer already logged in; **Open in Screen
+Sharing** opens `vnc://<tailnet IP>:5900`. The box reports its tailnet IP to
+the app itself (idle agent tag `devbox:tailnet`), so nothing is pasted.
+
+How it stays tailnet-only and password-free:
+
+- The app (SSO, owner only) signs a short-lived (2 min), single-use token for
+  that box with its Ed25519 key and opens `http://<tailnet IP>:6080/connect#t=<token>`.
+  The token rides in the URL fragment, which the browser never sends, and the
+  page removes it from the address bar.
+- `connect.py` checks it against the app's public key (pinned in
+  `~/.config/copper-view/app-key.pub`, fetched from
+  `https://devboxes.apps.exowatt.com/cli/screen-key` at setup and again when a
+  token fails to verify), the box's id (instance tag `devbox:id`, read through
+  IMDS; the hostname on a non-devboxes box), the expiry and the nonce, then
+  gives the page a session ticket (12 h, kept in memory and the tab's
+  `sessionStorage`).
+- A WebSocket with a ticket gets security type None from the proxy, which
+  answers Xvnc's VncAuth itself from `vncpasswd.txt`. The app never sees,
+  stores or proxies the password, and nobody types it.
+- The toolbar's **Copy VNC password** (ticket + same Origin) is for macOS Screen
+  Sharing, which asks once; tick "Remember this password in my keychain".
+- Still plain HTTP over WireGuard, bound to the tailnet IP; the Origin allowlist
+  applies to every WebSocket and POST. `COPPER_VIEW_APP= sh setup.sh` turns
+  Connect off (password prompt only): it removes the pinned key and starts the
+  viewer with `--no-connect`, which refuses every token.
+- Consumed token nonces are kept in `~/.config/copper-view/connect-used.json`
+  until they expire, so a token stays single use across viewer restarts.
+
 ## One-time steps only the human can do
 
-1. **Open the window.** On the Mac, either use `open vnc://<box tailnet IP>:5900`
+1. **Open the window.** On a devboxes box: My devbox → Shared screen →
+   **Connect in browser** (above). Otherwise, on the Mac, either use `open vnc://<box tailnet IP>:5900`
    (macOS Screen Sharing), or open
    `http://<box tailnet IP>:6080/vnc.html?autoconnect=1&resize=scale&reconnect=1`
    in a browser and enter the VNC password when prompted. Password:
