@@ -220,8 +220,8 @@ devbox, so `op` falls back to prompting on a terminal and Copper shows
 "inappropriate ioctl for device". The two paths that need no TTY are on the
 same card: **Add a 1Password account** (sign-in address, email, Secret Key
 and password, passed to `op` on stdin) or a **service account token**
-(`ops_…`, read-only to the vaults it is granted; a 1Password admin creates
-it). Copper keeps either in 0600 files under `~/.local/share/copper/1password/`.
+(`ops_…`; have a 1Password admin grant it only `read_items` on the vaults
+Copper needs). Copper keeps either in 0600 files under `~/.local/share/copper/1password/`.
 
 **Saved keyring logins** (Settings › Passwords › Saved passwords, or saved
 when you sign in by hand) fill for agents too, once Agent access shares them.
