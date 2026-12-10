@@ -136,7 +136,13 @@ How it stays tailnet-only and password-free:
    start it again; see copper-linux `docs/headless.md`.)
 3. **Check** Settings › Agents shows "Let agents drive this window" and Jev
    mode on (the script set them).
-4. **Sign in by hand** to Google SSO and any other sites agents need.
+4. **Sign in by hand** to Google SSO and any other sites agents need. The
+   cookies stay in the box's own profile, so each site needs this once per
+   box (and again when the site's session expires), not once per agent. A
+   sign-in on the Mac never carries over (see
+   [What Copper Cloud syncs](#what-copper-cloud-syncs-and-what-it-never-does)).
+5. **Optional: a vault agents can fill from**, so expired sessions don't wait
+   for you ([Passwords and agents](#passwords-and-agents)).
 
 ## Gotchas
 
@@ -190,6 +196,71 @@ through their CLIs, and from a paired **BotPass** server. Agents fill with
 is shared until you allow it in Settings › Passwords › Agent access (items in a
 Bitwarden folder or 1Password vault named `Agents` are shared automatically).
 See copper-linux `docs/agents.md`.
+
+**Bitwarden on the box.** Settings › Passwords › Bitwarden says "Install the
+Bitwarden CLI (bw)" until `bw` is found. There is no `bw` snap for arm64
+(devboxes are arm64), so install the npm build into `~/.local`, which Copper
+searches even when it is not on the unit's `PATH`:
+
+```sh
+npm install -g --prefix ~/.local @bitwarden/cli   # ~/.local/bin/bw
+systemctl --user restart copper-view-copper
+```
+
+The card then shows the sign-in form (server, email, master password, or
+"Use a personal API key instead"). The human signs in there over VNC; the
+master password never goes through an agent or a shell. Copper keeps its own
+`bw` state in `~/.local/share/copper/bitwarden/`, separate from
+`~/.config/Bitwarden CLI`. Put the logins agents need in a folder named
+`Agents` (shared automatically) or share items in Agent access.
+
+**1Password on the box.** "Unlock with the 1Password app" cannot work: it
+needs the 1Password desktop app on the same machine, and there is none on a
+devbox, so `op` falls back to prompting on a terminal and Copper shows
+"inappropriate ioctl for device". The two paths that need no TTY are on the
+same card: **Add a 1Password account** (sign-in address, email, Secret Key
+and password, passed to `op` on stdin) or a **service account token**
+(`ops_…`, read-only to the vaults it is granted; a 1Password admin creates
+it). Copper keeps either in 0600 files under `~/.local/share/copper/1password/`.
+
+**Saved keyring logins** (Settings › Passwords › Saved passwords, or saved
+when you sign in by hand) fill for agents too, once Agent access shares them.
+
+Agent fill gotchas:
+
+- `browser_sign_in` uses a login saved for the page's exact origin (scheme,
+  host, port). A keyring item saved as a bare host means `https://` on 443.
+- On Google's email-first page (`accounts.google.com/…/identifier`) the Linux
+  build answers "sign-in fields not found" (0.6.2, 2026-12-10): type the
+  email, then call `browser_sign_in` on the password step. Google's 2-step
+  prompt still needs a person (or a TOTP seed in the vault item) and passkey
+  prompts always do (no WebAuthn).
+- Sites behind Google SSO (claude.ai with Google, Zip) need only the Google
+  session; keep it alive rather than saving a password per
+  site.
+
+## What Copper Cloud syncs, and what it never does
+
+Copper Cloud syncs spaces and kept (pinned and Saved) tabs, a short settings
+allowlist, bookmarks, history, the Personal canvas, and a read-only list of
+each device's open tabs. Check a machine with `copper cloud status` (box) or
+Settings › Cloud (Mac): both should show the same account with sync on.
+
+It **never** syncs cookies, site data, passwords, passkeys, Bitwarden or
+1Password connections, `agent.json` or extensions (copper-linux
+`docs/cloud.md` › What syncs). A profile travels only as a name. So a site
+signed in on the Mac is signed out on the box, and the same tab list on both
+machines is not a sign that sessions are shared. Nothing is misconfigured
+when that happens; it is the design.
+
+What carries sign-ins across machines is a vault both Coppers read (the same
+Bitwarden or 1Password account connected on each, with the `Agents` folder
+or vault), plus a one-time sign-in by hand on each box for sites that only
+accept SSO or passkeys. That is also how Felipe's devbox, the model for this
+setup, works (his setup notes, 2026-11-11: "Sign in by hand to Google SSO and the
+other sites you need. The sessions persist"). The Mac-only Flow import (Arc,
+Chrome) can move cookies into a Mac's Copper, but it has no Linux or
+cross-device equivalent.
 
 ## Troubleshooting
 
