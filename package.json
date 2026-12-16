@@ -1,7 +1,7 @@
 {
   "name": "devbox",
   "version": "0.6.10",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "description": "Standalone Devbox: resilient roaming dev workspaces (pair/sync/jobs/ports over SSH + Mutagen). Own CLI + binaries.",
   "type": "module",

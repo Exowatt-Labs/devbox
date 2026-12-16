@@ -140,3 +140,7 @@ pnpm ci          # typecheck + tests + lint + ratchet + requirement matrix
 pnpm bundle      # dist/cli/index.mjs (esbuild fallback artifact)
 pnpm build:sea   # native executable for the current platform
 ```
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
